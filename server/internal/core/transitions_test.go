@@ -1279,7 +1279,7 @@ func TestS39_ReopenDismissedTaskBackToPending(t *testing.T) {
 	if it.State != protocol.StatePending || it.Kind != protocol.KindTask {
 		t.Fatalf("item = %+v", it)
 	}
-	e.checkHolder(it, "", "", "")
+	e.checkHolder(it, "", "alpha", "")
 	// 来源生成的 wait 类闭环后重新打开 → todo（kind 为 self）。
 	w, _ := e.push(protocol.KindWait, "w9", nil)
 	_ = e.uiAct(w, e.c.Transitions.Wake)
@@ -1401,7 +1401,7 @@ func TestS23_RemoveHolder(t *testing.T) {
 	if it.State != protocol.StatePending || it.LeaseHash != nil {
 		t.Fatalf("running = %+v", it)
 	}
-	e.checkHolder(it, "", "", "")
+	e.checkHolder(it, "", "alpha", "")
 	if r := e.leaseByToken(running, l1); *r.EndReason != protocol.LeaseClientRemoved {
 		t.Fatal(r)
 	}
@@ -1996,7 +1996,7 @@ func p3CheckItemsTx(t testing.TB, tx store.ReadTx, items []*store.Item) error {
 
 // p3Random 运行随机调用序列：智能体与来源的全部方法，加上不会闭环的 UI 动作（扩大状态覆盖）。
 // 每一步在 Savepoint 里执行，失败只回滚这一步；每一步之后在同一事务内检查 I-1、I-2、I-3、I-11。
-func p3Random(t testing.TB, steps int, seed int64) {
+func p3Random(t testing.TB, steps int, seed int64, closing bool) {
 	e := newP3(t)
 	rng := rand.New(rand.NewSource(seed))
 	agents := []string{"alpha", "beta", "gamma"}
@@ -2031,7 +2031,11 @@ func p3Random(t testing.TB, steps int, seed int64) {
 				var cl *store.Client
 				cl, _ = tx.Client(e.ids[who])
 				ap := Principal{Role: protocol.RoleAgent, Client: cl}
-				op := rng.Intn(22)
+				nops := 22
+				if closing {
+					nops = 27
+				}
+				op := rng.Intn(nops)
 				stepSeqs = stepSeqs[:0]
 				err := tx.Savepoint(func(tx store.WriteTx) error {
 					seq, have := pick()
@@ -2169,9 +2173,12 @@ func p3Random(t testing.TB, steps int, seed int64) {
 						}
 						return nil
 					}
-					// 17–21：不闭环的 UI 动作，扩大状态覆盖。
+					// 17–21：不闭环的 UI 动作，扩大状态覆盖；22–26（closing）：闭环、重新打开、自己处理、移除持有者。
 					if !have {
 						return nil
+					}
+					if op == 26 {
+						return e.c.Transitions.RemoveHolder(e.ctx, tx, e.ids[agents[rng.Intn(3)]])
 					}
 					it, err := tx.Item(seq)
 					if err != nil {
@@ -2198,6 +2205,14 @@ func p3Random(t testing.TB, steps int, seed int64) {
 							to = protocol.Null[string]()
 						}
 						_, err = e.c.Transitions.Assign(e.ctx, tx, e.ui(), &protocol.ItemsAssignParams{ItemID: id(seq), ClientID: to, ExpectedVersion: v})
+					case 22:
+						_, err = e.c.Transitions.Accept(e.ctx, tx, e.ui(), act)
+					case 23:
+						_, err = e.c.Transitions.Dismiss(e.ctx, tx, e.ui(), act)
+					case 24:
+						_, err = e.c.Transitions.Reopen(e.ctx, tx, e.ui(), act)
+					case 25:
+						_, err = e.c.Transitions.TakeOver(e.ctx, tx, e.ui(), act)
 					}
 					return err
 				})
@@ -2224,7 +2239,7 @@ func p3Random(t testing.TB, steps int, seed int64) {
 				if err != nil {
 					return err
 				}
-				if len(items) > 0 {
+				if len(items) > 0 && !closing {
 					t.Fatalf("I-1: step %d produced done %s", done, items[0].ID())
 				}
 				// I-2、I-3、I-11：每一步检查本步触及的事项（新建的、被操作的、被唤醒的）。
@@ -2251,6 +2266,9 @@ func p3Random(t testing.TB, steps int, seed int64) {
 	}
 	// 覆盖面：领取、提交、提问都真的成功过。
 	for _, k := range []string{"op04:", "op13:", "op11:", "op06:", "op07:"} {
+		if closing {
+			break // 闭环操作会让大部分事项很快离开 pending，覆盖面另由 S-31 保证
+		}
 		n := 0
 		for s, c := range stats {
 			if strings.HasPrefix(s, k) && strings.HasSuffix(s, ":") {
@@ -2264,11 +2282,133 @@ func p3Random(t testing.TB, steps int, seed int64) {
 }
 
 func TestS31_S32_RandomInvariants(t *testing.T) {
-	p3Random(t, 10000, 31)
+	p3Random(t, 10000, 31, false)
+}
+
+// S-32 的补充：加入用户闭环、重新打开、自己处理与移除持有者（T15、T20、T5、T23、T24），只检查 I-2、I-3、I-11。
+func TestS32b_RandomInvariantsWithClosing(t *testing.T) {
+	p3Random(t, 2000, 32, true)
 }
 
 func TestFull_S31_S32_RandomInvariants(t *testing.T) {
 	for seed := int64(1); seed <= 10; seed++ {
-		p3Random(t, 100000, seed)
+		p3Random(t, 100000, seed, false)
+		p3Random(t, 100000, seed+100, true)
+	}
+}
+
+// ---- 评审回归 ----
+
+// 第 2 轮的第一个问题与第 1 轮的问题 collapse_key 不同（§12.2 input:<id>:<exchange seq>，seq 在事项内递增）。
+func TestS10b_InputKeyUniqueAcrossRounds(t *testing.T) {
+	e := newP3(t)
+	seq := e.create(protocol.AssignToPool, "")
+	l := e.claim(seq, "alpha")
+	_ = e.ask(seq, "alpha", l)
+	_ = e.answer(seq)
+	_ = e.submit(seq, "alpha", l)
+	_ = e.reject(seq, "改")
+	l2 := e.claim(seq, "alpha")
+	if err := e.ask(seq, "alpha", l2); err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, k := range e.notes.keys() {
+		if strings.HasPrefix(k, "input|") {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) != 2 || keys[0] == keys[1] {
+		t.Fatalf("input keys = %v", keys)
+	}
+}
+
+// 收回、不需要处理、移除都不撤回未回答的问题（撤销 T14、T24 后事项回到 waiting_input，问题必须仍然开着）；
+// 下一位持有者提问时撤回遗留问题；视图只在等待输入时显示“当前问题”。
+func TestS14b_ReleaseKeepsQuestionForUndo(t *testing.T) {
+	e := newP3(t)
+	seq := e.create(protocol.AssignToPool, "")
+	l := e.claim(seq, "alpha")
+	_ = e.ask(seq, "alpha", l)
+	if err := e.uiAct(seq, e.c.Transitions.UserRelease); err != nil {
+		t.Fatal(err)
+	}
+	var exs []store.Exchange
+	e.read(func(tx store.ReadTx) error { var err error; exs, err = tx.Exchanges(seq, 0); return err })
+	if len(exs) != 1 || exs[0].Withdrawn {
+		t.Fatalf("exchanges = %+v", exs)
+	}
+	e.read(func(tx store.ReadTx) error {
+		it, _ := tx.Item(seq)
+		v, err := e.c.Views.ItemView(e.ctx, tx, it, false)
+		if v.Question != nil {
+			t.Error("pending item shows a question")
+		}
+		return err
+	})
+	l2 := e.claim(seq, "beta")
+	if err := e.ask(seq, "beta", l2); err != nil {
+		t.Fatal(err)
+	}
+	e.read(func(tx store.ReadTx) error { var err error; exs, err = tx.Exchanges(seq, 0); return err })
+	if len(exs) != 2 || !exs[0].Withdrawn || exs[1].Withdrawn || exs[1].Seq != 2 {
+		t.Fatalf("exchanges = %+v", exs)
+	}
+}
+
+// T6b 的第 10 级先于第 12 级：看得到（凭曾经的租约）但不是持有者，且状态也不对。
+func TestP03b_TakeoverNotHeldBeforeState(t *testing.T) {
+	e := newP3(t)
+	seq := e.create(protocol.AssignToPool, "")
+	la := e.claim(seq, "alpha")
+	_ = e.release(seq, "alpha", la, "")
+	lb := e.claim(seq, "beta")
+	_ = e.submit(seq, "beta", lb)
+	err := e.try(func(tx store.WriteTx) error {
+		p := e.agent("alpha")
+		it, err := e.c.Visibility.GetVisible(e.ctx, tx, p, id(seq), la)
+		if err != nil {
+			return err
+		}
+		_, err = e.c.ApplyTakeover(e.ctx, tx, p, it, nil)
+		return err
+	})
+	wantCode(t, err, protocol.CodeTaskNotHeld)
+	if reasonOf(err) != "released" {
+		t.Fatal(reasonOf(err))
+	}
+}
+
+func TestValidate_ClaimAndSnooze(t *testing.T) {
+	e := newP3(t)
+	tr := true
+	cases := []struct {
+		p     *protocol.TasksClaimParams
+		field string
+	}{
+		{&protocol.TasksClaimParams{}, "task_id"},
+		{&protocol.TasksClaimParams{TaskID: sp("1"), Next: &tr}, "task_id"},
+		{&protocol.TasksClaimParams{Next: &tr, Takeover: &tr}, "takeover"},
+		{&protocol.TasksClaimParams{Next: &tr, WaitS: func() *int { v := 301; return &v }()}, "wait_s"},
+		{&protocol.TasksClaimParams{TaskID: sp("1"), Resume: &protocol.Resume{Template: "vim", SessionID: "x"}}, "resume"},
+		{&protocol.TasksClaimParams{TaskID: sp("1"), Resume: &protocol.Resume{Template: protocol.ResumeCindy, SessionID: "abc:1"}}, ""},
+	}
+	for i, c := range cases {
+		err := ValidateTransitionParams(c.p)
+		if c.field == "" {
+			if err != nil {
+				t.Errorf("case %d: %v", i, err)
+			}
+			continue
+		}
+		var pe *protocol.Error
+		if !errors.As(err, &pe) || pe.Details[protocol.DetailField] != c.field {
+			t.Errorf("case %d: err = %v, want field %s", i, err, c.field)
+		}
+	}
+	e.clk.SetWall(time.Date(2026, 12, 1, 19, 50, 0, 0, time.UTC))
+	wantCode(t, e.c.ValidateSnooze(protocol.SnoozeTonight), protocol.CodeBadRequest)
+	if err := e.c.ValidateSnooze(protocol.SnoozeTomorrow); err != nil {
+		t.Fatal(err)
 	}
 }

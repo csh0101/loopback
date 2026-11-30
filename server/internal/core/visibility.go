@@ -160,8 +160,9 @@ func (v *views) ClientRef(_ context.Context, tx store.ReadTx, clientID string) (
 }
 
 func clientRef(cl *store.Client) *protocol.ClientRef {
-	return &protocol.ClientRef{ID: cl.ID, Name: cl.Name, DisplayName: cl.DisplayName, Letter: cl.Letter,
-		Removed: cl.State == protocol.ClientRemoved}
+	// 拒绝一个已批准的客户端等同移除记录（§6.5.4），同样显示为「X（已移除）」。
+	removed := cl.State == protocol.ClientRemoved || (cl.State == protocol.ClientRejected && cl.ApprovedAt != nil)
+	return &protocol.ClientRef{ID: cl.ID, Name: cl.Name, DisplayName: cl.DisplayName, Letter: cl.Letter, Removed: removed}
 }
 
 func (v *views) refPtr(ctx context.Context, tx store.ReadTx, id *string) (*protocol.ClientRef, error) {
@@ -256,9 +257,11 @@ func (v *views) ItemView(ctx context.Context, tx store.ReadTx, item *store.Item,
 		return iv, err
 	}
 	if item.Kind == protocol.KindTask {
-		ex, err := openExchange(tx, item)
-		if err != nil {
-			return iv, err
+		var ex *store.Exchange
+		if EffectiveState(item) == protocol.StateWaitingInput { // 只有等待输入时才有“当前问题”
+			if ex, err = openExchange(tx, item); err != nil {
+				return iv, err
+			}
 		}
 		if ex != nil {
 			q := exchangeView(*ex)

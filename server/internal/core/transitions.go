@@ -170,6 +170,20 @@ func ValidateTransitionParams(params any) error {
 			}
 		}
 		return ValidateResume(p.Resume)
+	case *protocol.TasksClaimParams:
+		next := p.Next != nil && *p.Next
+		takeover := p.Takeover != nil && *p.Takeover
+		hasID := p.TaskID != nil && *p.TaskID != ""
+		if next == hasID {
+			return protocol.BadRequest("task_id", "task_id 与 next 恰好给一个")
+		}
+		if takeover && !hasID {
+			return protocol.BadRequest("takeover", "takeover 需要 task_id")
+		}
+		if p.WaitS != nil && (*p.WaitS < 0 || *p.WaitS > 300 || !next) {
+			return protocol.BadRequest("wait_s", "wait_s 不合法")
+		}
+		return ValidateResume(p.Resume)
 	case *protocol.TasksPlanParams:
 		if p.Lease == "" {
 			return protocol.BadRequest("lease", "缺少 lease")
@@ -244,6 +258,13 @@ func ValidateTransitionParams(params any) error {
 		}
 	}
 	return nil
+}
+
+// ValidateSnooze 是 items.snooze 依赖时钟的第 5 级校验（SPEC §5.5：19:50 及之后请求 tonight 返回
+// BAD_REQUEST），供 rpc 的 Validate 在幂等重放之前调用；Snooze 方法内部也会再算一次。
+func (c *Core) ValidateSnooze(opt protocol.SnoozeOption) error {
+	_, _, err := c.Snooze(c.Clock.Now(), c.Clock.Location(), opt)
+	return err
 }
 
 // ---- 公共步骤 ----
@@ -357,29 +378,39 @@ func (t *transitions) agentItem(ctx context.Context, tx store.ReadTx, p Principa
 	return item, nil
 }
 
-// withdrawOpen 把本轮未回答的问答标为撤回（T12；释放、收回、移除、不需要处理时同样撤回，保证下一位持有者能提问）。
+// withdrawOpen 把事项所有轮次里未回答、未撤回的问答标为撤回（T12；T10 提问前也调用，保证同一时刻至多一个
+// 未结问题，§4.1.3、迁移 v2 唯一索引）。T13、T14、T23、T24 不撤回：撤销 T14、T24 时事项回到 waiting_input，
+// 问题必须仍然开着（§5.7）；遗留的问题由下一次提问或提交撤回。
 func withdrawOpen(tx store.WriteTx, item *store.Item) error {
-	ex, err := openExchange(tx, item)
-	if err != nil || ex == nil {
+	exs, err := tx.Exchanges(item.Seq, 0)
+	if err != nil {
 		return err
 	}
-	ex.Withdrawn = true
-	return tx.UpdateExchange(ex)
+	for i := range exs {
+		if exs[i].Answer == nil && !exs[i].Withdrawn {
+			exs[i].Withdrawn = true
+			if err := tx.UpdateExchange(&exs[i]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
-// unhold 结束持有（T13、T14、T23 的共同部分）：结束租约、作废本轮未挂接的成果（AM-002 P00-21）、
-// 撤回未回答的问题，清空 holder、executor、assignee、搁置，回到 pending。
-func (t *transitions) unhold(ctx context.Context, tx store.WriteTx, item *store.Item, reason protocol.LeaseEndReason, now time.Time) error {
+// unhold 结束持有（T13、T14、T23 的共同部分）：结束租约、作废本轮未挂接的成果（AM-002 P00-21），
+// 清空 holder、assignee、搁置，回到 pending；keepExecutor 为 false 时（T13、T14）同时清空 executor，
+// T23 的表格没有要求清空 executor，因此保留。
+func (t *transitions) unhold(ctx context.Context, tx store.WriteTx, item *store.Item, reason protocol.LeaseEndReason, now time.Time, keepExecutor bool) error {
 	if err := t.c.Leases.End(ctx, tx, item, reason); err != nil {
 		return err
 	}
 	if err := t.c.Artifacts.DropUnattached(ctx, tx, item, item.ClaimGen); err != nil {
 		return err
 	}
-	if err := withdrawOpen(tx, item); err != nil {
-		return err
+	if !keepExecutor {
+		item.ExecutorClientID = nil
 	}
-	item.HolderClientID, item.ExecutorClientID, item.AssigneeClientID, item.Snooze = nil, nil, nil, nil
+	item.HolderClientID, item.AssigneeClientID, item.Snooze = nil, nil, nil
 	setState(item, protocol.StatePending, now)
 	return nil
 }
@@ -667,8 +698,10 @@ func (c *Core) ApplyClaim(ctx context.Context, tx store.WriteTx, p Principal, it
 	}
 	id := p.ClientID()
 	item.HolderClientID, item.ExecutorClientID, item.Resume = &id, &id, resume
-	if newRound {
-		item.Plan, item.ProgressText, item.ProgressAt = nil, "", nil
+	if newRound && (len(item.Plan) > 0 || item.ProgressText != "") {
+		// 进入新一轮清空计划（T6）与上一轮的进度说明；计划变化只递增 progress_rev（I-5）。
+		item.Plan, item.ProgressText = nil, ""
+		item.ProgressRev++
 	}
 	setState(item, protocol.StateInProgress, now)
 	text := p.Client.DisplayName + " 领取任务"
@@ -957,7 +990,7 @@ func (t *transitions) Ask(ctx context.Context, tx store.WriteTx, p Principal, in
 	if err := withdrawOpen(tx, item); err != nil { // 防御：in_progress 不应有未结问题（迁移 v2 唯一索引）
 		return nil, err
 	}
-	exs, err := tx.Exchanges(item.Seq, item.Round)
+	all, err := tx.Exchanges(item.Seq, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -968,7 +1001,7 @@ func (t *transitions) Ask(ctx context.Context, tx store.WriteTx, p Principal, in
 			choices = append(choices, NormalizeText(ch, false))
 		}
 	}
-	ex := &store.Exchange{ItemSeq: item.Seq, Round: item.Round, Seq: len(exs) + 1, Question: in.Question,
+	ex := &store.Exchange{ItemSeq: item.Seq, Round: item.Round, Seq: len(all) + 1, Question: in.Question,
 		Choices: choices, AskedAt: now}
 	if err := tx.InsertExchange(ex); err != nil {
 		return nil, err
@@ -1070,7 +1103,7 @@ func (t *transitions) AgentRelease(ctx context.Context, tx store.WriteTx, p Prin
 	}
 	gen := item.ClaimGen
 	now := t.now()
-	if err := t.unhold(ctx, tx, item, protocol.LeaseReleased, now); err != nil {
+	if err := t.unhold(ctx, tx, item, protocol.LeaseReleased, now, false); err != nil {
 		return nil, err
 	}
 	who := p.Client.DisplayName
@@ -1145,7 +1178,7 @@ func (t *transitions) UserRelease(ctx context.Context, tx store.WriteTx, p Princ
 	holder := item.HolderClientID
 	who := name(tx, holder)
 	now := t.now()
-	if err := t.unhold(ctx, tx, item, protocol.LeaseUserReleased, now); err != nil {
+	if err := t.unhold(ctx, tx, item, protocol.LeaseUserReleased, now, false); err != nil {
 		return nil, err
 	}
 	if err := t.tl(ctx, tx, item, ActorUser, protocol.TLTaskReleasedByUser, "你把任务从 "+who+" 收回，回到待领取", nil); err != nil {
@@ -1328,7 +1361,8 @@ func (t *transitions) Reopen(ctx context.Context, tx store.WriteTx, p Principal,
 		item.HolderClientID = &h
 		setState(item, protocol.StateAwaitingReview, now)
 	case item.Kind == protocol.KindTask:
-		item.AssigneeClientID, item.ExecutorClientID, item.HolderClientID = nil, nil, nil
+		// 有成果但执行者已被 T13/T14 清空时，没有可恢复的 holder（I-2），也回到 pending。
+		item.AssigneeClientID, item.HolderClientID = nil, nil
 		setState(item, protocol.StatePending, now)
 	default:
 		item.Kind = protocol.KindSelf
@@ -1376,9 +1410,6 @@ func (t *transitions) Dismiss(ctx context.Context, tx store.WriteTx, p Principal
 		if err := t.agentEvent(tx, item, holder, protocol.WaitDismissed); err != nil {
 			return nil, err
 		}
-	}
-	if err := withdrawOpen(tx, item); err != nil {
-		return nil, err
 	}
 	t.close(item, protocol.CloseDismissed, now)
 	if err := t.tl(ctx, tx, item, ActorUser, protocol.TLItemDismissed, "你标记为不需要处理", nil); err != nil {
@@ -1494,14 +1525,14 @@ func (t *transitions) RemoveHolder(ctx context.Context, tx store.WriteTx, client
 		return err
 	}
 	now := t.now()
-	actor := ActorSystem
+	actor := ActorUser // T23 由 ui 发起（clients.remove）
 	for _, item := range held {
 		switch EffectiveState(item) {
 		case protocol.StateInProgress, protocol.StateWaitingInput:
 		default:
 			continue
 		}
-		if err := t.unhold(ctx, tx, item, protocol.LeaseClientRemoved, now); err != nil {
+		if err := t.unhold(ctx, tx, item, protocol.LeaseClientRemoved, now, true); err != nil {
 			return err
 		}
 		if err := t.tl(ctx, tx, item, actor, protocol.TLTaskHolderRemoved, who+" 的记录已移除，任务回到待领取", nil); err != nil {

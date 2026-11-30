@@ -21,7 +21,8 @@ const LeaseBytes = 32
 type leases struct{ c *Core }
 
 // Issue 签发租约（SPEC §5.9）：32 字节 CSPRNG 随机数 base64url；claim_gen+1；只存哈希；
-// 设置 item.LeaseHash（由调用方保存事项）。同一事项已有有效租约时返回错误（I-2）。
+// 设置 item.LeaseHash（由调用方保存事项）。同一事项已有有效租约时，存储的唯一索引拒绝写入并返回错误（I-2），
+// 调用方应先结束旧租约。
 func (l *leases) Issue(_ context.Context, tx store.WriteTx, item *store.Item, clientID string) (string, error) {
 	item.ClaimGen++
 	return issueLease(l.c, tx, item, clientID)
