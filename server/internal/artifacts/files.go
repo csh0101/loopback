@@ -77,7 +77,7 @@ func errTooLarge(msg string) *protocol.Error {
 // writeChunk 把 data 写到 .part 文件的 offset 处。文件先截到 offset：之前回滚的事务可能多写了字节（§13.3）。
 // 文件比 offset 短说明数据已丢失，返回 ARTIFACT_INVALID。
 func writeChunk(part string, offset int64, data []byte) error {
-	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE, partPerm)
+	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, partPerm)
 	if err != nil {
 		return fsErr(err)
 	}
@@ -103,7 +103,7 @@ func writeChunk(part string, offset int64, data []byte) error {
 
 // hashFile 返回普通文件的 sha256（hex）与字节数。
 func hashFile(path string) (string, int64, error) {
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return "", 0, err
 	}
@@ -125,7 +125,7 @@ func hashFile(path string) (string, int64, error) {
 
 // finalize 执行 §13.3 第 2 步：fsync、加 quarantine、改为 0400，再原子重命名到最终路径并 fsync 目录。
 func finalize(part, final string, now time.Time) error {
-	f, err := os.Open(part)
+	f, err := os.OpenFile(part, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return err
 	}
@@ -134,6 +134,10 @@ func finalize(part, final string, now time.Time) error {
 		return fsErr(err)
 	}
 	if err := f.Close(); err != nil {
+		return err
+	}
+	// 上次 finalize 可能在 chmod 0400 之后中断（重命名失败、进程终止）：先恢复可写，否则加扩展属性会 EACCES。
+	if err := os.Chmod(part, partPerm); err != nil {
 		return err
 	}
 	if err := setQuarantine(part, now); err != nil {

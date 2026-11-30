@@ -6,8 +6,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/csh0101/loopback/server/internal/protocol"
 	"github.com/csh0101/loopback/server/internal/store"
 )
 
@@ -26,7 +29,7 @@ func filepathDir(p string) string { return filepath.Dir(p) }
 //  4. 过期的上传记录删除，uploads 目录里没有记录的 .part 删除（F2）。
 func (s *Service) reconcile(ctx context.Context) error {
 	_, err := s.core.Write(ctx, func(tx store.WriteTx) error {
-		changed, err := s.flushDeletions(tx)
+		changed, err := s.flushDeletions(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -34,19 +37,26 @@ func (s *Service) reconcile(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		// 按当前数据目录重新推出每条记录的存储位置：数据目录被移动或换了写法（符号链接、/private 前缀）时，
+		// 绝对路径对不上，不能因此把所有文件当成孤儿删掉。
 		known := make(map[string]bool, len(arts))
-		for _, a := range arts {
-			known[filepath.Clean(a.StoredPath)] = true
+		want := make([]string, len(arts))
+		for i, a := range arts {
+			want[i] = s.expectedPath(a)
+			known[want[i]] = true
 		}
 		if err := s.sweep(s.artifactsDir(), known); err != nil {
 			return err
 		}
-		for _, a := range arts {
-			missing := a.StoredPath == "" || !within(s.artifactsDir(), a.StoredPath) || !regularFile(a.StoredPath)
-			if missing == a.Missing {
+		for i, a := range arts {
+			missing := want[i] == "" || !regularFile(want[i])
+			if missing == a.Missing && (want[i] == "" || want[i] == a.StoredPath) {
 				continue
 			}
 			a.Missing = missing
+			if want[i] != "" {
+				a.StoredPath = want[i]
+			}
 			if err := tx.UpdateArtifact(a); err != nil {
 				return err
 			}
@@ -66,7 +76,14 @@ func (s *Service) reconcile(ctx context.Context) error {
 				changed++
 				continue
 			}
-			live[filepath.Clean(u.PartPath)] = true
+			if p := s.partPath(u.ID); p != u.PartPath {
+				u.PartPath = p
+				if err := tx.UpdateUpload(u); err != nil {
+					return err
+				}
+				changed++
+			}
+			live[u.PartPath] = true
 		}
 		if err := s.sweep(s.uploadsDir(), live); err != nil {
 			return err
@@ -80,6 +97,20 @@ func (s *Service) reconcile(ctx context.Context) error {
 		return nil
 	}
 	return err
+}
+
+// expectedPath 返回成果在当前数据目录下应在的位置：<artifacts>/<item_id>/r<round>/<存储文件名>（§13.3）。
+// 存储文件名必须以成果 ID 开头，否则返回空串（视为缺失）。
+func (s *Service) expectedPath(a *store.Artifact) string {
+	base := filepath.Base(a.StoredPath)
+	if a.StoredPath == "" || !strings.HasPrefix(base, a.ID+"-") {
+		return ""
+	}
+	p := filepath.Join(s.artifactsDir(), protocol.FormatItemID(a.ItemSeq), "r"+strconv.Itoa(a.Round), base)
+	if !within(s.artifactsDir(), p) {
+		return ""
+	}
+	return p
 }
 
 // sweep 删除 root 下不在 keep 里的普通文件与符号链接（不跟随符号链接），然后删掉空目录。
