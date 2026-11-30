@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,9 +25,16 @@ type fakeNotifier struct {
 	mu       sync.Mutex
 	inserted []string
 	calls    int
+	failKey  string // collapse_key 含这个子串的意图返回错误（模拟某一个事项或客户端持续失败）
 }
 
 func (n *fakeNotifier) Intent(_ context.Context, tx store.WriteTx, in core.Intent) error {
+	n.mu.Lock()
+	fail := n.failKey != "" && strings.Contains(in.CollapseKey, n.failKey)
+	n.mu.Unlock()
+	if fail {
+		return errors.New("injected intent failure")
+	}
 	ok, err := tx.InsertNotifyIntent(&store.NotifyIntent{ID: "ntf_" + in.CollapseKey, Category: in.Category, ItemSeq: in.ItemSeq,
 		CollapseKey: in.CollapseKey, Title: in.Title, Body: in.Body, State: store.IntentPending, CreatedAt: time.Now().UTC()})
 	if err != nil {
@@ -131,6 +140,8 @@ type env struct {
 	expirer *fakeExpirer
 	pres    *Presence
 	tm      *Timers
+
+	failCommit atomic.Bool // 为 true 时 store 在 COMMIT 之前失败（事务回滚）
 }
 
 const agentID = "cli_ALPHA"
@@ -139,14 +150,21 @@ func newEnv(t testing.TB, loc *time.Location) *env {
 	t.Helper()
 	dir := t.TempDir()
 	ctx := context.Background()
-	st, err := store.Open(ctx, store.Options{Path: filepath.Join(dir, "loopback.db"), BackupDir: filepath.Join(dir, "backups")})
+	e := &env{}
+	st, err := store.Open(ctx, store.Options{Path: filepath.Join(dir, "loopback.db"), BackupDir: filepath.Join(dir, "backups"),
+		BeforeCommit: func() error {
+			if e.failCommit.Load() {
+				return errors.New("injected commit failure")
+			}
+			return nil
+		}})
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { st.Close() })
 	cfg := config.Defaults()
 	cfg.Paths.DataDir = dir
-	e := &env{t: t, ctx: ctx, dir: dir, st: st, clk: core.NewFakeClock(p10T0, loc), cfg: cfg, notes: &fakeNotifier{},
+	*e = env{t: t, ctx: ctx, dir: dir, st: st, clk: core.NewFakeClock(p10T0, loc), cfg: cfg, notes: &fakeNotifier{},
 		ticker: &fakeTicker{}, expirer: &fakeExpirer{window: time.Duration(cfg.UndoWindowMS) * time.Millisecond}}
 	e.restart()
 	e.write(func(tx store.WriteTx) error {
@@ -208,7 +226,7 @@ func (e *env) tick() {
 // startup 执行 Run 启动时的那一次巡检（含保留期清理）。
 func (e *env) startup() {
 	e.t.Helper()
-	if err := errorsJoin(e.tm.tickOnce(e.ctx, true)); err != nil {
+	if err := errorsJoin(e.tm.tickOnce(e.ctx, true).errs); err != nil {
 		e.t.Fatalf("startup tick: %v", err)
 	}
 }

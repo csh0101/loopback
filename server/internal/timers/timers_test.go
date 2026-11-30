@@ -52,10 +52,14 @@ func TestN01_SnoozeDueWakes(t *testing.T) {
 		t.Fatalf("intents = %v, want [%s]", got, key)
 	}
 	// 再跑若干周期、服务重启后再跑：同一个到点不会再唤醒或登记意图。
+	calls := e.notes.calls
 	e.awake(time.Minute, 5*time.Second)
 	e.restart()
 	e.startup()
 	e.tick()
+	if e.notes.calls != calls {
+		t.Fatalf("intent requested again after wake/restart (%d → %d calls)", calls, e.notes.calls)
+	}
 	if got := e.notes.keys(); len(got) != 1 {
 		t.Fatalf("duplicate intents: %v", got)
 	}

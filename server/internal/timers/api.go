@@ -43,9 +43,14 @@ type Timers struct {
 	// lastHousekeep 是上次做清理类工作（过期上传、作废成果、pending 客户端、撤销与幂等记录）的单调时钟读数。
 	lastHousekeep time.Duration
 	housekept     bool
+	// startupRetention 表示启动时的那一次保留期清理还没完成（§13.4）。
+	startupRetention bool
+	// presenceSeeded 表示本进程已经完成过一次在线状态巡检（首次巡检时广播全部智能体的在线状态）。
+	presenceSeeded bool
 
 	log      *slog.Logger
 	stepErrs map[string]string // 每个步骤最近一次记过日志的错误，避免每个周期重复刷日志
+	rejected map[string]bool   // 已记过日志的、不允许删除的待删除路径
 	// newTicker 供测试替换周期来源；nil 时用 time.NewTicker。
 	newTicker func(d time.Duration) (c <-chan time.Time, stop func())
 }
