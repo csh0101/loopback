@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -538,6 +539,7 @@ func PostClear(ctx context.Context, c *Core, purgeLogs func() error) error {
 			first = err
 		}
 	}
+	DeletePendingArtifactFiles(ctx, c)
 	keep(SweepFileDeletions(ctx, c))
 	dataDir := c.Config.Paths.DataDir
 	if dataDir != "" {
@@ -651,6 +653,25 @@ func SweepFileDeletions(ctx context.Context, c *Core) error {
 	return first
 }
 
+// PendingFileDeleter 是成果服务（P09）可选实现的接口（AM-011）：事务里只登记要删的文件，
+// 物理删除在事务提交之后由 DeletePendingFiles 完成。
+type PendingFileDeleter interface {
+	DeletePendingFiles(ctx context.Context) error
+}
+
+// DeletePendingArtifactFiles 在写事务成功提交之后调用（AM-011、SPEC §13.4 删除顺序）：c.Artifacts 实现了
+// PendingFileDeleter 时调用一次 DeletePendingFiles，没有实现就跳过；出错只记日志，不改变已提交的结果。
+// 写事务失败或回滚时不得调用。
+func DeletePendingArtifactFiles(ctx context.Context, c *Core) {
+	d, ok := c.Artifacts.(PendingFileDeleter)
+	if !ok {
+		return
+	}
+	if err := d.DeletePendingFiles(ctx); err != nil {
+		slog.Default().Warn("提交后删除成果文件失败，留待下次清理", "err", err.Error())
+	}
+}
+
 // ---- 保留期清理（SPEC §13.4、§18.1、§18.7） ----
 
 // NextRetentionAt 返回 now 之后（严格晚于）的下一个本地 03:30（SPEC §13.4）。
@@ -702,6 +723,16 @@ func RetentionSpec(tx store.ReadTx, now time.Time) (store.PurgeSpec, error) {
 	return spec, nil
 }
 
+// RetentionDue 报告 now 时刻保留期清理是否到期（SPEC §13.4）：持久化的 next_retention_at 缺失、无法解析或不晚于 now 时到期。
+func RetentionDue(tx store.ReadTx, now time.Time) (bool, error) {
+	v, ok, err := tx.Meta(store.MetaNextRetentionAt)
+	if err != nil || !ok {
+		return err == nil, err
+	}
+	next, perr := time.Parse(time.RFC3339Nano, v)
+	return perr != nil || !now.Before(next), nil
+}
+
 // RunRetentionIfDue 在调用方的写事务里执行保留期清理（SPEC §13.4、§18.7）：force 为 true（服务启动时）或
 // 持久化的 next_retention_at 已到（缺失视为已到）时，按 RetentionSpec 清理并把 next_retention_at 设为下一个 03:30。
 // 时钟回拨时 next_retention_at 仍在未来，因此不会重复执行。成果文件路径进入待删除表，
@@ -709,15 +740,9 @@ func RetentionSpec(tx store.ReadTx, now time.Time) (store.PurgeSpec, error) {
 func RunRetentionIfDue(ctx context.Context, c *Core, tx store.WriteTx, force bool) (ran bool, res store.PurgeResult, err error) {
 	now := c.Clock.Now()
 	if !force {
-		v, ok, err := tx.Meta(store.MetaNextRetentionAt)
-		if err != nil {
+		due, err := RetentionDue(tx, now)
+		if err != nil || !due {
 			return false, res, err
-		}
-		if ok {
-			next, perr := time.Parse(time.RFC3339Nano, v)
-			if perr == nil && now.Before(next) {
-				return false, res, nil
-			}
 		}
 	}
 	spec, err := RetentionSpec(tx, now)
@@ -732,4 +757,36 @@ func RunRetentionIfDue(ctx context.Context, c *Core, tx store.WriteTx, force boo
 		return false, res, err
 	}
 	return true, res, nil
+}
+
+// RetentionPass 执行一轮完整的保留期清理（SPEC §13.4、§18.1、§18.7、AM-011）：在独立写事务里调用 RunRetentionIfDue；
+// 只有提交成功且确实执行了清理时，才在提交之后调用 DeletePendingArtifactFiles 与 SweepFileDeletions 删除文件。
+// 写事务失败或回滚时直接返回错误，不删除任何文件。服务启动时传 force=true，计时器巡检传 false。
+func RetentionPass(ctx context.Context, c *Core, force bool) (ran bool, err error) {
+	if !force {
+		// 先只读判断，没到期时不开写事务（空提交也会推进 event_cursor，§6.7）。
+		due := false
+		if err := c.Store.Read(ctx, func(tx store.ReadTx) error {
+			var err error
+			due, err = RetentionDue(tx, c.Clock.Now())
+			return err
+		}); err != nil || !due {
+			return false, err
+		}
+	}
+	if _, err := c.Store.Write(ctx, func(tx store.WriteTx) error {
+		var err error
+		ran, _, err = RunRetentionIfDue(ctx, c, tx, force)
+		return err
+	}); err != nil {
+		return false, err
+	}
+	if !ran {
+		return false, nil
+	}
+	DeletePendingArtifactFiles(ctx, c)
+	if err := SweepFileDeletions(ctx, c); err != nil {
+		slog.Default().Warn("保留期清理后删除文件失败，留待下次清理", "err", err.Error())
+	}
+	return true, nil
 }

@@ -64,6 +64,28 @@ func (u *p13Undo) Apply(_ context.Context, _ store.WriteTx, _ core.Principal, to
 	return nil
 }
 
+// p13Arts 是成果服务（P09）的替身：实现 core.ArtifactHooks 与 AM-011 的可选接口 DeletePendingFiles。
+type p13Arts struct {
+	mu    sync.Mutex
+	calls int
+}
+
+func (a *p13Arts) Attach(context.Context, store.WriteTx, *store.Item, string, []string) ([]*store.Artifact, error) {
+	return nil, nil
+}
+func (a *p13Arts) DropUnattached(context.Context, store.WriteTx, *store.Item, int64) error {
+	return nil
+}
+func (a *p13Arts) RestoreOrphaned(context.Context, store.WriteTx, *store.Item, int64) error {
+	return nil
+}
+func (a *p13Arts) DeletePendingFiles(context.Context) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	return nil
+}
+
 func p13Snooze(now time.Time, loc *time.Location, opt protocol.SnoozeOption) (*time.Time, string, error) {
 	u := now.Add(10 * time.Minute)
 	return &u, "10 分钟后提醒 · " + u.In(loc).Format("15:04"), nil
@@ -609,17 +631,25 @@ func TestD05_ClearAllData(t *testing.T) {
 	_ = os.MkdirAll(art, 0o700)
 	_ = os.WriteFile(filepath.Join(art, "art_1-x.txt"), []byte(secretTitle), 0o400)
 
-	// confirm 不对：BAD_REQUEST(field=confirm)，什么都不删。
+	arts := &p13Arts{}
+	e.c.Artifacts = arts
+	// confirm 不对：BAD_REQUEST(field=confirm)，什么都不删，也不调用成果服务的提交后删除（AM-011）。
 	r := e.ui(protocol.MethodDataClear, map[string]any{"confirm": "clear"})
 	mustCode(t, r, protocol.CodeBadRequest)
 	if r.Error.Details[protocol.DetailField] != "confirm" {
 		t.Fatalf("field: %+v", r.Error)
+	}
+	if arts.calls != 0 {
+		t.Fatalf("DeletePendingFiles called for a rejected clear")
 	}
 
 	var res protocol.MutationResult
 	e.mustOK(protocol.MethodDataClear, map[string]any{"confirm": "CLEAR"}, &res)
 	if res.Cursor == 0 {
 		t.Fatalf("data.clear cursor: %+v", res)
+	}
+	if arts.calls != 1 {
+		t.Fatalf("DeletePendingFiles calls = %d, want 1 after the commit", arts.calls)
 	}
 	err := e.st.Read(e.ctx, func(tx store.ReadTx) error {
 		items, err := tx.ListItems(store.ItemQuery{})

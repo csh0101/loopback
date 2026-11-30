@@ -3,11 +3,16 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/csh0101/loopback/server/internal/config"
 
 	"github.com/csh0101/loopback/server/internal/protocol"
 	"github.com/csh0101/loopback/server/internal/store"
@@ -85,14 +90,18 @@ func TestP13_RetentionPurgesClosedOnly(t *testing.T) {
 		return ran
 	}
 	// forever：不删。
-	e.write(func(tx store.WriteTx) error { return tx.PutSettings(protocol.Settings{protocol.SettingPrivacyRetention: "forever"}) })
+	e.write(func(tx store.WriteTx) error {
+		return tx.PutSettings(protocol.Settings{protocol.SettingPrivacyRetention: "forever"})
+	})
 	if !run(true) {
 		t.Fatal("forced run should run")
 	}
 	if e.item(old) == nil {
 		t.Fatal("forever must keep done items")
 	}
-	e.write(func(tx store.WriteTx) error { return tx.PutSettings(protocol.Settings{protocol.SettingPrivacyRetention: "30d"}) })
+	e.write(func(tx store.WriteTx) error {
+		return tx.PutSettings(protocol.Settings{protocol.SettingPrivacyRetention: "30d"})
+	})
 	// next_retention_at 在未来：不执行。
 	if run(false) {
 		t.Fatal("retention ran before next_retention_at")
@@ -218,4 +227,135 @@ func TestD04_ExportCursorAndConsistency(t *testing.T) {
 		wantCode(t, err, protocol.CodeBadRequest)
 		return nil
 	})
+}
+
+// ---- AM-011：提交之后才删除成果文件 ----
+
+// am011Arts 是成果服务的替身：实现 ArtifactHooks 与可选的 PendingFileDeleter，调用时记录当时已提交的状态。
+type am011Arts struct {
+	nopArtifacts
+	c       *Core
+	calls   int
+	seenAt  []int64 // 每次调用时读到的已提交 event_cursor
+	itemsAt []int   // 每次调用时读到的事项数
+	err     error
+}
+
+func (a *am011Arts) DeletePendingFiles(ctx context.Context) error {
+	a.calls++
+	_ = a.c.Store.Read(ctx, func(tx store.ReadTx) error {
+		items, err := tx.ListItems(store.ItemQuery{})
+		a.seenAt = append(a.seenAt, tx.Cursor())
+		a.itemsAt = append(a.itemsAt, len(items))
+		return err
+	})
+	return a.err
+}
+
+func newAM011(t *testing.T) (*p3Env, *am011Arts, *atomic.Bool) {
+	t.Helper()
+	dir := t.TempDir()
+	fail := &atomic.Bool{}
+	st, err := store.Open(context.Background(), store.Options{Path: filepath.Join(dir, "loopback.db"), BackupDir: filepath.Join(dir, "backups"),
+		BeforeCommit: func() error {
+			if fail.Load() {
+				return errors.New("injected commit failure")
+			}
+			return nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	e := &p3Env{t: t, st: st, clk: NewFakeClock(p3T0, nil), notes: &p3Notifier{}, arts: &p3Artifacts{}, ids: map[string]string{}, ctx: context.Background()}
+	arts := &am011Arts{}
+	cfg := config.Defaults()
+	cfg.Paths.DataDir = dir
+	e.c = New(Deps{Store: st, Config: cfg, Clock: e.clk, Version: "test", Artifacts: arts, Snooze: p3Snooze})
+	arts.c = e.c
+	e.write(func(tx store.WriteTx) error {
+		return tx.UpsertSource(&store.Source{ID: protocol.SourceIDManual, Type: protocol.SourceTypeManual, DisplayName: "手动记录",
+			Letter: "M", Status: protocol.SourceOK, StatusSince: p3T0})
+	})
+	return e, arts, fail
+}
+
+func TestAM011_ClearDeletesFilesAfterCommit(t *testing.T) {
+	e, arts, fail := newAM011(t)
+	for range 3 {
+		e.create(protocol.AssignToSelf, "")
+	}
+	clear := func() error {
+		_, err := e.st.Write(e.ctx, func(tx store.WriteTx) error {
+			return e.c.DataLife.Clear(e.ctx, tx, e.ui(), &protocol.DataClearParams{Confirm: protocol.DataClearConfirm})
+		})
+		if err != nil {
+			return err
+		}
+		return PostClear(e.ctx, e.c, nil)
+	}
+	// 提交失败：回滚，不删除任何文件。
+	fail.Store(true)
+	if err := clear(); err == nil {
+		t.Fatal("injected commit failure was ignored")
+	}
+	fail.Store(false)
+	if arts.calls != 0 {
+		t.Fatalf("DeletePendingFiles called %d times after a failed commit", arts.calls)
+	}
+	// 成功：提交之后调用一次，调用时已能读到清除后的状态。
+	before := e.cursorNow()
+	if err := clear(); err != nil {
+		t.Fatal(err)
+	}
+	if arts.calls != 1 || arts.itemsAt[0] != 0 || arts.seenAt[0] != before+1 {
+		t.Fatalf("calls=%d items=%v cursor=%v (before %d)", arts.calls, arts.itemsAt, arts.seenAt, before)
+	}
+	// 出错只记日志，不影响结果。
+	arts.err = errors.New("disk busy")
+	if err := clear(); err != nil {
+		t.Fatalf("DeletePendingFiles error must not fail the clear: %v", err)
+	}
+}
+
+func TestAM011_RetentionDeletesFilesAfterCommit(t *testing.T) {
+	e, arts, fail := newAM011(t)
+	seq := e.create(protocol.AssignToSelf, "")
+	e.must(func(tx store.WriteTx) (*store.Item, error) {
+		it, _ := tx.Item(seq)
+		return e.c.Transitions.Accept(e.ctx, tx, e.ui(), &protocol.ItemActionParams{ItemID: id(seq), ExpectedVersion: &it.Version})
+	})
+	e.clk.Advance(40 * 24 * time.Hour)
+	fail.Store(true)
+	if _, err := RetentionPass(e.ctx, e.c, true); err == nil {
+		t.Fatal("injected commit failure was ignored")
+	}
+	fail.Store(false)
+	if arts.calls != 0 {
+		t.Fatalf("DeletePendingFiles called after a failed commit")
+	}
+	ran, err := RetentionPass(e.ctx, e.c, false)
+	if err != nil || !ran {
+		t.Fatalf("retention: ran=%v err=%v", ran, err)
+	}
+	if arts.calls != 1 || arts.itemsAt[0] != 0 {
+		t.Fatalf("calls=%d items=%v", arts.calls, arts.itemsAt)
+	}
+	// 没到期：不开写事务，不推进 cursor，也不调用。
+	before := e.cursorNow()
+	if ran, err := RetentionPass(e.ctx, e.c, false); err != nil || ran {
+		t.Fatalf("not due: ran=%v err=%v", ran, err)
+	}
+	if e.cursorNow() != before || arts.calls != 1 {
+		t.Fatalf("idle retention check wrote or deleted: cursor %d→%d calls %d", before, e.cursorNow(), arts.calls)
+	}
+	// 成果服务没有实现可选接口时跳过。
+	e.c.Artifacts = nopArtifacts{}
+	DeletePendingArtifactFiles(e.ctx, e.c)
+}
+
+func (e *p3Env) cursorNow() int64 {
+	var c int64
+	e.read(func(tx store.ReadTx) error { c = tx.Cursor(); return nil })
+	return c
 }
