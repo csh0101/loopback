@@ -180,3 +180,21 @@
 |---|---|---|
 | P03 评审：撤销时什么情况下恢复作废的成果 | 同意，交给 P08 | 先释放（T13 或 T14）、再在 `pending` 上标为不需要处理（T24）时，两次动作的 claim_gen 相同。撤销 T24 时 MUST 按动作前的快照判断：快照里有有效租约，才恢复租约并调用 `RestoreOrphaned`；快照是 `pending` 时只恢复事项本身，不复活前一次释放时作废的成果。P08 补“释放 → 不需要处理 → 撤销”的回归测试。 |
 | P03 评审：评审基线缺少 `OrphanedAt` | 已处理 | I1 已先于 P03 合入 impl/v1（迁移 v3、字段读写与往返测试）。P08、P09 联调时核对文件保留与恢复。 |
+
+## 主控裁决（AM-011，2026-12-01，P09 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P09-1 待删除文件没有生产调用方 | 同意，交给 P10、P13 | 计时器每次巡检的写事务成功提交后，调用成果服务的 `DeletePendingFiles(ctx)`（timers 内定义可选接口 `interface{ DeletePendingFiles(context.Context) error }`，用类型断言调用）。P13 的清除全部数据与保留期清理，在提交后同样调用一次。先提交、后删文件的顺序不变。 |
+| P09-2 commit 校验失败后配额要等 1 小时才释放 | 选 (a) | 不新增“提交写入同时报错”的机制。§6.5.2 补注：校验失败的上传在过期前仍占配额；CLI 收到 `ARTIFACT_INVALID` 后用新的 `artifacts.begin` 重新上传，最多重试一次（P15 落实）。 |
+| P09-3 脚本、SVG、HTML 的打开策略 | 同意 | §17.5 补注：`public.script` 族、`public.svg-image`、`public.html` 即使属于白名单类型的子类型，也只提供「在访达中显示」；服务端用静态 UTI 表，不调用系统 UTType。 |
+| P09-4 登记实现取舍 | 已处理 | 已写入 `docs/IMPLEMENTATION.md` §2。 |
+
+## 主控裁决（AM-012，2026-12-01，P15 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P15-1 `next --wait` 断线重连 | 同意 | §7.1 补注：整条命令一个 `request_id`，总时长内用逐字节相同的参数反复重发，每次客户端超时为剩余时长加 10 秒；总时长用完仍不确定时报 `CLI_OUTCOME_UNKNOWN`。服务端（P07 的等待循环、P08 的幂等）处理带 `wait_s` 的 claim 时，每一轮都在写事务里重新查幂等记录，同一个 key 不会领走两件事项。 |
+| P15-2 全局参数会吞掉以 `-` 开头的值 | 不改冻结的 root.go，写进规则 | §7.1 补注：以 `-` 开头的参数值 MUST 写成 `--name=value`。Skill 已改用 `--lease=<租约>`；P15 评审核对所有带值参数都支持 `--name=value`。 |
+| P15-3 带 task_id 的 tasks.wait 缺少 after_cursor | 定为必填 | 带 `task_id` 时 `after_cursor` 必填，缺少时返回 `BAD_REQUEST`（field=after_cursor）（§6.5.1 补注，P07 落实）。CLI 已在本地要求 `--task` 必须带 `--after`。 |
+| P15-4 领取后没有 cursor | 同意 | `tasks next`、`tasks claim`、`tasks track` 在 `TASK=`、`LEASE=` 之前加一行 `CURSOR=<n>`，最后两行仍固定为 `TASK=`、`LEASE=`（§7.2 补注，交给 P15 评审）。Skill 里写明领取后可直接 `tasks wait --task --after <CURSOR>`。 |
