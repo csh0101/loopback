@@ -51,7 +51,7 @@ type Options struct {
 // 首次创建时写入 Meta：schema_version、instance_id（"inst_" + ULID）、next_item_seq=1、event_cursor=0。
 // 失败时返回包装了 ErrCorrupt、ErrTooNew 或 ErrMigration 的错误，调用方据此进入降级模式。
 func Open(ctx context.Context, opts Options) (Store, error) {
-	return nil, ErrNotImplemented
+	return openWith(ctx, opts, migrations)
 }
 
 // Store 是数据库句柄（SPEC §5 第 1–7 步、§13.1）。
