@@ -121,7 +121,7 @@
     },
     {
       "wave": "1",
-      "mode": "并行，每包一个独立 worktree",
+      "mode": "并行，每包一个独立 worktree。P03 依赖 P01：P01 合并后再开工（1b），其余 5 个同时开工（1a）",
       "packages": [
         {
           "id": "P01",
@@ -218,7 +218,8 @@
             "server/internal/core/transitions_test.go"
           ],
           "depends_on": [
-            "P00"
+            "P00",
+            "P01"
           ],
           "deliverables": [
             "T1–T25（含 T1b、T3b、T6b）",
@@ -229,7 +230,8 @@
           "tests": [
             "S-01..S-42（不含 S-36）",
             "P-03（7–14 级）"
-          ]
+          ],
+          "notes": "第 1b 批：P01 合并进 impl/v1 后开工，测试使用真实的 store"
         },
         {
           "id": "P04",
@@ -318,7 +320,8 @@
             "A-01",
             "P-10S",
             "P-12（Swift 金样例）"
-          ]
+          ],
+          "notes": "Swift 版路径解析先按 §14.1 自测；与 P04 的 server/testdata/paths 金样例的双端对照（P-12 Swift 部分），在 P04 合并后由评审补上"
         }
       ]
     },
