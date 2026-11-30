@@ -218,6 +218,8 @@ const (
 	LeaseDismissed     LeaseEndReason = "dismissed"
 	LeaseTakenOver     LeaseEndReason = "taken_over"
 	LeaseClientRemoved LeaseEndReason = "client_removed"
+	// LeaseReissued：同一请求重放时旧租约被换成新租约（AM-002 P00-21 的重放轮换、AM-008）。
+	LeaseReissued LeaseEndReason = "reissued"
 	// LeaseUnknown 只用于 TASK_NOT_HELD 的 details.reason：这个 lease 从来不属于该事项（§5.9）。
 	LeaseUnknown LeaseEndReason = "unknown_lease"
 )

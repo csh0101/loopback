@@ -101,6 +101,7 @@
     "dismissed",
     "taken_over",
     "client_removed",
+    "reissued",
     "unknown_lease"
   ],
   "UntrustedField": [

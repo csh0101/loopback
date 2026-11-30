@@ -57,6 +57,11 @@ func (s *Service) DropUnattached(ctx context.Context, tx store.WriteTx, item *st
 	return protocol.ErrNotImplemented("artifacts.DropUnattached")
 }
 
+// RestoreOrphaned 实现 core.ArtifactHooks（AM-008：撤销时恢复 orphaned 成果）。
+func (s *Service) RestoreOrphaned(ctx context.Context, tx store.WriteTx, item *store.Item, claimGen int64) error {
+	return protocol.ErrNotImplemented("artifacts.RestoreOrphaned")
+}
+
 // Reconcile 在服务启动时对账：有文件没记录的删文件，有记录没文件的标缺失（§13.3、F14、D-07）。
 func (s *Service) Reconcile(ctx context.Context) error {
 	return protocol.ErrNotImplemented("artifacts.Reconcile")

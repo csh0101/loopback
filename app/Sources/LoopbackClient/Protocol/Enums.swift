@@ -138,6 +138,7 @@ public enum LeaseEndReason: String, Codable, Sendable, Equatable, Hashable, Case
     case dismissed = "dismissed"
     case takenOver = "taken_over"
     case clientRemoved = "client_removed"
+    case reissued = "reissued"
     case unknownLease = "unknown_lease"
 }
 
