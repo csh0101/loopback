@@ -1,0 +1,40 @@
+# Implementation Notes
+
+记录 SPEC 中 Implementation-defined 项的实际选择，以及平台探针和真机联调的结论。
+
+## 1. 平台结论（第 0a 波 RI-0，2026-12-01）
+
+环境：Mac mini（Apple Silicon），macOS 27.0.1；只装了 Command Line Tools（没有 Xcode），Swift 6.4；Go 1.27.4（Homebrew）。
+探针代码：`probe/`；脚本：`scripts/probe-platform.sh`。探针留下的 LaunchAgent、钥匙串测试项、临时 App 都已清理。
+
+| 项目 | 结果 | 结论 |
+|---|---|---|
+| CLT 下编译 AppKit + SwiftUI + UserNotifications + ServiceManagement | 通过（`swift build` debug 与 release） | 不需要 Xcode。有一条无害的链接器警告：找不到 `CommandLineTools/Developer/Library/Frameworks` 搜索路径 |
+| swift-testing（`import Testing`） | `swift test` 通过 | Swift 测试统一用 swift-testing |
+| ad-hoc 签名的 App bundle（`codesign -s -`） | 可以运行；菜单栏图标和 SwiftUI 视图都正常 | 可行 |
+| 通知授权：App 放在 `/tmp` | `requestAuthorization` 直接报错 `UNErrorDomain Code=1 "Notifications are not allowed for this application"`，没有弹出授权框 | **App 必须安装到 `~/Applications` 或 `/Applications`，并在 LaunchServices 登记** |
+| 通知授权：App 在 `~/Applications`，并用 `lsregister -f` 登记 | 不再直接报错，请求一直等待用户回应（20 秒内没有回调）。App 退出后再查，状态变为 `denied`（1）；探针期间没人在屏幕前操作 | 能进入系统的授权流程。“允许后通知能正常显示”留到 RI-1，由用户在场验证 |
+| `SMAppService.mainApp`（ad-hoc，`~/Applications`） | 注册后 `status=enabled`（1），撤销后 `notRegistered`（0） | 可以用它实现 App 开机启动，关闭 O-6 |
+| LaunchAgent：bootstrap、强杀后自动拉起、kickstart | 都正常；`kill -9` 后约 10 秒（ThrottleInterval）被拉起 | 按 §3.6 的 plist 实现 |
+| 被禁用的检测（用 `launchctl disable` 模拟） | `bootstrap` 返回 `rc=5 Input/output error`；`launchctl print-disabled gui/<uid>` 中有 `"<label>" => disabled` | 检测方法：bootstrap 失败时，再查 print-disabled。在“系统设置 › 登录项”里关掉的情况是否表现一致，留到 RI-2 验证 |
+| 钥匙串：经 `/usr/bin/security` 读写 | 前台写、读正常；重新编译出的新二进制也能直接读到，不弹框；作为 LaunchAgent 在后台读也正常 | 关闭 O-5，选方案 (b)。每次调用设 15 秒超时，超时视为 `secret_unavailable` |
+| Unix socket 放在 `~/Library/Application Support/<App>/run/…` | 路径 78 字节，可以绑定；权限 0600；客户端能连上 | 默认路径可用；超长时的回退规则不变 |
+
+### 1.1 由此对 SPEC 的修改（变更 AM-001）
+
+- §3.6：App MUST 安装到 `~/Applications`（开发构建）或 `/Applications`，安装后用 `lsregister -f` 登记。`scripts/build-app.sh` 和 `install-dev.sh` 负责做这一步。
+- §3.6：后台服务被禁用的检测方法按上表写定。
+- §9.4.1 与 D-50：App Secret 经 `/usr/bin/security` 存进登录钥匙串（服务名 `dev.loopback.feishu`），只由 `loopbackd` 调用；失败时的退路仍是 0600 文件。
+- B.4：关闭 O-5、O-6。O-2 改为“基本可行，剩 RI-1、RI-2 两处真机确认”。
+
+## 2. Implementation-defined 选择
+
+（随实现补充，每项写明对应的 SPEC 章节。）
+
+## 3. 真机联调记录
+
+（第 5 波填写。）
+
+## 4. 残余风险
+
+见 SPEC §17.1：v1 不防恶意的同用户本机代码。
