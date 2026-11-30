@@ -279,7 +279,7 @@ func TestGoldenEnums(t *testing.T) {
 		"WaitReason": strs([]WaitReason{WaitClaimable, WaitRework, WaitAnswered, WaitRejected, WaitAccepted, WaitUserReleased,
 			WaitDismissed, WaitTakenOver, WaitClientRemoved, WaitRestored, WaitTimeout}),
 		"LeaseEndReason": strs([]LeaseEndReason{LeaseSubmitted, LeaseReleased, LeaseUserReleased, LeaseDismissed, LeaseTakenOver,
-			LeaseClientRemoved, LeaseUnknown}),
+			LeaseClientRemoved, LeaseReissued, LeaseUnknown}),
 		"NotifyCategory": {NotifyReview, NotifyInput, NotifyBlocked, NotifyWaitReply, NotifySnoozeDue, NotifyApproval, NotifyRemind24, NotifySummary},
 		"SourceStatus": {SourceOK, SourcePaused, SourceDisconnected, SourceAuthFailed, SourceSecretUnavailable, SourceError,
 			SourceUnconfigured, SourceRemoved},

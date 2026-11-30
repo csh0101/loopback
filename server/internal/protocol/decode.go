@@ -150,7 +150,7 @@ var wireEnums = map[reflect.Type][]string{
 	reflect.TypeFor[ClientKind]():      enumStrings(ClientAgent, ClientSource),
 	reflect.TypeFor[ClientState]():     enumStrings(ClientPending, ClientApproved, ClientRejected, ClientRemoved, ClientExpired),
 	reflect.TypeFor[ServiceMode]():     enumStrings(ModeNormal, ModeDegraded),
-	reflect.TypeFor[LeaseEndReason]():  enumStrings(LeaseSubmitted, LeaseReleased, LeaseUserReleased, LeaseDismissed, LeaseTakenOver, LeaseClientRemoved, LeaseUnknown),
+	reflect.TypeFor[LeaseEndReason]():  enumStrings(LeaseSubmitted, LeaseReleased, LeaseUserReleased, LeaseDismissed, LeaseTakenOver, LeaseClientRemoved, LeaseReissued, LeaseUnknown),
 	reflect.TypeFor[UntrustedField]():  enumStrings(UntrustedTitle, UntrustedSummary, UntrustedSenderLabel),
 	reflect.TypeFor[TimelineType]():    enumStrings(AllTimelineTypes...),
 	reflect.TypeFor[TaskScope]():       enumStrings(ScopeClaimable, ScopeMine, ScopeAll),

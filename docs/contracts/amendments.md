@@ -142,3 +142,28 @@
 | P01-2 无法访问数据文件 | 同意，交给 I1 | store 新增 `ErrUnavailable`（权限不足、目录不可访问等非损坏原因），`cmd/loopbackd` 据此给出降级原因「无法访问数据目录」。 |
 | P01-3 作废成果的删除时机 | 同意，交给 I1 | store 的 Artifact 行增加 `OrphanedAt`（迁移 v3）。P09 按 `OrphanedAt + undo.window_ms + 60 秒` 物理删除，撤销时清空。 |
 | P06-4 行长上限 | 修改后同意 | `rpc.max_line_bytes` 只约束服务端接收；服务端发出的每一行 MUST NOT 超过协议默认值 1 MiB（实际上限取两者较小值）。App 固定使用 1 MiB（§6.1、§14.1 补注；rpc 的改动交给 I1）。 |
+
+## 主控裁决（AM-007，2026-12-01，I1 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| I1-1 `Artifact.OrphanedAt` 读写不到 | 同意，交给 I1 评审 | 由 I1 评审修改 `store/tx.go`（主控授权，越出 I1 的 owns）：`artifactCols` 加 `orphaned_at`，`scanArtifact`、`InsertArtifact`、`UpdateArtifact` 一并读写（nil 写 NULL）；补一个“设置、读回、清空”的往返测试。 |
+| I1-2 `feishu.Options` 没有日志字段 | 同意，交给 P16 | P16 在 `feishu.Options` 增加 `Logger *platform.SDKLogger`，并用它调用飞书 SDK 的 WithLogger；loopbackd 只需补一行传参。第 3 波之前飞书适配器不运行，不影响现有功能。 |
+| I1-3 补登实现取舍 | 已处理 | 已写入 `docs/IMPLEMENTATION.md` §2：`LOOPBACK_DIAG_DIR` 仅供测试；正常 socket 无法绑定时走诊断通道；`d.sock` 无法绑定时以 78 退出，诊断通道被占用时以 0 退出。 |
+| I1-4 `rpc.ErrDiagBusy` | 同意，交给 I1 评审 | `BindDiag` 在诊断锁被占用时返回 `rpc.ErrDiagBusy`；loopbackd 改用 `errors.Is` 判断，去掉 `diagHeldElsewhere` 的二次探测。 |
+| I1-5 迁移时磁盘写满的原因丢失 | 同意，交给 I1 评审 | `store/migrate.go` 改用 `%w` 同时包装 `ErrMigration` 和 `mapErr(err)`，让 `ErrFull` 能被识别，降级原因显示“磁盘已满”。 |
+| I1-6 数据目录权限不是 0700 | 保持现状 | 不自动收紧，直接走诊断通道，由用户手动修正（安全优先）；已登记到 IMPLEMENTATION.md。SPEC 与 AM-003 不改。 |
+
+## 主控裁决（AM-008，2026-12-01，P03 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P03-1 协议缺少 `reissued` | 同意，由主控修改冻结接口 | `protocol.LeaseReissued = "reissued"`，Swift `LeaseEndReason.reissued`，金样例 `enums.json` 同步。P03 评审删除 `core.LeaseReissued`，改用协议常量。 |
+| P03-2 撤销时无法恢复作废的成果 | 同意，由主控修改冻结接口 | `core.ArtifactHooks.DropUnattached` 的语义改为“标为 orphaned”；新增 `RestoreOrphaned(ctx, tx, item, claimGen) error`：P09 实现，P08 在撤销 T13、T14、T23、T24、T6b 时调用。`artifacts.Service` 先放一个未实现的占位。 |
+| P03-3 `tasks.progress` 的 step 从几开始 | 同意 | `step` 取 `Step.index`，从 0 开始（§6.5.1 补注）。P15 写 Skill 示例时与之一致。 |
+| P03-4 收回、移除、不需要处理后的未回答问题 | 同意 | 只有 T12 和 T10 撤回；T13、T14、T23、T24 不撤回，遗留问题在下一次 ask 或 submit 时撤回；`ItemView.question` 只在等待输入时非空（§5.3 补注）。 |
+| P03-5 T20 与 T23 的 executor | 同意 | T20：有成果但 executor 为空时回到 `pending`，回到 `pending` 时不清空 executor；T23 保留 executor（§5.3 表格补注）。 |
+| P03-6 `SourceView.feishu` 的字段来源 | 同意 | 从 `Source.config` 的同名键读取：`app_id`、`secret_set`、`bot_name`、`tenant_name`、`owner_label`、`pairing_active`；输出 config 时过滤键名含 secret、token、password 的项（§6.4 补注）。P16 按这些键名写入。 |
+| P03-7 approval 通知意图由谁登记 | 同意 | 由 `Transitions.RaiseAlert` 在首次产生 `CLIENT_APPROVAL` 时登记（collapse_key `approval:<client_id>`），P12 不再重复登记。`SOURCE_*` 的 blocked 意图仍由 `Sources.SetStatus`（P14）登记。 |
+| P03-8 提醒的 origin，removed 的客户端 | 同意 | 提醒的 `channel_label` 为「系统提醒」，来源类提醒取该来源的 source_id、source_type，`CLIENT_APPROVAL` 的 source_type 按客户端类型取 agent 或 cli（§8.4 补注）。ClientView 遇到 removed 时兜底为 rejected；ClientRef.removed 在 removed，或已批准后被拒绝时为 true。 |
+| P03-9 `tracked_open_count` 的口径 | 同意 | 按有效状态 `in_progress`、`waiting_input`、`awaiting_review` 计数，搁置中的按 resume_state 计（§6.4 补注）。 |

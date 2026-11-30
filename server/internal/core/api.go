@@ -164,8 +164,12 @@ type ArtifactHooks interface {
 	// Attach 校验 submit 引用的成果（去重后：上传者是 clientID、claim_gen 等于事项当前代数、state=committed；
 	// 数量与总字节在上限内），把它们标为 attached 并返回。不合法返回 ARTIFACT_INVALID 或 ARTIFACT_TOO_LARGE。
 	Attach(ctx context.Context, tx store.WriteTx, item *store.Item, clientID string, ids []string) ([]*store.Artifact, error)
-	// DropUnattached 删除该事项在 claimGen 这一代尚未挂接的成果与上传（释放、收回、接手、移除、不需要处理时）。
+	// DropUnattached 把该事项在 claimGen 这一代尚未挂接的成果标为 orphaned（记录 OrphanedAt），并清理未完成的上传
+	// （释放、收回、接手、移除、不需要处理时）。物理删除在撤销窗口之后进行（AM-006 P01-3）。
 	DropUnattached(ctx context.Context, tx store.WriteTx, item *store.Item, claimGen int64) error
+	// RestoreOrphaned 在撤销上述转换时，把该事项 claimGen 这一代被 DropUnattached 标为 orphaned、且尚未物理删除的成果
+	// 恢复为 committed 并清空 OrphanedAt（AM-008）。由 P09 实现，P08 在撤销时调用。
+	RestoreOrphaned(ctx context.Context, tx store.WriteTx, item *store.Item, claimGen int64) error
 }
 
 // Presence 是智能体在线状态（§4.1.8、§18.7 清醒时间）。由 internal/timers（P10）实现。
@@ -835,6 +839,9 @@ func (nopArtifacts) Attach(_ context.Context, _ store.WriteTx, _ *store.Item, _ 
 	return nil, nil
 }
 func (nopArtifacts) DropUnattached(context.Context, store.WriteTx, *store.Item, int64) error {
+	return nil
+}
+func (nopArtifacts) RestoreOrphaned(context.Context, store.WriteTx, *store.Item, int64) error {
 	return nil
 }
 
