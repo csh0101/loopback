@@ -1,6 +1,6 @@
 # 回环（Loopback）规格说明
 
-Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-005）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
+Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-006）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
 
 Purpose: 定义「回环」：一个 macOS 菜单栏应用加一个本机常驻任务服务，专门管理“还没闭环的事”。它把消息来源里的事情变成事项，供外部智能体通过命令行领取、执行、提问和提交成果；只有用户验收后，事项才算闭环。
 
@@ -550,7 +550,7 @@ eligible(item, A) :=
 
 ### 5.10 Error Precedence
 
-同一个请求可能同时命中多种错误。服务按以下顺序检查，返回第一个命中的：
+同一个请求可能同时命中多种错误。服务按以下顺序检查，返回第一个命中的。降级模式下（包括诊断通道），第 1 级之后，除 `hello`、`status` 外一律返回 `STORAGE_UNAVAILABLE`。被拒绝客户端的 token 视为作废，按第 2 级的 `UNAUTHENTICATED` 处理；`CLIENT_REJECTED` 只由 `clients.register` 对已被拒绝的名字返回（AM-006）：
 
 1. 帧和信封：`PAYLOAD_TOO_LARGE`、`BAD_REQUEST`（JSON 不合法）、`UNSUPPORTED_VERSION`、`METHOD_NOT_FOUND`；
 2. 身份：`UNAUTHENTICATED`、`CLIENT_PENDING_APPROVAL`、`CLIENT_REJECTED`；
@@ -591,6 +591,7 @@ eligible(item, A) :=
 - 帧格式：NDJSON，每行一个 UTF-8 JSON 对象，以 `\n` 结尾。
   - 两个方向的单行都不得超过 `rpc.max_line_bytes`（默认 1 MiB）。客户端发来超限的行，服务返回 `PAYLOAD_TOO_LARGE` 并断开。
   - 服务端的结果可能超限时，必须分页或分片（§6.6、`items.archive`、`data.export`），MUST NOT 发出超限的行。
+  - `rpc.max_line_bytes` 只约束服务端接收；服务端发出的行不超过协议默认值 1 MiB，App 固定按 1 MiB 接收（AM-006）。
 - 一个连接上的请求按顺序处理、按顺序回复。`tasks.wait`、`clients.wait_approval`、`subscribe` 会一直占住当前连接，客户端要同时做别的事时 MUST 另开连接。
 - 空闲 60 秒没有请求的连接，服务 MAY 关闭；正在等待或订阅的连接不算空闲。
 
@@ -604,6 +605,7 @@ eligible(item, A) :=
 ```
 
 - 接收方 MUST 忽略未知字段。客户端 MUST 按 `code` 分支，不得按 `message` 分支。
+- 信封 `id` 不超过 128 个 UTF-8 字节，超出时返回 `BAD_REQUEST`（field=`id`），回复的 id 为空串（AM-006）。
 - 所有变更方法成功时，`result.cursor` 等于该事务提交后的全局 `event_cursor`（§6.7）。
 
 ### 6.3 Principals, Registration and Approval
@@ -1726,7 +1728,7 @@ App、服务、CLI 三端 MUST 使用同一份路径解析代码（Go 端实现�
 ### 17.8 Abuse Limits
 
 - 每个客户端限速 `rate.per_client_rps`，突发上限 `rate.burst`。
-- 每个客户端最多 16 个并发连接。
+- 每个客户端最多 16 个并发连接：认证前按对端 pid 计数，认证后按 client_id 计数（UI 算一个整体）。总连接数上限为 min(进程 fd 软上限的一半, 1024)，其中为通过 bundle 校验的 App 预留最多 16 个（AM-006）。
 - 同时 `pending` 的注册最多 10 个。
 - 每个客户端尚未挂接的成果有配额。
 - 配对码最多允许 5 次错误尝试。

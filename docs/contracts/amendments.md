@@ -126,3 +126,19 @@
 |---|---|---|
 | P02-1 `HelloResult.instance_id` 无法为 null | 同意，由主控修改冻结接口 | Go 端改为 `InstanceID *string`（必填，可为 null），Swift 端改为 `@Nullable var instanceID: String?`；新增金样例 `methods/hello@degraded.json`；CLI 用 `derefInstanceID` 处理 null。P02 的 `helloWire` 临时改写在合并 P02 时删除。 |
 | P02 其余 7 条 | 第 1 波结束后统一裁决 | go.mod 整理、CLI 的 uid 校验与分层、F20 与 CLIENT_REJECTED、降级时的错误优先级、请求 id 长度、连接计数口径、cmd/loopbackd 接线。 |
+
+## 主控裁决（AM-006，2026-12-01，第 1 波收尾）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P02-1 x/sys 直接依赖 | 已处理 | 合并 P02 时已执行 go mod tidy。 |
+| P02-2 cli 依赖 platform | 驳回 | P05 已在 cli 内自行完成服务端 uid 校验，保持 §3.5 分层不变。 |
+| P02-3 被拒绝的客户端 | 同意 | 被拒绝客户端的 token 与已移除的一样视为作废：调用 hello、status、register 时按匿名处理，调用其他方法返回 UNAUTHENTICATED（F20）。CLIENT_REJECTED 只由 clients.register 对已被拒绝的名字返回（§5.10、§6.8 补注）。 |
+| P02-4 降级时的错误优先级 | 同意 | 降级模式下（包括诊断通道），第 1 级检查之后，除 hello、status 外一律返回 STORAGE_UNAVAILABLE，早于身份检查（§5.10 补注）。 |
+| P02-5 请求 id 长度 | 修改后同意 | 信封的 `id` 不超过 128 个 UTF-8 字节；超出时返回 BAD_REQUEST（field=id），回复的 id 为空串。这条只约束信封 id，不改变 params.request_id 的规则（§6.2 补注）。 |
+| P02-6 连接计数 | 采纳评审意见 | 认证前按对端 pid 计数，认证后按 client_id 计数（UI 算一个整体），每个最多 16 个；总连接数上限为 min(进程 fd 软上限的一半, 1024)，其中为通过 bundle 校验的 App 预留最多 16 个（§17.8 补注）。 |
+| P02-7 cmd/loopbackd 接线 | 交给 I1 | 见 PACKAGES 新增的集成包 I1。 |
+| P01-1 心跳节流落库 | 采纳评审意见 | 使用可选接口 `store.PresenceWriter.TouchLastSeen(ctx, clientID, at)`：走单写通道，只更新 last_seen_at，不推进 cursor，不产生事件。 |
+| P01-2 无法访问数据文件 | 同意，交给 I1 | store 新增 `ErrUnavailable`（权限不足、目录不可访问等非损坏原因），`cmd/loopbackd` 据此给出降级原因「无法访问数据目录」。 |
+| P01-3 作废成果的删除时机 | 同意，交给 I1 | store 的 Artifact 行增加 `OrphanedAt`（迁移 v3）。P09 按 `OrphanedAt + undo.window_ms + 60 秒` 物理删除，撤销时清空。 |
+| P06-4 行长上限 | 修改后同意 | `rpc.max_line_bytes` 只约束服务端接收；服务端发出的每一行 MUST NOT 超过协议默认值 1 MiB（实际上限取两者较小值）。App 固定使用 1 MiB（§6.1、§14.1 补注；rpc 的改动交给 I1）。 |
