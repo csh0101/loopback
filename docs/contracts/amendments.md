@@ -237,3 +237,11 @@
 | P07-2 登记实现取舍 | 已处理 | 六项已写入 `docs/IMPLEMENTATION.md` §2。 |
 | P07-3 资格公式有两份 | 同意，交给 P07 评审 | P07 评审把 P03 的 `EligibleByRule`（`core/visibility.go`）改为委托 P07 的同一份实现，或删除这条退路，只保留一份公式（主控授权修改 visibility.go 的这一处）；E-01..E-03 与 P03 的测试都要通过。 |
 | P07-4 next --wait 查幂等记录的键 | 确认 | P08 按 `(Principal.IdemKey(), request_id)` 把成功结果与可缓存的错误写入 `store.IdempotencyRecord`；Uncached 的错误不写记录（与 core/api.go 的约定一致，已通知 P08）。 |
+
+## 主控裁决（AM-017，2026-12-01，P10 评审后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| 主控更正：保留期为“永久”时清理什么 | 以 §13.4 原文为准 | 主控在 AM-015 后给 P10 评审的补充说明里，误写成“保留期为 forever 时不删任何东西”。正确规则：`forever` 只表示不删已闭环的 done 事项（连同时间线、Exchange、Submission、成果文件）；7 天前的 resolved 提醒、30 天前的活动记录、24 小时前的幂等记录与 agent_events、过期的撤销记录与上传残留、7 天前的通知意图，任何保留期设置下都照常清理。已交 P10 评审改回。 |
+| P10 评审：通知意图最多 1000 条 | 待 P10 评审确认 store 能否表达 | 能表达就由每日清理执行；不能，就由 P11 在登记意图时裁剪。 |
+| P10 评审：摘要调度的补做 | 交给 P11 | P11 在 `DigestSchedule.Due` 返回需要补做（repair）时只 Advance、不投递；摘要频率变更时重新计算 next_digest_at。 |
