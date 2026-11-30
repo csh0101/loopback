@@ -227,7 +227,7 @@ func wantCode(t testing.TB, err error, want protocol.ErrorCode) {
 	}
 }
 
-func i64(v int64) *int64 { return &v }
+func i64(v int64) *int64  { return &v }
 func sp(s string) *string { return &s }
 
 func id(seq int64) string { return protocol.FormatItemID(seq) }
@@ -1863,7 +1863,9 @@ func p3Methods() []p3Method {
 		ui("accept", func(c *Core) func(context.Context, store.WriteTx, Principal, *protocol.ItemActionParams) (*store.Item, error) {
 			return c.Transitions.Accept
 		}, func(sc p3StateCase) bool { return in(sc.state, protocol.StateAwaitingReview, protocol.StateTodo) }),
-		{name: "reject", ok: func(sc p3StateCase) bool { return sc.state == protocol.StateAwaitingReview && sc.kind == protocol.KindTask },
+		{name: "reject", ok: func(sc p3StateCase) bool {
+			return sc.state == protocol.StateAwaitingReview && sc.kind == protocol.KindTask
+		},
 			run: func(e *p3Env, seq int64, _ string) error { return e.reject(seq, "改") }},
 		{name: "snooze", ok: func(sc p3StateCase) bool {
 			return in(sc.state, protocol.StateWaitingInput, protocol.StateAwaitingReview, protocol.StateTodo, protocol.StateAlertOpen)

@@ -175,7 +175,9 @@ type p3LabelElig struct {
 	f func(*store.Item) *string
 }
 
-func (l p3LabelElig) Label(_ context.Context, _ store.ReadTx, it *store.Item) (*string, error) { return l.f(it), nil }
+func (l p3LabelElig) Label(_ context.Context, _ store.ReadTx, it *store.Item) (*string, error) {
+	return l.f(it), nil
+}
 
 func TestViews_EligibilityLabelDelegates(t *testing.T) {
 	e := newP3(t)

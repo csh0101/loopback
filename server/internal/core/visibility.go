@@ -41,7 +41,9 @@ func SettingBool(tx store.ReadTx, key string) (bool, error) {
 }
 
 // Accepting 返回 service.accepting（SPEC §5.4）。
-func Accepting(tx store.ReadTx) (bool, error) { return SettingBool(tx, protocol.SettingServiceAccepting) }
+func Accepting(tx store.ReadTx) (bool, error) {
+	return SettingBool(tx, protocol.SettingServiceAccepting)
+}
 
 func strEq(p *string, s string) bool { return p != nil && *p == s }
 
