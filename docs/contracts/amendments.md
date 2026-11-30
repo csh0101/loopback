@@ -111,3 +111,11 @@
   - P05：CLI 端的探测；
   - P06：App 端的探测；
   - 主控：`cmd/loopbackd` 的接线与集成测试。
+
+## 主控裁决（AM-004，2026-12-01，合并 P05 后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P05-1 诊断 socket 写进 SPEC | 已处理 | 见 AM-003。 |
+| P05-2 本地错误没有错误码 | 采纳评审意见 | CLI 使用专用显示码：`CLI_UNAVAILABLE`、`CLI_SOCKET_DENIED`、`CLI_SERVER_IDENTITY`、`CLI_SERVICE_DEGRADED`、`CLI_OUTCOME_UNKNOWN`、`CLI_CREDENTIALS_WRITE`。它们出现在 stderr 首行和 `--json` 的 `error.code` 里，不进入协议错误码枚举；`ExitError.Code` 的冻结语义不变（§7.3 补表）。P15 编写 Skill 时，按显示码写退出码处理表。 |
+| P05 评审：register 丢响应 | 确认 | `clients.register` 不走幂等缓存，所以丢了响应不能重放，CLI 报 `CLI_OUTCOME_UNKNOWN`，由用户在设置里「重新发放凭据」恢复（与 §6.3 一致）。 |
