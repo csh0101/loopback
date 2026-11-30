@@ -130,12 +130,33 @@ func optStr(p *parsedArgs, name string) *string {
 	return strPtr(p.str(name))
 }
 
-// writeTask 输出一个事项的可读摘要（§7.2）。
+// clean 把自由文本压成一行再输出（§17.6）：换行、回车和其他控制字符转义成 `\n`、`\r`、`\xNN`，
+// 这样标题、摘要等不可信字段无法伪造 `answer:`、`reason=`、`TASK=` 之类的输出行。
+func clean(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteByte(' ')
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == 0x2028 || r == 0x2029:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// writeTask 输出一个事项的可读摘要（§7.2）。所有自由文本经 clean 转义。
 func writeTask(w io.Writer, t protocol.TaskView) {
-	fmt.Fprintf(w, "%s %s\n", t.ID, t.Title)
+	fmt.Fprintf(w, "%s %s\n", t.ID, clean(t.Title))
 	fmt.Fprintf(w, "state=%s round=%d\n", t.State, t.Round)
 	if t.Summary != "" {
-		fmt.Fprintln(w, t.Summary)
+		fmt.Fprintln(w, clean(t.Summary))
 	}
 	if len(t.UntrustedFields) > 0 {
 		fields := make([]string, len(t.UntrustedFields))
@@ -149,40 +170,40 @@ func writeTask(w io.Writer, t protocol.TaskView) {
 // writeTaskDetail 输出 tasks get 的详细内容：计划、问答、返工意见、上一轮提交（§6.4 TaskView、§8.2 第 6 条）。
 func writeTaskDetail(w io.Writer, t protocol.TaskView) {
 	writeTask(w, t)
-	fmt.Fprintf(w, "origin=%s %s", t.Origin.SourceType, t.Origin.ChannelLabel)
+	fmt.Fprintf(w, "origin=%s %s", clean(t.Origin.SourceType), clean(t.Origin.ChannelLabel))
 	if t.Origin.SenderLabel != nil {
-		fmt.Fprintf(w, " sender=%s", *t.Origin.SenderLabel)
+		fmt.Fprintf(w, " sender=%s", clean(*t.Origin.SenderLabel))
 	}
 	if t.Origin.URL != nil {
-		fmt.Fprintf(w, " url=%s", *t.Origin.URL)
+		fmt.Fprintf(w, " url=%s", clean(*t.Origin.URL))
 	}
 	fmt.Fprintln(w)
 	fmt.Fprintf(w, "held_by_me=%t\n", t.HeldByMe)
 	for _, st := range t.Plan {
-		fmt.Fprintf(w, "step %d [%s] %s\n", st.Index, st.Status, st.Title)
+		fmt.Fprintf(w, "step %d [%s] %s\n", st.Index, st.Status, clean(st.Title))
 	}
 	if t.ProgressText != "" {
-		fmt.Fprintf(w, "progress: %s\n", t.ProgressText)
+		fmt.Fprintf(w, "progress: %s\n", clean(t.ProgressText))
 	}
 	for _, ex := range t.Exchanges {
-		fmt.Fprintf(w, "question #%d: %s\n", ex.Seq, ex.Question)
+		fmt.Fprintf(w, "question #%d: %s\n", ex.Seq, clean(ex.Question))
 		for _, ch := range ex.Choices {
-			fmt.Fprintf(w, "  choice: %s\n", ch)
+			fmt.Fprintf(w, "  choice: %s\n", clean(ch))
 		}
 		switch {
 		case ex.Withdrawn:
 			fmt.Fprintln(w, "  (withdrawn)")
 		case ex.Answer != nil:
-			fmt.Fprintf(w, "  answer: %s\n", *ex.Answer)
+			fmt.Fprintf(w, "  answer: %s\n", clean(*ex.Answer))
 		}
 	}
 	if t.ReworkFeedback != nil {
-		fmt.Fprintf(w, "rework_feedback: %s\n", *t.ReworkFeedback)
+		fmt.Fprintf(w, "rework_feedback: %s\n", clean(*t.ReworkFeedback))
 	}
 	if ps := t.PreviousSubmission; ps != nil {
-		fmt.Fprintf(w, "previous_submission round=%d: %s\n", ps.Round, ps.Summary)
+		fmt.Fprintf(w, "previous_submission round=%d: %s\n", ps.Round, clean(ps.Summary))
 		for _, a := range ps.Artifacts {
-			fmt.Fprintf(w, "  artifact %s %s (%d bytes)\n", a.ID, a.Name, a.Size)
+			fmt.Fprintf(w, "  artifact %s %s (%d bytes)\n", a.ID, clean(a.Name), a.Size)
 		}
 	}
 }

@@ -15,6 +15,7 @@ description: 通过 loopbackctl 领取、汇报并提交回环任务；提交后
 - 领取（`tasks next`、`tasks claim`、`tasks track`）成功时，输出的最后两行固定是 `TASK=<编号>` 和 `LEASE=<租约>`。`tasks ask`、`tasks submit`、`tasks wait` 输出的最后一行是 `CURSOR=<数字>`；`tasks wait` 在它前面一行输出 `reason=<原因>`。
 - 失败时 stderr 的第一行是 `error: <CODE>`。按**退出码和这个 CODE** 决定怎么做（见第 7 节），不要按中文提示文字判断。
 - 需要结构化结果时加 `--json`：stdout 上恰好一个 JSON 文档，成功时是结果，失败时是 `{"error":{"code":…,"message":…}}`。
+- 参数值以 `-` 开头时用 `--名字=值` 的写法（例如 `--lease=<租约>`）。
 - 计划步骤的编号从 **0** 开始：`tasks plan` 报的第一个步骤是第 0 步，`tasks progress --step 0` 表示第 0 步正在进行。
 
 ## 1. 首次接入
@@ -45,8 +46,8 @@ description: 通过 loopbackctl 领取、汇报并提交回环任务；提交后
 loopbackctl tasks next --wait 300 --resume-template <模板> --session-id <会话ID> [--cwd <目录>]
 ```
 
-- 有可领的事项时立即领到；没有就最多等 300 秒。等待期间断线时，命令会自己重连并继续等。
-- 从输出里取 `TASK=` 和 `LEASE=` 两行。**记住这个租约**：之后对这个事项的每一条命令都要带 `--lease <租约>`（或设置 `LOOPBACK_LEASE`）。租约只出现这一次，丢了就只能用 `tasks claim <编号> --takeover` 接手。
+- 有可领的事项时立即领到；没有就最多等 300 秒（加上重连，最长约 310 多秒）。等待期间断线时，命令会自己重连并继续等。
+- 从输出里取 `TASK=` 和 `LEASE=` 两行。**记住这个租约**：之后对这个事项的每一条命令都要带 `--lease=<租约>`（或设置 `LOOPBACK_LEASE`）。一定用带等号的写法：租约可能以 `-` 开头，写成两个参数时会被当成别的参数。租约只出现这一次，丢了就只能用 `tasks claim <编号> --takeover` 接手。
 - 用户让你处理某个指定编号时，用 `loopbackctl tasks claim <编号> [--resume-…]`。
 - **尽量带上恢复会话的信息**，用户就能在回环里点「回到 X」回到你的会话：
   - Cindy：`--resume-template cindy --session-id <Cindy 会话 ID>`；
@@ -62,14 +63,14 @@ loopbackctl tasks next --wait 300 --resume-template <模板> --session-id <会�
 1. 开始实质工作之前，先报 1–20 个步骤的计划：
 
    ```sh
-   loopbackctl tasks plan <编号> --lease <租约> --step "读需求" --step "改代码" --step "跑测试"
+   loopbackctl tasks plan <编号> --lease=<租约> --step "读需求" --step "改代码" --step "跑测试"
    ```
 
    这三个步骤的编号依次是 0、1、2。
-2. 开始做第 N 步时执行 `loopbackctl tasks progress <编号> --lease <租约> --step N`，表示第 N 步正在进行，编号比 N 小的步骤都已完成。例如开始「改代码」时用 `--step 1`。
-3. 全部步骤完成时执行 `loopbackctl tasks progress <编号> --lease <租约> --done`。
-4. 长时间没有新步骤时，**至少每 5 分钟**发一次文字进度：`loopbackctl tasks progress <编号> --lease <租约> --text "正在跑集成测试，已过 120/300"`。
-5. 标题或摘要需要修正时：`loopbackctl tasks update <编号> --lease <租约> [--title …] [--summary …]`。
+2. 开始做第 N 步时执行 `loopbackctl tasks progress <编号> --lease=<租约> --step N`，表示第 N 步正在进行，编号比 N 小的步骤都已完成。例如开始「改代码」时用 `--step 1`。
+3. 全部步骤完成时执行 `loopbackctl tasks progress <编号> --lease=<租约> --done`。
+4. 长时间没有新步骤时，**至少每 5 分钟**发一次文字进度：`loopbackctl tasks progress <编号> --lease=<租约> --text "正在跑集成测试，已过 120/300"`。
+5. 标题或摘要需要修正时：`loopbackctl tasks update <编号> --lease=<租约> [--title …] [--summary …]`。
 
 ## 4. 需要用户决定时：提问并等待回答
 
@@ -78,27 +79,29 @@ loopbackctl tasks next --wait 300 --resume-template <模板> --session-id <会�
 1. 提问，最多 4 个选项：
 
    ```sh
-   loopbackctl tasks ask <编号> --lease <租约> --question "用方案 A 还是 B？" --choice "A：改接口" --choice "B：加适配层"
+   loopbackctl tasks ask <编号> --lease=<租约> --question "用方案 A 还是 B？" --choice "A：改接口" --choice "B：加适配层"
    ```
 
 2. 记下输出最后一行 `CURSOR=<cursor>` 的数字，然后等回答：
 
    ```sh
-   loopbackctl tasks wait --task <编号> --lease <租约> --after <cursor> --timeout 300
+   loopbackctl tasks wait --task <编号> --lease=<租约> --after <cursor> --timeout 300
    ```
 
-3. `reason=answered`：输出里 `answer:` 就是用户的回答，照着做。`reason=timeout`：用同一个 `--after <cursor>` 再等。其他 `reason` 见第 7 节。
+3. `reason=answered`：输出里最后一个 `question #N` 下面的 `answer:` 就是用户对这次提问的回答，照着做（需要结构化结果时加 `--json`，读 `task.exchanges` 的最后一项）。`reason=timeout`：用同一个 `--after <cursor>` 再等。其他 `reason` 见第 7 节。
 
 ## 5. 完成后提交
 
 ```sh
-loopbackctl tasks submit <编号> --lease <租约> --summary "改了什么、怎么验证、还有什么风险" [--artifact <文件路径>]…
+loopbackctl tasks submit <编号> --lease=<租约> --summary "改了什么、怎么验证、还有什么风险" [--artifact <文件路径>]…
 ```
 
 - `--summary` 写清成果说明。有文件就用 `--artifact` 逐个附上（只能是普通文件；符号链接会解析到最终目标；目录要先打包）。没有文件时，说明本身就是成果。
+- 文件类型会影响用户怎么查看：纯文本、Markdown、JSON、图片、PDF、音视频可以在回环里直接预览；脚本、SVG、HTML、压缩包以及带执行权限的文件只能「在访达中显示」，回环不会打开或执行它们。希望用户直接看的内容，优先附可预览的格式（例如把报告导出成 PDF 或 Markdown），或者把要点写进 `--summary`。
+- 上传时如果服务端校验文件失败（大小或 sha256 对不上），命令会自动重新读取文件、从头再传一次；仍然失败才以 `error: ARTIFACT_INVALID` 退出。提交过程中不要改动要附上的文件。
 - 提交后告诉用户：「**已提交到回环，等你验收**」。**MUST NOT 说“已完成”**——验收和闭环只有用户能做，你没有任何办法闭环事项。
-- 提交后可以用同一个租约等验收结果：取提交输出最后一行的 `CURSOR=<cursor>`，执行 `loopbackctl tasks wait --task <编号> --lease <租约> --after <cursor> --timeout 300`。`reason=accepted` 表示用户已验收；`reason=rejected` 表示被打回（第 6 节）。
-- 决定不做了：`loopbackctl tasks release <编号> --lease <租约> --reason "原因（200 字以内）"`，事项回到待领取。
+- 提交后可以用同一个租约等验收结果：取提交输出最后一行的 `CURSOR=<cursor>`，执行 `loopbackctl tasks wait --task <编号> --lease=<租约> --after <cursor> --timeout 300`。`reason=accepted` 表示用户已验收；`reason=rejected` 表示被打回（第 6 节）。
+- 决定不做了：`loopbackctl tasks release <编号> --lease=<租约> --reason "原因（200 字以内）"`，事项回到待领取。
 
 ## 6. 返工
 
@@ -114,7 +117,7 @@ loopbackctl tasks submit <编号> --lease <租约> --summary "改了什么、怎
 |---|---|
 | 退出码 2 且 `CLI_UNAVAILABLE`（回环服务未运行） | 等 5 秒重试，最多 5 次；仍不行就告诉用户「回环服务未运行」 |
 | 退出码 2 且 `CLI_SOCKET_DENIED`（带沙箱提示） | 按第 10 节放行 socket，不要反复重试 |
-| 退出码 2 且 `CLI_OUTCOME_UNKNOWN`（提示「结果未知」） | 请求可能已经执行了。**不要直接重试**，先用 `tasks get <编号>` 确认状态（领取类命令用 `tasks list --scope mine` 看自己手上有没有）；确认没生效再重做 |
+| 退出码 2 且 `CLI_OUTCOME_UNKNOWN`（提示「结果未知」） | 请求可能已经执行了。**不要直接重试**，先用 `tasks get <编号>` 确认状态；确认没生效再重做。领取类命令（`next`、`claim`、`track`）结果未知时，用 `tasks list --scope mine` 看自己手上有没有新事项：有、但你没拿到租约，就 `tasks claim <编号> --takeover` 接手拿新租约；没有就重新领取 |
 | 退出码 2 且 `CLI_SERVICE_DEGRADED` | 回环服务处于降级模式，把提示里的原因告诉用户，等用户处理 |
 | 退出码 2 且 `CLI_SERVER_IDENTITY` | 回环服务身份异常，停止并告诉用户，不要重试 |
 | 退出码 1（`BAD_REQUEST`、本地文件问题） | 参数或文件有误，按提示改正后再执行；不要原样重试 |
@@ -131,7 +134,7 @@ loopbackctl tasks submit <编号> --lease <租约> --summary "改了什么、怎
 | 退出码 6（`NOT_FOUND`） | 编号不对，或者你看不到这个事项：核对编号 |
 | 退出码 7（`NO_TASK_AVAILABLE`） | 暂时没有可领的，过一会儿再 `tasks next --wait 300` |
 | 退出码 8（`CLI_CREDENTIALS_WRITE`） | 凭据目录不可写：按第 10 节放行 `~/.config/loopback`，再请用户「重新发放凭据」后 `register --code` |
-| 退出码 10 且 `error: ARTIFACT_*` | 检查文件（大小、是否在提交过程中被改动）后重新提交 |
+| 退出码 10 且 `error: ARTIFACT_*` | 检查文件（大小、是否在提交过程中被改动）后重新提交。`ARTIFACT_INVALID` 时命令已经自动重传过一次，先确认文件不再变化 |
 | 退出码 10，其他 CODE | 把 stderr 原文告诉用户 |
 
 `tasks wait` 正常返回（包括超时）时退出码为 0，按 `reason=` 处理：
@@ -139,10 +142,10 @@ loopbackctl tasks submit <编号> --lease <租约> --summary "改了什么、怎
 | 输出 | 怎么做 |
 |---|---|
 | `reason=answered` | 读回答，继续工作 |
-| `reason=restored` | 用户撤销了刚才的收回，继续工作，原租约仍然有效 |
+| `reason=restored` | 用户撤销了刚才的操作：`tasks get <编号>` 看状态。仍是 `held_by_me=true` 且在进行中，就用原租约继续工作；如果是 `awaiting_review`（撤销了打回），继续等验收结果 |
 | `reason=accepted` | 用户已验收，这个事项结束 |
 | `reason=rejected` | 被打回：重新领取后按第 6 节返工 |
-| `reason=user_released`、`dismissed`、`taken_over`、`client_removed` | 立即停止这个任务，不再提交。用户收回（`user_released`）或标记为不需要（`dismissed`）后可能很快撤销：想确认的话，用这次输出的 `CURSOR=` 再 `tasks wait --task … --after <cursor> --timeout 15`，等到 `reason=restored` 就继续 |
+| `reason=user_released`、`dismissed`、`taken_over`、`client_removed` | 立即停止这个任务，不再提交。用户可能在几秒内撤销收回或「不需要」：想确认的话，约 10 秒后 `tasks get <编号>`，显示 `held_by_me=true` 且仍在进行中就用原租约继续 |
 | `reason=claimable`、`rework` | （不带 `--task` 的等待）有可领的事项了，去 `tasks next` 领取 |
 | `reason=timeout` | 没有新消息，按需要再等 |
 
@@ -171,7 +174,7 @@ loopbackctl tasks submit <编号> --lease <租约> --summary "改了什么、怎
 
 loopbackctl 需要连接本机的 Unix socket，首次注册还要写凭据目录 `~/.config/loopback`。沙箱拦住时会看到退出码 2 加 `CLI_SOCKET_DENIED`（「当前环境禁止访问本地 socket」），或退出码 8 加 `CLI_CREDENTIALS_WRITE`。
 
-socket 的默认位置是 `~/Library/Application Support/Loopback/run/loopbackd.sock`（路径过长时改用 `/tmp/loopback-<uid>-<8位十六进制>/s.sock`）；服务降级时还有诊断 socket `/tmp/loopback-<uid>-diag/d.sock`。已注册的身份可以用 `loopbackctl status` 查看实际的 socket 路径。
+socket 的默认位置是 `~/Library/Application Support/Loopback/run/loopbackd.sock`（设置了 `LOOPBACK_SOCKET` 时以它为准；数据目录路径过长时改用 `/tmp/loopback-<uid>-<8位十六进制>/s.sock`）；服务降级时还有诊断 socket `/tmp/loopback-<uid>-diag/d.sock`。
 
 请用户按所用的工具放行（具体键名以该工具当前版本的文档为准）：
 

@@ -58,7 +58,7 @@ func runTasksList(ctx context.Context, c *cli.Context, args []string) error {
 			if t.HeldByMe {
 				mine = " held_by_me"
 			}
-			fmt.Fprintf(w, "%s state=%s round=%d%s %s\n", t.ID, t.State, t.Round, mine, t.Title)
+			fmt.Fprintf(w, "%s state=%s round=%d%s %s\n", t.ID, t.State, t.Round, mine, clean(t.Title))
 		}
 	})
 }

@@ -165,12 +165,18 @@ func (s *fakeServer) serve(conn net.Conn) {
 		}
 		var resp protocol.Response
 		if req.Method == protocol.MethodHello {
-			inst := s.instance
+			s.mu.Lock()
+			var inst *string
+			if s.instance != "" {
+				v := s.instance
+				inst = &v
+			}
+			s.mu.Unlock()
 			resp, _ = protocol.OKResponse(req.ID, protocol.HelloResult{
 				ServerVersion: "test",
 				Protocol:      protocol.ProtocolRange{Min: protocol.ProtocolMin, Max: protocol.ProtocolMax},
 				Service:       protocol.HelloService{Accepting: true, Mode: protocol.ModeNormal},
-				InstanceID:    &inst,
+				InstanceID:    inst, // 空串表示降级模式，instance_id 为 null（AM-005）
 			})
 		} else {
 			rec := record{req: req, params: params}
@@ -257,16 +263,17 @@ func sampleTask(id string, round int) protocol.TaskView {
 	}
 }
 
-// param 解出请求参数里的一个字段。
+// param 解出请求参数里的一个字段。也会在假服务端的 goroutine 里调用，所以只用 Errorf、返回零值，不用 Fatalf。
 func param[T any](t *testing.T, r record, key string) T {
 	t.Helper()
 	var v T
 	raw, ok := r.params[key]
 	if !ok {
-		t.Fatalf("%s 缺少参数 %s：%v", r.req.Method, key, r.params)
+		t.Errorf("%s 缺少参数 %s：%v", r.req.Method, key, r.params)
+		return v
 	}
 	if err := json.Unmarshal(raw, &v); err != nil {
-		t.Fatalf("%s.%s: %v", r.req.Method, key, err)
+		t.Errorf("%s.%s: %v", r.req.Method, key, err)
 	}
 	return v
 }

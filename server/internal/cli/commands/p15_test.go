@@ -384,3 +384,20 @@ func TestWaitReturnsBusinessErrors(t *testing.T) {
 		t.Fatalf("exit=%d stderr=%q", exit, stderr)
 	}
 }
+
+// TestNextWaitKeepsOutcomeUnknown 覆盖 §7.1：请求发出后断线，重连时服务回来却处于降级模式；
+// 之前的领取可能已经执行，仍按 CLI_OUTCOME_UNKNOWN 报告，而不是 CLI_SERVICE_DEGRADED。
+func TestNextWaitKeepsOutcomeUnknown(t *testing.T) {
+	fastReconnect(t)
+	var srv *fakeServer
+	srv = newServer(t, func(r record) reply {
+		srv.mu.Lock()
+		srv.instance = ""
+		srv.mu.Unlock()
+		return reply{down: true, restartAfter: 200 * time.Millisecond}
+	})
+	exit, _, stderr := run(t, srv.env(t), "tasks", "next", "--wait", "20")
+	if exit != protocol.ExitUnavailable || firstLine(stderr) != "error: CLI_OUTCOME_UNKNOWN" {
+		t.Fatalf("exit=%d stderr=%q", exit, stderr)
+	}
+}

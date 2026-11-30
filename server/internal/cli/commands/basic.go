@@ -43,7 +43,7 @@ func writeStatus(w io.Writer, r protocol.StatusResult) {
 	}
 	fmt.Fprintf(w, "回环服务%s mode=%s version=%s uptime_s=%d\n", health, r.Mode, r.ServerVersion, r.UptimeS)
 	if r.DegradedReason != nil {
-		fmt.Fprintf(w, "degraded_reason=%s\n", *r.DegradedReason)
+		fmt.Fprintf(w, "degraded_reason=%s\n", clean(*r.DegradedReason))
 	}
 	if r.Accepting != nil {
 		fmt.Fprintf(w, "accepting=%t\n", *r.Accepting)
@@ -59,7 +59,7 @@ func writeStatus(w io.Writer, r protocol.StatusResult) {
 	}
 	if r.Agents != nil {
 		for _, a := range *r.Agents {
-			fmt.Fprintf(w, "agent %s online=%t\n", a.Name, a.Online)
+			fmt.Fprintf(w, "agent %s online=%t\n", clean(a.Name), a.Online)
 		}
 	}
 	if r.Sources != nil {

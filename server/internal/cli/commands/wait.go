@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -35,7 +36,8 @@ func secondsDuration(s int) time.Duration { return time.Duration(s) * time.Secon
 // 整条命令只用一个 request_id，重连后用同一个 request_id 和完全相同的参数重发。
 // 服务端若已领取成功，幂等记录给出原结果（租约按 AM-002 轮换）；若没有，重发就是一次新的等待。
 // 因此不会出现“领到了但租约丢失”的事项，也不会用新的 request_id 盲目重试（§5.6、§7.1）。
-// 总时长用完仍没有确定的回复时：请求曾经发出过，按「结果未知」结束（CLI_OUTCOME_UNKNOWN，退出码 2）；否则按连不上服务结束。
+// 总时长用完仍没有确定的回复时：请求曾经发出过，按「结果未知」结束（CLI_OUTCOME_UNKNOWN，退出码 2，
+// 可用 tasks list --scope mine 核对、tasks claim --takeover 接手）；否则按连不上服务结束。
 func runTasksNext(ctx context.Context, c *cli.Context, args []string) error {
 	p, err := parseArgs(args, withSpecs([]flagSpec{{"--wait", flagString}}, resumeSpecs), 0)
 	if err != nil {
@@ -72,20 +74,30 @@ func runTasksNext(ctx context.Context, c *cli.Context, args []string) error {
 
 	id := s.nextID()
 	deadline := now().Add(secondsDuration(wait))
-	// 服务端每次（包括重发后重新开始的等待）最多等 wait 秒，所以客户端每次都给足 wait 加余量，
-	// 让服务端先给出确定的结果（NO_TASK_AVAILABLE 或领取成功），而不是客户端先超时变成结果未知。
-	opt := cli.CallOptions{Timeout: secondsDuration(wait) + waitMargin, RequestID: id}
 	var unknown error
 	for {
+		// 每次调用的客户端超时都按剩余总时长加余量计算，整条命令最长约 wait + waitMargin（再加重连退避）。
+		// 重发时服务端会重新开始一次 wait 秒的等待；客户端到点先断开时，服务端随连接关闭结束等待，
+		// 这次重发是否已领取无法确认，按「结果未知」结束（§7.1）。
+		opt := cli.CallOptions{Timeout: remainingOrZero(deadline) + waitMargin, RequestID: id}
 		err := s.tr.Call(ctx, protocol.MethodTasksClaim, params, &res, opt)
 		if err == nil {
 			return c.EmitTaskLease(res)
 		}
-		if !cli.IsDisconnected(err) && !cli.IsOutcomeUnknown(err) {
+		var perr *protocol.Error
+		if errors.As(err, &perr) {
+			// 收到确定的业务结果（含 NO_TASK_AVAILABLE），不重试（§7.1）。
 			return err
 		}
 		if cli.IsOutcomeUnknown(err) {
 			unknown = err
+		}
+		if !cli.IsDisconnected(err) && !cli.IsOutcomeUnknown(err) {
+			// 降级、实例更换、身份异常等无法继续重连；但之前的请求可能已经执行，仍按结果未知报告。
+			if unknown != nil {
+				return unknown
+			}
+			return err
 		}
 		if stop := reconnectPause(ctx, deadline); stop {
 			if unknown != nil {
@@ -94,6 +106,14 @@ func runTasksNext(ctx context.Context, c *cli.Context, args []string) error {
 			return err
 		}
 	}
+}
+
+// remainingOrZero 返回距 deadline 的剩余时长，已过期时为 0。
+func remainingOrZero(deadline time.Time) time.Duration {
+	if d := deadline.Sub(now()); d > 0 {
+		return d
+	}
+	return 0
 }
 
 // reconnectPause 在下一次重连前等一会儿；总时长已用完或命令被取消时返回 true（SPEC §7.1）。
@@ -121,7 +141,8 @@ func reconnectPause(ctx context.Context, deadline time.Time) bool {
 
 // runTasksWait 实现 `tasks wait`（SPEC §7.2、§6.5.1 tasks.wait、§18.4）。
 //
-// 不带 --task：等到出现可领事项（只通知不领取）。带 --task：需要 --lease，等 --after 之后与我有关的事件。
+// 不带 --task：等到出现可领事项（只通知不领取）。带 --task：需要 --lease 和 --after（§7.2 的参数组），
+// 等 --after 之后与我有关的事件；固定的 after_cursor 让重连后不漏也不重复。
 // tasks.wait 不是变更方法；等待期间断线时自动重连，用剩余时长和同一个 after_cursor 继续等待，
 // 直到总时长用完（§7.1）。正常返回（包括超时）退出码 0；超时输出 `reason=timeout`（§7.3）。
 // 人类可读输出的最后一行是 `CURSOR=<cursor>`。
@@ -147,13 +168,14 @@ func runTasksWait(ctx context.Context, c *cli.Context, args []string) error {
 			return err
 		}
 		params.TaskID, params.Lease = strPtr(id), strPtr(lease)
-		if p.has("--after") {
-			after, err := parseNonNegInt("--after", p.str("--after"))
-			if err != nil {
-				return err
-			}
-			params.AfterCursor = &after
+		if !p.has("--after") {
+			return cli.UsageError("--task 需要 --after CURSOR（取 tasks ask 或 tasks submit 输出的 CURSOR=）")
 		}
+		after, err := parseNonNegInt("--after", p.str("--after"))
+		if err != nil {
+			return err
+		}
+		params.AfterCursor = &after
 	} else if p.has("--after") {
 		return cli.UsageError("--after 需要与 --task 一起使用")
 	}

@@ -116,15 +116,75 @@ func fileKind(m fs.FileMode) string {
 
 // SubmitRequestIDs 返回 submit 各个 RPC 的 request_id（SPEC §18.5）：
 // 第 i 个文件 begin 为 `<op>-b<i>`，chunk 为 `<op>-c<i>-<offset>`，commit 为 `<op>-m<i>`；最后的 submit 为 `<op>-s`。
-func SubmitRequestIDs(op string) (begin func(i int) string, chunk func(i int, offset int64) string, commit func(i int) string, submit string) {
-	return func(i int) string { return fmt.Sprintf("%s-b%d", op, i) },
-		func(i int, offset int64) string { return fmt.Sprintf("%s-c%d-%d", op, i, offset) },
-		func(i int) string { return fmt.Sprintf("%s-m%d", op, i) },
+// attempt > 0 是 AM-011 的整文件重传，在文件序号后加 `r<attempt>`（如 `<op>-b0r1`），与第一次上传的 id 互不相同。
+func SubmitRequestIDs(op string) (begin func(i, attempt int) string, chunk func(i, attempt int, offset int64) string, commit func(i, attempt int) string, submit string) {
+	file := func(i, attempt int) string {
+		if attempt == 0 {
+			return fmt.Sprintf("%d", i)
+		}
+		return fmt.Sprintf("%dr%d", i, attempt)
+	}
+	return func(i, attempt int) string { return fmt.Sprintf("%s-b%s", op, file(i, attempt)) },
+		func(i, attempt int, offset int64) string {
+			return fmt.Sprintf("%s-c%s-%d", op, file(i, attempt), offset)
+		},
+		func(i, attempt int) string { return fmt.Sprintf("%s-m%s", op, file(i, attempt)) },
 		op + "-s"
+}
+
+// uploadRetries 是 commit 校验失败（ARTIFACT_INVALID）后整文件重传的次数（AM-011）。
+const uploadRetries = 1
+
+// errChanged 表示文件在检查之后、上传过程中被改动（本地发现的校验失败），与服务端的 ARTIFACT_INVALID 同样处理（AM-011）。
+type errChanged struct{ msg string }
+
+func (e *errChanged) Error() string { return e.msg }
+
+// retryableUpload 判断一次上传失败是否属于 AM-011 的“校验失败、从头重传”：
+// commit 返回 ARTIFACT_INVALID，或本地在上传过程中发现文件被改动。
+func retryableUpload(err error) bool {
+	var ch *errChanged
+	if errors.As(err, &ch) {
+		return true
+	}
+	var pe *protocol.Error
+	return errors.As(err, &pe) && pe.Code == protocol.CodeArtifactInvalid
+}
+
+// uploadWithRetry 上传第 i 个文件（§6.5.2、AM-011）：commit 校验失败时，重新读文件、重新计算 sha256，
+// 用新的 artifacts.begin 从头重传，最多一次；失败的那次上传由服务端按 1 小时规则清理（§13.3）。
+// 第二次仍然失败时按 ARTIFACT_INVALID 结束（退出码 10）。
+func uploadWithRetry(ctx context.Context, s *session, task protocol.Id, lease string, i int, a LocalArtifact) (string, error) {
+	beginID, chunkID, commitID, _ := SubmitRequestIDs(s.op)
+	for attempt := 0; ; attempt++ {
+		if attempt > 0 {
+			again, err := InspectArtifact(a.Arg)
+			if err != nil {
+				return "", err
+			}
+			a = again
+		}
+		id, err := upload(ctx, s, task, lease, a, beginID(i, attempt),
+			func(off int64) string { return chunkID(i, attempt, off) }, commitID(i, attempt))
+		if err == nil {
+			return id, nil
+		}
+		if !retryableUpload(err) {
+			return "", err
+		}
+		if attempt >= uploadRetries {
+			var ch *errChanged
+			if errors.As(err, &ch) {
+				return "", &cli.ExitError{Exit: protocol.ExitOther, Code: protocol.CodeArtifactInvalid, Err: errors.New(ch.msg)}
+			}
+			return "", err
+		}
+	}
 }
 
 // runTasksSubmit 实现 `tasks submit`（SPEC §7.2、§6.5.1 tasks.submit、§6.5.2、§18.5）：
 // 先在本地检查全部文件（任何一个不合格都不发 RPC），再对每个文件依次 begin、chunk、commit，最后 submit。
+// commit 校验失败（ARTIFACT_INVALID）时整文件重传一次（AM-011）。
 // 人类可读输出的最后一行是 `CURSOR=<cursor>`，供随后用同一租约 `tasks wait --task ID --after <cursor>` 等验收结果（§8.2 第 5 条）。
 func runTasksSubmit(ctx context.Context, c *cli.Context, args []string) error {
 	p, id, lease, err := holderArgs(c, args, []flagSpec{{"--summary", flagString}, {"--artifact", flagList}})
@@ -148,10 +208,10 @@ func runTasksSubmit(ctx context.Context, c *cli.Context, args []string) error {
 		return err
 	}
 	defer s.close()
-	beginID, chunkID, commitID, submitID := SubmitRequestIDs(s.op)
+	_, _, _, submitID := SubmitRequestIDs(s.op)
 	ids := make(protocol.List[string], 0, len(files))
 	for i, a := range files {
-		artifactID, err := upload(ctx, s, id, lease, a, beginID(i), func(off int64) string { return chunkID(i, off) }, commitID(i))
+		artifactID, err := uploadWithRetry(ctx, s, id, lease, i, a)
 		if err != nil {
 			return err
 		}
@@ -173,7 +233,7 @@ func runTasksSubmit(ctx context.Context, c *cli.Context, args []string) error {
 }
 
 // upload 上传一个文件（SPEC §6.5.2）：begin 预占配额，按服务给出的 chunk_bytes 依次发送（offset 等于已发送的字节数），commit 校验大小和 sha256。
-// 上传时再算一遍 sha256：文件在检查后被改动时本地报用法错误，而不是让服务端在 commit 时才发现。
+// 上传时再算一遍 sha256：文件在检查后被改动时返回 errChanged，不发 commit，由 uploadWithRetry 按 AM-011 重传。
 func upload(ctx context.Context, s *session, task protocol.Id, lease string, a LocalArtifact,
 	beginID string, chunkID func(int64) string, commitID string) (string, error) {
 	f, err := openRegular(a.Resolved, a.Arg)
@@ -202,7 +262,7 @@ func upload(ctx context.Context, s *session, task protocol.Id, lease string, a L
 		}
 		n, err := io.ReadFull(f, buf[:want])
 		if err != nil {
-			return "", cli.UsageErrorf("成果文件在检查后被改动：%s（%v）", a.Arg, err)
+			return "", &errChanged{fmt.Sprintf("成果文件在上传过程中被改动：%s（%v）", a.Arg, err)}
 		}
 		h.Write(buf[:n])
 		var res protocol.ArtifactsChunkResult
@@ -218,7 +278,7 @@ func upload(ctx context.Context, s *session, task protocol.Id, lease string, a L
 		}
 	}
 	if extra, _ := f.Read(buf[:1]); extra > 0 || hex.EncodeToString(h.Sum(nil)) != a.SHA256 {
-		return "", cli.UsageErrorf("成果文件在检查后被改动：%s", a.Arg)
+		return "", &errChanged{fmt.Sprintf("成果文件在上传过程中被改动：%s", a.Arg)}
 	}
 	var commit protocol.ArtifactsCommitResult
 	if err := s.mutateID(ctx, commitID, protocol.MethodArtifactsCommit, protocol.ArtifactsCommitParams{
