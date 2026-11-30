@@ -548,4 +548,3 @@ func (s *Server) taskView(it *item, agentID string) protocol.TaskView {
 		Assignee: assignee, HeldByMe: r.HolderClientID != nil && *r.HolderClientID == agentID,
 		CreatedAt: protocol.NewTime(r.CreatedAt)}
 }
-
