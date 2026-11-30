@@ -144,7 +144,8 @@ func runRegister(ctx context.Context, c *cli.Context, args []string) error {
 	}
 
 	if out.State == protocol.ClientPending && wait > 0 {
-		fmt.Fprintln(c.Stderr, MsgAskApproval)
+		// 不在等待前往 stderr 写提示：失败时 stderr 的第一行必须是 `error: <CODE>`（§7.3）。
+		// 提醒用户同意由 Skill 约定的智能体来说（§8.2 第 1 条）。
 		var wr protocol.ClientsWaitApprovalResult
 		if err := s.tr.Call(ctx, protocol.MethodClientsWaitApproval, protocol.ClientsWaitApprovalParams{TimeoutS: wait},
 			&wr, cli.CallOptions{Timeout: secondsDuration(wait) + waitMargin}); err != nil {

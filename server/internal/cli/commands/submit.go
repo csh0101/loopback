@@ -125,6 +125,7 @@ func SubmitRequestIDs(op string) (begin func(i int) string, chunk func(i int, of
 
 // runTasksSubmit 实现 `tasks submit`（SPEC §7.2、§6.5.1 tasks.submit、§6.5.2、§18.5）：
 // 先在本地检查全部文件（任何一个不合格都不发 RPC），再对每个文件依次 begin、chunk、commit，最后 submit。
+// 人类可读输出的最后一行是 `CURSOR=<cursor>`，供随后用同一租约 `tasks wait --task ID --after <cursor>` 等验收结果（§8.2 第 5 条）。
 func runTasksSubmit(ctx context.Context, c *cli.Context, args []string) error {
 	p, id, lease, err := holderArgs(c, args, []flagSpec{{"--summary", flagString}, {"--artifact", flagList}})
 	if err != nil {
@@ -167,6 +168,7 @@ func runTasksSubmit(ctx context.Context, c *cli.Context, args []string) error {
 	return c.Emit(res, func(w io.Writer) {
 		writeTask(w, res.Task)
 		fmt.Fprintln(w, "已提交到回环，等待用户验收")
+		fmt.Fprintf(w, "%s%d\n", CursorLinePrefix, res.Cursor)
 	})
 }
 
