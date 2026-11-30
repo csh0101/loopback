@@ -519,6 +519,8 @@ func handleSubscribe(ctx context.Context, env *Env, _ *protocol.EmptyParams, sin
 	if err != nil {
 		return err
 	}
+	// 快照读到的在线状态可能晚于缓存：快照之后的第一次提交重新全量比较客户端视图。
+	h.invalidate.Store(true)
 	for _, ev := range snap.Events {
 		if err := sink.Send(ev); err != nil {
 			return err

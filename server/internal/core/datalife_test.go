@@ -127,6 +127,20 @@ func TestP13_RetentionPurgesClosedOnly(t *testing.T) {
 	if err := SweepFileDeletions(e.ctx, e.c); err != nil {
 		t.Fatal(err)
 	}
+	// 时钟向前跳 10 天时执行过一次，之后被校正回来：只把下次时间改回下一个 03:30，不立即重复执行。
+	e.clk.SetWall(e.clk.Now().Add(10 * 24 * time.Hour))
+	if !run(false) {
+		t.Fatal("retention should run after the forward jump")
+	}
+	e.clk.SetWall(e.clk.Now().Add(-10 * 24 * time.Hour))
+	if run(false) {
+		t.Fatal("retention re-ran right after the clock was corrected")
+	}
+	var next string
+	e.read(func(tx store.ReadTx) error { next, _, _ = tx.Meta(store.MetaNextRetentionAt); return nil })
+	if want := NextRetentionAt(e.clk.Now(), e.clk.Location()).Format(time.RFC3339Nano); next != want {
+		t.Fatalf("next_retention_at %s, want %s", next, want)
+	}
 }
 
 // TestP13_ArchiveTruncatesAtLineLimit：一页超出发出行上限时提前截断并给出 next（§6.1、§6.5.4）。
@@ -292,7 +306,7 @@ func TestAM011_ClearDeletesFilesAfterCommit(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return PostClear(e.ctx, e.c, nil)
+		return PostClear(e.ctx, e.c, time.Now(), nil)
 	}
 	// 提交失败：回滚，不删除任何文件。
 	fail.Store(true)

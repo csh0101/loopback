@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/csh0101/loopback/server/internal/config"
 	"github.com/csh0101/loopback/server/internal/core"
@@ -291,8 +292,10 @@ func handleRoutesAdd(ctx context.Context, env *Env, tx store.WriteTx, p *protoco
 	if cl.Kind != protocol.ClientAgent || cl.State != protocol.ClientApproved {
 		return nil, protocol.NewError(protocol.CodeNotEligible, "")
 	}
+	inverse := RouteInverse(r)
 	switch err := tx.AddRoute(r); {
 	case errors.Is(err, store.ErrDuplicate):
+		inverse["noop"] = true // 路由原本就存在：撤销不能把它删掉
 	case err != nil:
 		return nil, err
 	default:
@@ -300,7 +303,7 @@ func handleRoutesAdd(ctx context.Context, env *Env, tx store.WriteTx, p *protoco
 			return nil, err
 		}
 	}
-	token, err := env.Core.Undo.RecordInverse(ctx, tx, core.UndoRouteAdd, RouteInverse(r))
+	token, err := env.Core.Undo.RecordInverse(ctx, tx, core.UndoRouteAdd, inverse)
 	if err != nil {
 		return nil, err
 	}
@@ -314,8 +317,10 @@ func handleRoutesRemove(ctx context.Context, env *Env, tx store.WriteTx, p *prot
 	if err != nil {
 		return nil, err
 	}
+	inverse := RouteInverse(r)
 	switch err := tx.RemoveRoute(r); {
 	case errors.Is(err, store.ErrNotFound):
+		inverse["noop"] = true // 路由原本就不存在：撤销不能凭空建出来
 	case err != nil:
 		return nil, err
 	default:
@@ -323,7 +328,7 @@ func handleRoutesRemove(ctx context.Context, env *Env, tx store.WriteTx, p *prot
 			return nil, err
 		}
 	}
-	token, err := env.Core.Undo.RecordInverse(ctx, tx, core.UndoRouteRemove, RouteInverse(r))
+	token, err := env.Core.Undo.RecordInverse(ctx, tx, core.UndoRouteRemove, inverse)
 	if err != nil {
 		return nil, err
 	}
@@ -332,6 +337,7 @@ func handleRoutesRemove(ctx context.Context, env *Env, tx store.WriteTx, p *prot
 
 // RouteInverse 是路由增删登记给 core.Undo.RecordInverse 的反向操作描述（SPEC §5.7）：
 // {"source_id","client_id"}；route_add 的反向是删除这条路由，route_remove 的反向是添加。
+// 动作本身没有改变任何东西（重复添加、删除不存在的路由）时另带 "noop": true，撤销时什么都不做。
 func RouteInverse(r protocol.Route) protocol.Object {
 	return protocol.Object{"source_id": r.SourceID, "client_id": r.ClientID}
 }
@@ -488,11 +494,14 @@ func handleDataClear(ctx context.Context, env *Env, p *protocol.DataClearParams)
 	if err := needCore(env); err != nil {
 		return nil, err
 	}
+	clearedAt := time.Now()
+	executed := false
 	raw, err := env.Core.Mutator.Mutate(ctx, env.Principal, env.Method, env.RequestID, env.RawParams,
 		func(ctx context.Context, tx store.WriteTx) (any, error) {
 			if err := env.Core.DataLife.Clear(ctx, tx, env.Principal, p); err != nil {
 				return nil, err
 			}
+			executed = true
 			return &protocol.MutationResult{}, nil
 		})
 	if err != nil {
@@ -502,11 +511,15 @@ func handleDataClear(ctx context.Context, env *Env, p *protocol.DataClearParams)
 	if err := json.Unmarshal(raw, res); err != nil {
 		return nil, err
 	}
+	if !executed {
+		// 同一 request_id 的幂等重放：清除早已完成，之后的新数据不能再被删（§5.6）。
+		return res, nil
+	}
 	purge := DataClearLogPurge
 	if purge == nil {
 		purge = func() error { return truncateLogs(env.Config.Paths.DataDir) }
 	}
-	_ = core.PostClear(context.WithoutCancel(ctx), env.Core, purge)
+	_ = core.PostClear(context.WithoutCancel(ctx), env.Core, clearedAt, purge)
 	hubFor(env.Core).resetAll()
 	return res, nil
 }

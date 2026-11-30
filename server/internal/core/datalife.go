@@ -431,9 +431,13 @@ func (d *dataLife) Export(ctx context.Context, tx store.ReadTx, in *protocol.Dat
 	if e == nil {
 		e = &exportEntry{text: text}
 		d.exports[token] = e
-		d.evictLocked()
 	}
+	// 先续期再淘汰：新导出不能因为到期时间为零而被自己挤掉。
 	e.expires = now.Add(ExportCacheTTL)
+	d.evictLocked()
+	if d.exports[token] == nil {
+		return nil, protocol.NewError(protocol.CodeInternal, "导出缓存已满")
+	}
 	next := token + ":" + strconv.Itoa(end)
 	res.Next = &next
 	return res, nil
@@ -529,10 +533,12 @@ func ClearDirs(dataDir string) []string {
 	return []string{filepath.Join(dataDir, "artifacts"), filepath.Join(dataDir, "uploads")}
 }
 
-// PostClear 执行「清除全部数据」提交后的文件部分（SPEC §13.4）：删除待删除表里的文件、清空成果与上传目录、
-// 删除全部备份、调用 purgeLogs 截断日志，最后 wal_checkpoint(TRUNCATE) 与 VACUUM。
-// 任一步失败不影响后续步骤，返回第一个错误；待删除表里没删掉的文件留给下次保留期清理重试。
-func PostClear(ctx context.Context, c *Core, purgeLogs func() error) error {
+// PostClear 执行「清除全部数据」提交后的文件部分（SPEC §13.4、AM-011）：成果服务的 DeletePendingFiles、待删除表里的文件、
+// 成果与上传目录里早于 clearedAt 的残留、全部备份、调用 purgeLogs 截断日志，最后 wal_checkpoint(TRUNCATE) 与 VACUUM。
+// clearedAt 取清除事务开始之前的真实时间：清除之后新写入的成果与上传文件修改时间更晚，不会被误删。
+// 只能在清除事务成功提交之后调用（幂等重放不调用）。任一步失败不影响后续步骤，返回第一个错误；
+// 待删除表里没删掉的文件留给下次保留期清理重试。
+func PostClear(ctx context.Context, c *Core, clearedAt time.Time, purgeLogs func() error) error {
 	var first error
 	keep := func(err error) {
 		if err != nil && first == nil {
@@ -544,7 +550,7 @@ func PostClear(ctx context.Context, c *Core, purgeLogs func() error) error {
 	dataDir := c.Config.Paths.DataDir
 	if dataDir != "" {
 		for _, dir := range ClearDirs(dataDir) {
-			keep(removeContents(dir))
+			keep(removeStaleContents(dir, clearedAt))
 		}
 		backups := filepath.Join(dataDir, "backups")
 		keep(store.RemoveBackups(backups))
@@ -581,6 +587,66 @@ func removeContents(dir string) error {
 		}
 	}
 	return first
+}
+
+// removeStaleContents 删除 dir 下修改时间早于 cutoff 的文件，以及删空后、原本就早于 cutoff 的子目录；保留 dir 本身。
+// 清除事务删除了全部成果与上传记录，所以早于 cutoff 的文件都不再被引用；之后新写入的文件修改时间更晚，保持不动。
+func removeStaleContents(dir string, cutoff time.Time) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var first error
+	for _, e := range entries {
+		if _, err := removeStale(filepath.Join(dir, e.Name()), cutoff); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+func removeStale(p string, cutoff time.Time) (bool, error) {
+	st, err := os.Lstat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !st.IsDir() {
+		if !st.ModTime().Before(cutoff) {
+			return false, nil
+		}
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+		return true, nil
+	}
+	old := st.ModTime().Before(cutoff)
+	_ = os.Chmod(p, 0o700)
+	entries, err := os.ReadDir(p)
+	if err != nil {
+		return false, err
+	}
+	all := true
+	var first error
+	for _, e := range entries {
+		ok, err := removeStale(filepath.Join(p, e.Name()), cutoff)
+		if err != nil && first == nil {
+			first = err
+		}
+		all = all && ok
+	}
+	if all && old {
+		// 期间有新文件写入时目录非空，Remove 失败，保留即可。
+		if err := os.Remove(p); err == nil || errors.Is(err, fs.ErrNotExist) {
+			return true, first
+		}
+	}
+	return false, first
 }
 
 func chmodTree(root string) error {
@@ -725,12 +791,22 @@ func RetentionSpec(tx store.ReadTx, now time.Time) (store.PurgeSpec, error) {
 
 // RetentionDue 报告 now 时刻保留期清理是否到期（SPEC §13.4）：持久化的 next_retention_at 缺失、无法解析或不晚于 now 时到期。
 func RetentionDue(tx store.ReadTx, now time.Time) (bool, error) {
+	due, _, err := retentionCheck(tx, now, nil)
+	return due, err
+}
+
+// retentionCheck 返回是否到期，以及持久化的下次时间是否晚于“按 now 计算的下一个 03:30”（stale）：
+// 时钟曾向前跳又被校正时会出现这种情况，此时只把下次时间改回来，不立即执行，以免重复清理。
+func retentionCheck(tx store.ReadTx, now time.Time, loc *time.Location) (due, stale bool, err error) {
 	v, ok, err := tx.Meta(store.MetaNextRetentionAt)
 	if err != nil || !ok {
-		return err == nil, err
+		return err == nil, false, err
 	}
 	next, perr := time.Parse(time.RFC3339Nano, v)
-	return perr != nil || !now.Before(next), nil
+	if perr != nil || !now.Before(next) {
+		return true, false, nil
+	}
+	return false, next.After(NextRetentionAt(now, loc)), nil
 }
 
 // RunRetentionIfDue 在调用方的写事务里执行保留期清理（SPEC §13.4、§18.7）：force 为 true（服务启动时）或
@@ -740,9 +816,15 @@ func RetentionDue(tx store.ReadTx, now time.Time) (bool, error) {
 func RunRetentionIfDue(ctx context.Context, c *Core, tx store.WriteTx, force bool) (ran bool, res store.PurgeResult, err error) {
 	now := c.Clock.Now()
 	if !force {
-		due, err := RetentionDue(tx, now)
-		if err != nil || !due {
+		due, stale, err := retentionCheck(tx, now, c.Clock.Location())
+		if err != nil {
 			return false, res, err
+		}
+		if stale {
+			return false, res, tx.SetMeta(store.MetaNextRetentionAt, NextRetentionAt(now, c.Clock.Location()).Format(time.RFC3339Nano))
+		}
+		if !due {
+			return false, res, nil
 		}
 	}
 	spec, err := RetentionSpec(tx, now)
@@ -765,12 +847,12 @@ func RunRetentionIfDue(ctx context.Context, c *Core, tx store.WriteTx, force boo
 func RetentionPass(ctx context.Context, c *Core, force bool) (ran bool, err error) {
 	if !force {
 		// 先只读判断，没到期时不开写事务（空提交也会推进 event_cursor，§6.7）。
-		due := false
+		need := false
 		if err := c.Store.Read(ctx, func(tx store.ReadTx) error {
-			var err error
-			due, err = RetentionDue(tx, c.Clock.Now())
+			due, stale, err := retentionCheck(tx, c.Clock.Now(), c.Clock.Location())
+			need = due || stale
 			return err
-		}); err != nil || !due {
+		}); err != nil || !need {
 			return false, err
 		}
 	}

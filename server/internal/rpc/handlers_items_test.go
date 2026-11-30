@@ -86,6 +86,23 @@ func (a *p13Arts) DeletePendingFiles(context.Context) error {
 	return nil
 }
 
+// replayMutator 在基本执行器外加一层按 request_id 的结果缓存，模拟 P08 的幂等重放（§5.6）。
+type replayMutator struct {
+	inner core.Mutator
+	cache map[string]json.RawMessage
+}
+
+func (m *replayMutator) Mutate(ctx context.Context, p core.Principal, info *protocol.MethodInfo, requestID string, raw json.RawMessage, fn core.MutationFunc) (json.RawMessage, error) {
+	if b, ok := m.cache[requestID]; ok && requestID != "" {
+		return b, nil
+	}
+	b, err := m.inner.Mutate(ctx, p, info, requestID, raw, fn)
+	if err == nil && requestID != "" {
+		m.cache[requestID] = b
+	}
+	return b, err
+}
+
 func p13Snooze(now time.Time, loc *time.Location, opt protocol.SnoozeOption) (*time.Time, string, error) {
 	u := now.Add(10 * time.Minute)
 	return &u, "10 分钟后提醒 · " + u.In(loc).Format("15:04"), nil
@@ -630,6 +647,10 @@ func TestD05_ClearAllData(t *testing.T) {
 	art := filepath.Join(e.dataDir, "artifacts", "task_001", "r1")
 	_ = os.MkdirAll(art, 0o700)
 	_ = os.WriteFile(filepath.Join(art, "art_1-x.txt"), []byte(secretTitle), 0o400)
+	hourAgo := time.Now().Add(-time.Hour)
+	for _, p := range []string{filepath.Join(art, "art_1-x.txt"), art, filepath.Dir(art)} {
+		_ = os.Chtimes(p, hourAgo, hourAgo)
+	}
 
 	arts := &p13Arts{}
 	e.c.Artifacts = arts
@@ -643,13 +664,23 @@ func TestD05_ClearAllData(t *testing.T) {
 		t.Fatalf("DeletePendingFiles called for a rejected clear")
 	}
 
+	e.c.Mutator = &replayMutator{inner: e.c.Mutator, cache: map[string]json.RawMessage{}}
 	var res protocol.MutationResult
-	e.mustOK(protocol.MethodDataClear, map[string]any{"confirm": "CLEAR"}, &res)
+	e.mustOK(protocol.MethodDataClear, map[string]any{"confirm": "CLEAR", "request_id": "clear-1"}, &res)
 	if res.Cursor == 0 {
 		t.Fatalf("data.clear cursor: %+v", res)
 	}
 	if arts.calls != 1 {
 		t.Fatalf("DeletePendingFiles calls = %d, want 1 after the commit", arts.calls)
+	}
+	// 清除之后、同一 request_id 重放之前写入的新文件，不会被重放删掉（§5.6）。
+	newFile := filepath.Join(e.dataDir, "artifacts", "task_900", "r1", "art_9-new.txt")
+	_ = os.MkdirAll(filepath.Dir(newFile), 0o700)
+	_ = os.WriteFile(newFile, []byte("new"), 0o400)
+	var replay protocol.MutationResult
+	e.mustOK(protocol.MethodDataClear, map[string]any{"confirm": "CLEAR", "request_id": "clear-1"}, &replay)
+	if replay.Cursor != res.Cursor || arts.calls != 1 {
+		t.Fatalf("replayed clear re-ran the post-commit cleanup: %+v calls=%d", replay, arts.calls)
 	}
 	err := e.st.Read(e.ctx, func(tx store.ReadTx) error {
 		items, err := tx.ListItems(store.ItemQuery{})
@@ -699,8 +730,11 @@ func TestD05_ClearAllData(t *testing.T) {
 	if _, err := os.Stat(logPath + ".1"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("rotated log not removed: %v", err)
 	}
-	if ents, _ := os.ReadDir(filepath.Join(e.dataDir, "artifacts")); len(ents) != 0 {
-		t.Fatalf("artifacts not removed: %v", ents)
+	if _, err := os.Stat(filepath.Join(e.dataDir, "artifacts", "task_001")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old artifacts not removed: %v", err)
+	}
+	if _, err := os.Stat(newFile); err != nil {
+		t.Fatalf("file written after the clear was removed: %v", err)
 	}
 	// 数据目录里全文检索不到旧标题（含数据库、WAL）。
 	_ = filepath.WalkDir(e.dataDir, func(p string, d os.DirEntry, err error) error {
