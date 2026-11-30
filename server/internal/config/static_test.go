@@ -192,6 +192,9 @@ func TestConfig_InvalidKeys(t *testing.T) {
 		{"tick_big", "[clock]\ntick_seconds = 31", nil, "clock.tick_seconds"},
 		{"catchup_less_than_tick", "[clock]\ntick_seconds = 20\nwake_catchup_seconds = 19", nil, "clock.wake_catchup_seconds"},
 		{"catchup_less_than_default_tick", "[clock]\nwake_catchup_seconds = 4", nil, "clock.wake_catchup_seconds"},
+		{"duplicate_quoted_and_table", "\"log.level\" = \"debug\"\n[log]\nlevel = \"error\"", nil, KeyLogLevel},
+		{"catchup_overflow", "[clock]\nwake_catchup_seconds = 9223372036854775807", nil, "clock.wake_catchup_seconds"},
+		{"max_size_overflow", "[log]\nmax_size_mb = 9223372036854775807", nil, "log.max_size_mb"},
 		{"huge_int", "[artifacts]\nmax_files_per_submit = 9223372036854775807", nil, "artifacts.max_files_per_submit"},
 	}
 	for _, c := range cases {

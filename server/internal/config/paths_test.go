@@ -374,8 +374,26 @@ func TestP12_ResolvePathsPartialOnError(t *testing.T) {
 	if !errors.As(err, &ce) || ce.Key != KeySocket {
 		t.Fatalf("期望 paths.socket 错误，实际 %v", err)
 	}
-	if p.DataDir != "/nonexistent/loopback" || p.ConfigDir != "/Users/u/.config/loopback" {
-		t.Fatalf("应给出已确定的路径：%+v", p)
+	if p.DataDir != "/nonexistent/loopback" || p.ConfigDir != "/Users/u/.config/loopback" ||
+		p.Socket != "/nonexistent/loopback/run/loopbackd.sock" || p.SocketFallback {
+		t.Fatalf("应给出已确定的路径，显式 socket 不合法时 socket 用默认推导：%+v", p)
+	}
+	// config_dir 无法确定（没有 HOME）不影响 data_dir 与 socket 的解析，供降级模式绑定。
+	p, err = ResolvePaths(Env{Getenv: envFromMap(map[string]string{EnvDataDir: "/d"})})
+	if !errors.As(err, &ce) || ce.Key != KeyConfigDir {
+		t.Fatalf("期望 paths.config_dir 错误，实际 %v", err)
+	}
+	if p.DataDir != "/d" || p.Socket != "/d/run/loopbackd.sock" || p.UIToken != "/d/ui.token" {
+		t.Fatalf("config_dir 出错时其余路径仍应给出：%+v", p)
+	}
+	// 显式 socket 超长：报错，同时给出按长 data_dir 推导的回退 socket。
+	long := "/" + strings.Repeat("l", 100)
+	p, err = ResolvePaths(Env{Getenv: envFromMap(map[string]string{EnvDataDir: long, EnvSocket: "/" + strings.Repeat("s", 120)}), Home: "/Users/u", UID: 7})
+	if !errors.As(err, &ce) || ce.Key != KeySocket {
+		t.Fatalf("期望 paths.socket 错误，实际 %v", err)
+	}
+	if !p.SocketFallback || p.Socket != filepath.Join(FallbackSocketDir(long, 7), FallbackSocketName) {
+		t.Fatalf("应给出回退 socket 供降级模式使用：%+v", p)
 	}
 	if _, err := ResolvePaths(Env{}); err == nil {
 		t.Fatal("没有 HOME 也没有环境变量时应报错")

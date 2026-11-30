@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -99,14 +100,19 @@ func validateSettings(current, changes protocol.Settings) (protocol.Settings, *p
 	}
 
 	// 跨字段：免打扰的开始和结束不能相同（§14.2）。
-	from, okFrom := merged[protocol.SettingNotifyDNDFrom].(string)
-	to, okTo := merged[protocol.SettingNotifyDNDTo].(string)
-	if okFrom && okTo && from == to {
-		field := protocol.SettingNotifyDNDFrom
-		if _, ok := changes[protocol.SettingNotifyDNDTo]; ok {
-			field = protocol.SettingNotifyDNDTo
+	// 只在本次修改涉及其中之一时检查，已存的旧值不阻塞无关的修改。
+	_, chFrom := changes[protocol.SettingNotifyDNDFrom]
+	_, chTo := changes[protocol.SettingNotifyDNDTo]
+	if chFrom || chTo {
+		from, _ := merged[protocol.SettingNotifyDNDFrom].(string)
+		to, _ := merged[protocol.SettingNotifyDNDTo].(string)
+		if from == to {
+			field := protocol.SettingNotifyDNDFrom
+			if chTo {
+				field = protocol.SettingNotifyDNDTo
+			}
+			return nil, protocol.BadRequest(field, "免打扰的开始和结束时间不能相同")
 		}
-		return nil, protocol.BadRequest(field, "免打扰的开始和结束时间不能相同")
 	}
 	return merged, nil
 }
@@ -140,13 +146,13 @@ func checkSetting(key string, v any, defaults protocol.Settings) (any, *protocol
 		return s, nil
 	case kindDigestFreq:
 		s, ok := v.(string)
-		if !ok || !oneOf(s, DigestFreqs) {
+		if !ok || !slices.Contains(DigestFreqs, s) {
 			return nil, protocol.BadRequest(key, "只能是 "+strings.Join(DigestFreqs, "、"))
 		}
 		return s, nil
 	case kindRetention:
 		s, ok := v.(string)
-		if !ok || !oneOf(s, Retentions) {
+		if !ok || !slices.Contains(Retentions, s) {
 			return nil, protocol.BadRequest(key, "只能是 "+strings.Join(Retentions, "、"))
 		}
 		return s, nil
@@ -238,15 +244,6 @@ func validHHMM(s string) bool {
 	h := int(s[0]-'0')*10 + int(s[1]-'0')
 	m := int(s[3]-'0')*10 + int(s[4]-'0')
 	return h <= 23 && m <= 59
-}
-
-func oneOf(s string, set []string) bool {
-	for _, x := range set {
-		if s == x {
-			return true
-		}
-	}
-	return false
 }
 
 // integer 接受 json.Number（协议解码）与 Go 整数/整值浮点（内部调用）。

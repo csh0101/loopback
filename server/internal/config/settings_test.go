@@ -169,3 +169,20 @@ func TestSettings_CorruptCurrentFallsBack(t *testing.T) {
 		t.Fatal("未知键不应保留")
 	}
 }
+
+// §14.2：已存的 dnd_from 与 dnd_to 相同（旧版本写入）时，不涉及免打扰时间的修改照常通过；改其中之一时再检查。
+func TestSettings_StoredEqualDNDDoesNotBlockUnrelated(t *testing.T) {
+	current := DefaultSettings()
+	current[protocol.SettingNotifyDNDFrom] = "22:00"
+	current[protocol.SettingNotifyDNDTo] = "22:00"
+	if _, perr := ValidateSettings(current, protocol.Settings{protocol.SettingNotifyReview: false}); perr != nil {
+		t.Fatalf("无关修改不应被已存的旧值阻塞：%v", perr)
+	}
+	if _, perr := ValidateSettings(current, protocol.Settings{protocol.SettingNotifyDNDTo: "07:00"}); perr != nil {
+		t.Fatalf("修正结束时间应通过：%v", perr)
+	}
+	_, perr := ValidateSettings(current, protocol.Settings{protocol.SettingNotifyDNDFrom: "22:00"})
+	if perr == nil || perr.Details[protocol.DetailField] != protocol.SettingNotifyDNDFrom {
+		t.Fatalf("涉及免打扰时间且仍相同时应拒绝：%v", perr)
+	}
+}

@@ -7,8 +7,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
 )
@@ -35,9 +37,13 @@ type intKey struct {
 	set      func(*Static, int64)
 }
 
+// maxDurationSeconds 是能换算成 time.Duration 而不溢出的最大秒数。
+// §14.1 对 log.max_size_mb、rate.*、clock.wake_catchup_seconds 只规定了下限；这里的上限只为防止换算溢出。
+const maxDurationSeconds = math.MaxInt64 / int64(time.Second)
+
 // staticIntKeys 按 §14.1 表格顺序列出全部整数键（不含跨键约束，跨键约束见 validateCross）。
 var staticIntKeys = []intKey{
-	{"log.max_size_mb", 1, math.MaxInt64, func(s *Static) int64 { return int64(s.LogMaxSizeMB) }, func(s *Static, v int64) { s.LogMaxSizeMB = int(v) }},
+	{"log.max_size_mb", 1, math.MaxInt64 >> 20, func(s *Static) int64 { return int64(s.LogMaxSizeMB) }, func(s *Static, v int64) { s.LogMaxSizeMB = int(v) }},
 	{"log.max_files", 1, math.MaxInt64, func(s *Static) int64 { return int64(s.LogMaxFiles) }, func(s *Static, v int64) { s.LogMaxFiles = int(v) }},
 	{"rpc.max_line_bytes", 65536, 16777216, func(s *Static) int64 { return int64(s.RPCMaxLineBytes) }, func(s *Static, v int64) { s.RPCMaxLineBytes = int(v) }},
 	{"rpc.wait_max_seconds", 1, 3600, func(s *Static) int64 { return int64(s.RPCWaitMaxSeconds) }, func(s *Static, v int64) { s.RPCWaitMaxSeconds = int(v) }},
@@ -52,11 +58,20 @@ var staticIntKeys = []intKey{
 	{"undo.window_ms", 1000, 60000, func(s *Static) int64 { return int64(s.UndoWindowMS) }, func(s *Static, v int64) { s.UndoWindowMS = int(v) }},
 	{"feishu.backfill_max_hours", 0, 168, func(s *Static) int64 { return int64(s.FeishuBackfillMaxHours) }, func(s *Static, v int64) { s.FeishuBackfillMaxHours = int(v) }},
 	{"feishu.backfill_max_per_chat", 0, 1000, func(s *Static) int64 { return int64(s.FeishuBackfillMaxPerChat) }, func(s *Static, v int64) { s.FeishuBackfillMaxPerChat = int(v) }},
-	{"rate.per_client_rps", 1, math.MaxInt64, func(s *Static) int64 { return int64(s.RatePerClientRPS) }, func(s *Static, v int64) { s.RatePerClientRPS = int(v) }},
-	{"rate.burst", 1, math.MaxInt64, func(s *Static) int64 { return int64(s.RateBurst) }, func(s *Static, v int64) { s.RateBurst = int(v) }},
+	{"rate.per_client_rps", 1, math.MaxInt32, func(s *Static) int64 { return int64(s.RatePerClientRPS) }, func(s *Static, v int64) { s.RatePerClientRPS = int(v) }},
+	{"rate.burst", 1, math.MaxInt32, func(s *Static) int64 { return int64(s.RateBurst) }, func(s *Static, v int64) { s.RateBurst = int(v) }},
 	{"clock.tick_seconds", 1, 30, func(s *Static) int64 { return int64(s.ClockTickSeconds) }, func(s *Static, v int64) { s.ClockTickSeconds = int(v) }},
-	{"clock.wake_catchup_seconds", 1, math.MaxInt64, func(s *Static) int64 { return int64(s.ClockWakeCatchupSeconds) }, func(s *Static, v int64) { s.ClockWakeCatchupSeconds = int(v) }},
+	{"clock.wake_catchup_seconds", 1, maxDurationSeconds, func(s *Static) int64 { return int64(s.ClockWakeCatchupSeconds) }, func(s *Static, v int64) { s.ClockWakeCatchupSeconds = int(v) }},
 }
+
+// staticIntKeyIndex 按键名索引 staticIntKeys。
+var staticIntKeyIndex = func() map[string]intKey {
+	m := make(map[string]intKey, len(staticIntKeys))
+	for _, k := range staticIntKeys {
+		m[k.key] = k
+	}
+	return m
+}()
 
 // load 实现 Load（§14.1、§16 F8、§18.1）。出错时返回 Defaults() 加上已解析出的路径，不应用半份配置。
 func load(env Env) (Static, *ConfigError) {
@@ -115,16 +130,20 @@ func readConfigFile(path string) (map[string]any, *ConfigError) {
 	return doc, nil
 }
 
-// flatten 把 TOML 文档展开成点分键（"log.level" 等）。表的值是叶子以外的一切都视为叶子。
-func flatten(prefix string, m map[string]any, out map[string]any) {
+// flatten 把 TOML 文档展开成点分键（"log.level" 等），表以外的值都视为叶子。
+// 带引号的键（如 "log.level" = …）与表写法展开后撞名时，记为重复键（dup），由调用方报配置错误。
+func flatten(prefix string, m map[string]any, out map[string]any, dup map[string]bool) {
 	for k, v := range m {
 		key := k
 		if prefix != "" {
 			key = prefix + "." + k
 		}
 		if sub, ok := v.(map[string]any); ok {
-			flatten(key, sub, out)
+			flatten(key, sub, out, dup)
 			continue
+		}
+		if _, exists := out[key]; exists {
+			dup[key] = true
 		}
 		out[key] = v
 	}
@@ -137,15 +156,17 @@ func applyFile(s *Static, doc map[string]any) *ConfigError {
 		return nil
 	}
 	flat := map[string]any{}
-	flatten("", doc, flat)
+	dup := map[string]bool{}
+	flatten("", doc, flat, dup)
 	keys := make([]string, 0, len(flat))
 	for k := range flat {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	ints := map[string]intKey{}
-	for _, k := range staticIntKeys {
-		ints[k.key] = k
+	for _, key := range keys {
+		if dup[key] {
+			return &ConfigError{Key: key, Reason: "在 config.toml 里重复出现（带引号的点分键与表写法指向同一个键）"}
+		}
 	}
 	for _, key := range keys {
 		v := flat[key]
@@ -168,7 +189,7 @@ func applyFile(s *Static, doc map[string]any) *ConfigError {
 			}
 			s.LogLevel = str
 		default:
-			ik, ok := ints[key]
+			ik, ok := staticIntKeyIndex[key]
 			if !ok {
 				return &ConfigError{Key: key, Reason: "未知的配置键（config.toml）"}
 			}
@@ -192,14 +213,7 @@ func rangeReason(n int64, k intKey) string {
 	return fmt.Sprintf("取值 %d 超出范围，必须在 %d–%d 之间", n, k.min, k.max)
 }
 
-func validLogLevel(v string) bool {
-	for _, l := range LogLevels {
-		if v == l {
-			return true
-		}
-	}
-	return false
-}
+func validLogLevel(v string) bool { return slices.Contains(LogLevels, v) }
 
 // ValidateStatic 按 SPEC §14.1 表格逐键校验静态配置（不含路径，路径由 ResolvePaths/CheckSocketDir 校验），
 // 包括跨键约束：max_total_bytes_per_submit ≥ max_file_bytes、max_pending_bytes_per_client ≥ max_total_bytes_per_submit、

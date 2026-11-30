@@ -39,57 +39,72 @@ func (env Env) getenv(key string) string {
 	return env.Getenv(key)
 }
 
-// resolvePaths 实现 ResolvePaths（§14.1）。出错时仍返回已能确定的路径（data_dir 合法时至少含 DataDir、UIToken）。
+// resolvePaths 实现 ResolvePaths（§14.1）。三个路径各自独立解析，按 data_dir、config_dir、socket 的顺序返回第一个错误；
+// 出错时 Paths 仍包含所有能确定的路径，供降级模式使用（§16 F8）：显式 socket 不合法时，Socket 填按 data_dir 推导的
+// 默认值（必要时回退），这样降级的服务仍有可绑定的地址，报告 status。
 func resolvePaths(env Env) (Paths, *ConfigError) {
 	var p Paths
+	var first *ConfigError
+	fail := func(e *ConfigError) {
+		if first == nil {
+			first = e
+		}
+	}
+	homeOK := env.Home != "" && filepath.IsAbs(env.Home)
 
 	// paths.data_dir：LOOPBACK_DATA_DIR > ~/Library/Application Support/Loopback。
 	if v := env.getenv(EnvDataDir); v != "" {
-		if !filepath.IsAbs(v) {
-			return p, &ConfigError{Key: KeyDataDir, Reason: "必须是绝对路径（来自 " + EnvDataDir + "）"}
+		if filepath.IsAbs(v) {
+			p.DataDir = filepath.Clean(v)
+		} else {
+			fail(&ConfigError{Key: KeyDataDir, Reason: "必须是绝对路径（来自 " + EnvDataDir + "）"})
 		}
-		p.DataDir = filepath.Clean(v)
-	} else {
-		if env.Home == "" || !filepath.IsAbs(env.Home) {
-			return p, &ConfigError{Key: KeyDataDir, Reason: "无法确定用户主目录，请设置 " + EnvDataDir}
-		}
+	} else if homeOK {
 		p.DataDir = filepath.Join(env.Home, DefaultDataDirRel)
+	} else {
+		fail(&ConfigError{Key: KeyDataDir, Reason: "无法确定用户主目录，请设置 " + EnvDataDir})
 	}
-	p.UIToken = filepath.Join(p.DataDir, UITokenFile)
+	if p.DataDir != "" {
+		p.UIToken = filepath.Join(p.DataDir, UITokenFile)
+	}
 
 	// paths.config_dir：LOOPBACK_CONFIG_DIR > ~/.config/loopback。
 	if v := env.getenv(EnvConfigDir); v != "" {
-		if !filepath.IsAbs(v) {
-			return p, &ConfigError{Key: KeyConfigDir, Reason: "必须是绝对路径（来自 " + EnvConfigDir + "）"}
+		if filepath.IsAbs(v) {
+			p.ConfigDir = filepath.Clean(v)
+		} else {
+			fail(&ConfigError{Key: KeyConfigDir, Reason: "必须是绝对路径（来自 " + EnvConfigDir + "）"})
 		}
-		p.ConfigDir = filepath.Clean(v)
-	} else {
-		if env.Home == "" || !filepath.IsAbs(env.Home) {
-			return p, &ConfigError{Key: KeyConfigDir, Reason: "无法确定用户主目录，请设置 " + EnvConfigDir}
-		}
+	} else if homeOK {
 		p.ConfigDir = filepath.Join(env.Home, DefaultConfigDirRel)
+	} else {
+		fail(&ConfigError{Key: KeyConfigDir, Reason: "无法确定用户主目录，请设置 " + EnvConfigDir})
 	}
 
 	// paths.socket：LOOPBACK_SOCKET（超长是配置错误）> <data_dir>/run/loopbackd.sock（超长时回退）。
+	explicitOK := false
 	if v := env.getenv(EnvSocket); v != "" {
-		if !filepath.IsAbs(v) {
-			return p, &ConfigError{Key: KeySocket, Reason: "必须是绝对路径（来自 " + EnvSocket + "）"}
-		}
 		s := filepath.Clean(v)
+		switch {
+		case !filepath.IsAbs(v):
+			fail(&ConfigError{Key: KeySocket, Reason: "必须是绝对路径（来自 " + EnvSocket + "）"})
+		case len(s) > SocketMaxBytes:
+			fail(&ConfigError{Key: KeySocket, Reason: "路径长度 " + strconv.Itoa(len(s)) +
+				" 字节，超过上限 " + strconv.Itoa(SocketMaxBytes) + " 字节（来自 " + EnvSocket + "）"})
+		default:
+			p.Socket = s
+			explicitOK = true
+		}
+	}
+	if !explicitOK && p.DataDir != "" {
+		s := filepath.Join(p.DataDir, SocketRel)
 		if len(s) > SocketMaxBytes {
-			return p, &ConfigError{Key: KeySocket, Reason: "路径长度 " + strconv.Itoa(len(s)) +
-				" 字节，超过上限 " + strconv.Itoa(SocketMaxBytes) + " 字节（来自 " + EnvSocket + "）"}
+			s = filepath.Join(FallbackSocketDir(p.DataDir, env.UID), FallbackSocketName)
+			p.SocketFallback = true
 		}
 		p.Socket = s
-		return p, nil
 	}
-	s := filepath.Join(p.DataDir, SocketRel)
-	if len(s) > SocketMaxBytes {
-		s = filepath.Join(FallbackSocketDir(p.DataDir, env.UID), FallbackSocketName)
-		p.SocketFallback = true
-	}
-	p.Socket = s
-	return p, nil
+	return p, first
 }
 
 // checkSocketDir 用 lstat 校验回退目录（§14.1、P-12）。create=true 时目录不存在就以 0700 创建；
@@ -107,7 +122,8 @@ func checkSocketDir(dir string, uid int, create bool) *ConfigError {
 			return &ConfigError{Key: KeySocket, Reason: "无法创建回退目录 " + dir + "：" + err.Error()}
 		} else if err == nil {
 			// Mkdir 受 umask 影响；目录是本进程刚建的，补齐为 0700 后再统一走 lstat 校验。
-			if err := os.Chmod(dir, 0o700); err != nil {
+			// 用 O_NOFOLLOW 打开后 fchmod，避免目录在 Mkdir 之后被换成符号链接时去改链接目标的权限。
+			if err := fchmodNoFollow(dir, 0o700); err != nil {
 				return &ConfigError{Key: KeySocket, Reason: "无法设置回退目录权限 " + dir + "：" + err.Error()}
 			}
 		}
@@ -136,4 +152,16 @@ func checkSocketDir(dir string, uid int, create bool) *ConfigError {
 			strconv.FormatUint(uint64(mode.Perm()), 8) + "，必须是 700"}
 	}
 	return nil
+}
+
+func fchmodNoFollow(dir string, mode os.FileMode) error {
+	f, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
+	if err != nil {
+		return err
+	}
+	cerr := f.Chmod(mode)
+	if err := f.Close(); cerr == nil {
+		cerr = err
+	}
+	return cerr
 }
