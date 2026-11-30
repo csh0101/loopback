@@ -5,12 +5,13 @@ import CryptoKit
 ///
 /// The Go implementation (`server/internal/config`, P04) is the source of truth; this Swift copy
 /// must agree with it on the golden samples in `server/testdata/paths` (P-12). The Swift side is
-/// written directly from §14.1 until P04 lands (PACKAGES P06 notes).
+/// verified against both sets of P04 fixtures.
 public struct LoopbackPaths: Sendable, Equatable {
     /// `paths.data_dir`
     public var dataDir: String
     /// `paths.socket`
     public var socketPath: String
+    public var socketFallback = false
     /// `paths.ui_token`
     public var uiTokenPath: String
     /// `paths.config_dir` (CLI only; nil for the App).
@@ -43,6 +44,7 @@ public enum LoopbackClientRole: Sendable, Equatable {
 
 /// A problem with the §14.1 fallback socket directory.
 public enum FallbackDirectoryProblem: String, Sendable, Equatable {
+    case inaccessible
     case notADirectory
     case symlink
     case notOwnedByUser
@@ -52,6 +54,7 @@ public enum FallbackDirectoryProblem: String, Sendable, Equatable {
 /// SPEC §14.1 config errors. The server reports these as a degraded service (§16 F8); the App shows
 /// the concrete reason and must not guess a different location.
 public enum LoopbackPathError: Error, Equatable, Sendable {
+    case configDirNotAbsolute(String)
     case dataDirNotAbsolute(String)
     case explicitSocketPathNotAbsolute(String)
     case explicitSocketPathTooLong(path: String, bytes: Int, limit: Int)
@@ -61,6 +64,8 @@ public enum LoopbackPathError: Error, Equatable, Sendable {
     /// A short Chinese sentence for the App banner (§16 F8).
     public var message: String {
         switch self {
+        case .configDirNotAbsolute(let path):
+            "配置错误：配置目录必须是绝对路径（\(path)）"
         case .dataDirNotAbsolute(let path):
             "配置错误：数据目录必须是绝对路径（\(path)）"
         case .explicitSocketPathNotAbsolute(let path):
@@ -69,6 +74,7 @@ public enum LoopbackPathError: Error, Equatable, Sendable {
             "配置错误：socket 路径超过 \(limit) 字节（\(path) 有 \(bytes) 字节）"
         case .fallbackDirectoryInvalid(let path, let problem):
             switch problem {
+            case .inaccessible: "配置错误：无法检查回退目录（\(path)）"
             case .notADirectory: "配置错误：回退目录不是目录（\(path)）"
             case .symlink: "配置错误：回退目录是符号链接（\(path)）"
             case .notOwnedByUser: "配置错误：回退目录不属于当前用户（\(path)）"
@@ -88,6 +94,7 @@ extension LoopbackPathError: LocalizedError {
 /// another uid without running as another user.
 public struct FileProbe: Sendable {
     public struct Status: Sendable, Equatable {
+        public var inaccessible = false
         public var exists: Bool
         public var isDirectory: Bool
         public var isSymbolicLink: Bool
@@ -113,14 +120,16 @@ public struct FileProbe: Sendable {
     public static let live = FileProbe { path in
         var info = stat()
         guard Darwin.lstat(path, &info) == 0 else {
-            return Status(exists: false, isDirectory: false, isSymbolicLink: false, ownerUID: 0, mode: 0)
+            var result = Status(exists: false, isDirectory: false, isSymbolicLink: false, ownerUID: 0, mode: 0)
+            result.inaccessible = errno != ENOENT
+            return result
         }
         return Status(
             exists: true,
             isDirectory: (info.st_mode & S_IFMT) == S_IFDIR,
             isSymbolicLink: (info.st_mode & S_IFMT) == S_IFLNK,
             ownerUID: info.st_uid,
-            mode: UInt16(info.st_mode & 0o777)
+            mode: UInt16(info.st_mode & 0o7777)
         )
     }
 }
@@ -161,12 +170,7 @@ public struct LoopbackPathEnvironment: Sendable {
     }
 }
 
-/// SPEC §14.1: environment > `<data_dir>/config.toml` (optional) > defaults.
-///
-/// `paths.data_dir` comes from the environment or the default only: the config file lives inside the
-/// data directory, so it cannot choose that directory in the first place. The config file may set
-/// `paths.socket` (and, for the CLI, `paths.config_dir`), written either as a `[paths]` table or as a
-/// dotted top-level key. Every accepted value is a string (§14.1 "校验" column).
+/// AM-003: ResolvePaths uses only environment and defaults. The service validates TOML.
 public struct LoopbackPathResolver: Sendable {
     /// `sun_path` is 104 bytes on Darwin; a path needs one byte for the terminating NUL.
     public static let maximumSocketPathBytes = 103
@@ -180,21 +184,21 @@ public struct LoopbackPathResolver: Sendable {
     }
 
     public func resolve(for role: LoopbackClientRole = .app) throws(LoopbackPathError) -> LoopbackPaths {
-        let dataDir: String
-        if let raw = environment.dataDir {
-            guard raw.hasPrefix("/") else { throw .dataDirNotAbsolute(raw) }
-            dataDir = Self.normalize(raw)
-        } else {
-            dataDir = Self.normalize(environment.homeDirectory + "/Library/Application Support/Loopback")
-        }
-        guard dataDir != "" else { throw .dataDirNotAbsolute(environment.dataDir ?? "") }
-
-        let config = try readConfig(dataDir: dataDir)
-
-        // §14.1 priority: explicit environment value, then config.toml, then the default.
-        let explicitSocket = environment.socket ?? config.socket
+        let home = environment.homeDirectory
+        let rawData = environment.dataDir ?? ""
+        guard !rawData.isEmpty || home.utf8.first == 47 else { throw .dataDirNotAbsolute(home) }
+        let data = rawData.isEmpty ? home + "/Library/Application Support/Loopback" : rawData
+        guard data.utf8.first == 47 else { throw .dataDirNotAbsolute(data) }
+        let dataDir = Self.normalize(data)
+        let rawConfig = environment.configDir ?? ""
+        guard !rawConfig.isEmpty || home.utf8.first == 47 else { throw .configDirNotAbsolute(home) }
+        let config = rawConfig.isEmpty ? home + "/.config/loopback" : rawConfig
+        guard config.utf8.first == 47 else { throw .configDirNotAbsolute(config) }
+        let explicitSocket = environment.socket
+        var fallback = false
         let socketPath: String
-        if let explicit = explicitSocket {
+        if let explicit = explicitSocket, !explicit.isEmpty {
+            guard explicit.utf8.first == 47 else { throw .explicitSocketPathNotAbsolute(explicit) }
             let normalized = Self.normalize(explicit)
             let bytes = normalized.utf8.count
             guard bytes <= Self.maximumSocketPathBytes else {
@@ -204,46 +208,57 @@ public struct LoopbackPathResolver: Sendable {
                     limit: Self.maximumSocketPathBytes
                 )
             }
-            guard normalized.hasPrefix("/") else {
-                throw .explicitSocketPathNotAbsolute(normalized)
-            }
             socketPath = normalized
         } else {
             let candidate = Self.normalize(dataDir + "/run/loopbackd.sock")
             if candidate.utf8.count > Self.maximumSocketPathBytes {
-                socketPath = try fallbackSocketPath(dataDir: dataDir)
+                fallback = true
+                socketPath = fallbackSocketPath(dataDir: dataDir)
             } else {
                 socketPath = candidate
             }
         }
 
-        let configDir: String?
-        if role == .cli {
-            let raw = environment.configDir ?? config.configDir ?? (environment.homeDirectory + "/.config/loopback")
-            guard raw.hasPrefix("/") else {
-                throw .configFileInvalid(path: dataDir + "/config.toml", reason: "paths.config_dir 必须是绝对路径")
-            }
-            configDir = Self.normalize(raw)
-        } else {
-            configDir = nil
-        }
-
-        return LoopbackPaths(
+        var paths = LoopbackPaths(
             dataDir: dataDir,
             socketPath: socketPath,
-            uiTokenPath: dataDir + "/ui.token",
-            configDir: configDir,
+            uiTokenPath: Self.normalize(dataDir + "/ui.token"),
+            configDir: role == .cli ? Self.normalize(config) : nil,
             diagnosticSocketPath: "/tmp/loopback-\(environment.effectiveUserID)-diag/d.sock"
         )
+        paths.socketFallback = fallback
+        return paths
     }
 
     /// `/tmp/loopback-<uid>-<hex8(sha256(data_dir))>/s.sock` (§14.1).
-    public func fallbackSocketPath(dataDir: String) throws(LoopbackPathError) -> String {
+    public func fallbackSocketPath(dataDir: String) -> String {
         let digest = SHA256.hash(data: Data(dataDir.utf8))
         let hex = digest.map { String(format: "%02x", $0) }.joined().prefix(8)
         let directory = "/tmp/loopback-\(environment.effectiveUserID)-\(hex)"
 
-        let status = files.lstat(directory)
+        return directory + "/s.sock"
+    }
+
+    /// Validate the fallback directory separately from pure path resolution.
+    public func checkSocketDir(_ directory: String, create: Bool = false) throws(LoopbackPathError) {
+        guard directory.utf8.first == 47, directory.utf8.elementsEqual(Self.normalize(directory).utf8) else {
+            throw .fallbackDirectoryInvalid(path: directory, problem: .notADirectory)
+        }
+        var status = files.lstat(directory)
+        if create, !status.exists, !status.inaccessible {
+            if mkdir(directory, 0o700) == 0 {
+                let fd = open(directory, O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC)
+                guard fd >= 0 else { throw .fallbackDirectoryInvalid(path: directory, problem: .notADirectory) }
+                defer { close(fd) }
+                guard fchmod(fd, 0o700) == 0 else {
+                    throw .fallbackDirectoryInvalid(path: directory, problem: .insecurePermissions)
+                }
+            } else if errno != EEXIST {
+                throw .fallbackDirectoryInvalid(path: directory, problem: .notADirectory)
+            }
+            status = files.lstat(directory)
+        }
+        if status.inaccessible { throw .fallbackDirectoryInvalid(path: directory, problem: .inaccessible) }
         if status.exists {
             if status.isSymbolicLink {
                 throw .fallbackDirectoryInvalid(path: directory, problem: .symlink)
@@ -257,135 +272,7 @@ public struct LoopbackPathResolver: Sendable {
             guard status.mode == 0o700 else {
                 throw .fallbackDirectoryInvalid(path: directory, problem: .insecurePermissions)
             }
-        }
-        // Absent is not an error: the App resolves the socket before the service has started (§11.2).
-        return directory + "/s.sock"
-    }
-
-    // MARK: - config.toml
-
-    struct ConfigFile {
-        var socket: String?
-        var configDir: String?
-    }
-
-    private func readConfig(dataDir: String) throws(LoopbackPathError) -> ConfigFile {
-        let path = dataDir + "/config.toml"
-        let contents: String
-        guard let data = FileManager.default.contents(atPath: path) else {
-            if FileManager.default.fileExists(atPath: path) {
-                throw .configFileInvalid(path: path, reason: "无法读取")
-            }
-            return ConfigFile()
-        }
-        guard let text = String(data: data, encoding: .utf8) else {
-            throw .configFileInvalid(path: path, reason: "不是 UTF-8")
-        }
-        contents = text
-        do {
-            return try Self.parseConfig(contents)
-        } catch let failure as ConfigParseFailure {
-            throw .configFileInvalid(path: path, reason: failure.message)
-        } catch {
-            throw .configFileInvalid(path: path, reason: "无法解析")
-        }
-    }
-
-    struct ConfigParseFailure: Error {
-        var message: String
-    }
-
-    /// Parses the small TOML subset §14.1 needs: `[paths]` tables, dotted top-level keys, string
-    /// values, `#` comments. Other sections and keys are ignored.
-    static func parseConfig(_ text: String) throws -> ConfigFile {
-        var result = ConfigFile()
-        var section = ""
-        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = stripComment(String(rawLine)).trimmingCharacters(in: .whitespaces)
-            if line.isEmpty { continue }
-            if line.hasPrefix("[") && line.hasSuffix("]") {
-                section = String(line.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
-                continue
-            }
-            guard let equals = firstUnquotedEquals(in: line) else {
-                throw ConfigParseFailure(message: "无法解析的行：\(line)")
-            }
-            let rawKey = line[..<equals].trimmingCharacters(in: .whitespaces)
-            let rawValue = line[line.index(after: equals)...].trimmingCharacters(in: .whitespaces)
-            let key = section.isEmpty ? rawKey : section + "." + rawKey
-            guard key == "paths.socket" || key == "paths.config_dir" else { continue }
-            guard let value = parseTomlString(rawValue) else {
-                throw ConfigParseFailure(message: "\(key) 必须是字符串")
-            }
-            if key == "paths.socket" {
-                result.socket = value
-            } else {
-                result.configDir = value
-            }
-        }
-        return result
-    }
-
-    private static func stripComment(_ line: String) -> String {
-        var inString = false
-        var result = ""
-        var escaped = false
-        for character in line {
-            if escaped {
-                result.append(character)
-                escaped = false
-                continue
-            }
-            if character == "\\", inString {
-                escaped = true
-                result.append(character)
-                continue
-            }
-            if character == "\"" {
-                inString.toggle()
-                result.append(character)
-                continue
-            }
-            if character == "#", !inString { break }
-            result.append(character)
-        }
-        return result
-    }
-
-    private static func firstUnquotedEquals(in line: String) -> String.Index? {
-        var inString = false
-        var index = line.startIndex
-        while index < line.endIndex {
-            let character = line[index]
-            if character == "\"" { inString.toggle() }
-            if character == "=", !inString { return index }
-            index = line.index(after: index)
-        }
-        return nil
-    }
-
-    /// A basic TOML string (`"..."` with escapes). Literal strings (`'...'`) are not needed by §14.1.
-    private static func parseTomlString(_ raw: String) -> String? {
-        guard raw.count >= 2, raw.hasPrefix("\""), raw.hasSuffix("\"") else { return nil }
-        let body = raw.dropFirst().dropLast()
-        var result = ""
-        var iterator = body.makeIterator()
-        while let character = iterator.next() {
-            guard character == "\\" else {
-                result.append(character)
-                continue
-            }
-            guard let escaped = iterator.next() else { return nil }
-            switch escaped {
-            case "n": result.append("\n")
-            case "t": result.append("\t")
-            case "r": result.append("\r")
-            case "\"": result.append("\"")
-            case "\\": result.append("\\")
-            default: return nil
-            }
-        }
-        return result
+        } else if create { throw .fallbackDirectoryInvalid(path: directory, problem: .notADirectory) }
     }
 
     // MARK: - Path normalization
@@ -394,10 +281,11 @@ public struct LoopbackPathResolver: Sendable {
     /// resolves `..` without touching the filesystem. The hash for the fallback directory is taken
     /// over this form, so both ends must agree on it (P-12).
     public static func normalize(_ path: String) -> String {
-        guard !path.isEmpty else { return "" }
-        let absolute = path.hasPrefix("/")
-        var components: [Substring] = []
-        for component in path.split(separator: "/", omittingEmptySubsequences: true) {
+        guard !path.isEmpty else { return "." }
+        let absolute = path.utf8.first == 47
+        var components: [String] = []
+        for bytes in path.utf8.split(separator: 47) {
+            let component = String(decoding: bytes, as: UTF8.self)
             switch component {
             case ".":
                 continue
@@ -416,6 +304,6 @@ public struct LoopbackPathResolver: Sendable {
         if absolute {
             return "/" + joined
         }
-        return joined
+        return joined.isEmpty ? "." : joined
     }
 }

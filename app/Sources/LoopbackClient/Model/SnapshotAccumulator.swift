@@ -18,6 +18,7 @@ public struct SnapshotAccumulator: Sendable, Equatable {
         case inconsistent(String)
     }
 
+    private var completed = false
     private var begin: SnapshotBeginData?
     private var items: [ItemView] = []
     private var meta: SnapshotMetaData?
@@ -29,6 +30,7 @@ public struct SnapshotAccumulator: Sendable, Equatable {
     public var isAssembling: Bool { begin != nil }
 
     public mutating func reset() {
+        completed = false
         begin = nil
         items.removeAll()
         meta = nil
@@ -38,20 +40,21 @@ public struct SnapshotAccumulator: Sendable, Equatable {
     public mutating func feed(_ envelope: EventEnvelope) -> Outcome {
         switch envelope.payload {
         case .snapshotBegin(let data):
-            // A new snapshot always wins; drop any half-assembled one (§6.6).
-            reset()
+            guard begin == nil, !completed, envelope.seq == data.rev else {
+                return .inconsistent("unexpected snapshot.begin")
+            }
             begin = data
             return .snapshotPart
 
         case .snapshotItems(let data):
-            guard begin != nil else {
+            guard begin?.rev == envelope.seq, meta == nil else {
                 return .inconsistent("snapshot.items without snapshot.begin")
             }
             items.append(contentsOf: data.items)
             return .snapshotPart
 
         case .snapshotMeta(let data):
-            guard begin != nil else {
+            guard begin?.rev == envelope.seq, meta == nil else {
                 return .inconsistent("snapshot.meta without snapshot.begin")
             }
             meta = data
@@ -65,13 +68,14 @@ public struct SnapshotAccumulator: Sendable, Equatable {
                 reset()
                 return .inconsistent("snapshot.end without snapshot.meta")
             }
-            guard data.rev == begin.rev else {
+            guard data.rev == begin.rev, envelope.seq == begin.rev else {
                 reset()
                 return .inconsistent("snapshot.end rev \(data.rev) != snapshot.begin rev \(begin.rev)")
             }
             let snapshot = LoopbackSnapshot(begin: begin, items: items, meta: meta, end: data)
             let pending = buffered
             reset()
+            completed = true
             return .snapshot(snapshot, pending: pending)
 
         default:
@@ -82,6 +86,7 @@ public struct SnapshotAccumulator: Sendable, Equatable {
                 }
                 return .snapshotPart
             }
+            guard completed else { return .inconsistent("delta before snapshot.begin") }
             return .delta(envelope)
         }
     }

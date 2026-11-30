@@ -10,6 +10,8 @@ public enum LoopbackClientError: Error, Equatable, Sendable {
     case channel(RPCChannelError)
     case path(LoopbackPathError)
     case protocolError(ProtocolError)
+    case authenticationFailed
+    case degraded(String?)
     case notConnected
 
     /// Chinese banner text for the App (§11.2, §16 F8/F17).
@@ -33,6 +35,10 @@ public enum LoopbackClientError: Error, Equatable, Sendable {
             error.message
         case .protocolError(let error):
             error.message
+        case .authenticationFailed:
+            "无法验证身份，请重启回环"
+        case .degraded(let reason):
+            reason ?? "服务处于降级模式"
         case .notConnected:
             "本地任务服务未运行"
         }
@@ -80,20 +86,18 @@ public struct LoopbackConnectionOptions: Sendable {
     /// The uid the server must run as. Defaults to our own effective uid (§6.1).
     public var expectedServerUID: UInt32?
     /// `rpc.max_line_bytes` (§14.1).
-    public var maxLineBytes: Int
+    public let maxLineBytes = 1_048_576
 
     public init(
         paths: LoopbackPaths,
         clientVersion: String,
         clientKind: String = "app",
-        expectedServerUID: UInt32? = nil,
-        maxLineBytes: Int = 1_048_576
+        expectedServerUID: UInt32? = nil
     ) {
         self.paths = paths
         self.clientVersion = clientVersion
         self.clientKind = clientKind
         self.expectedServerUID = expectedServerUID
-        self.maxLineBytes = maxLineBytes
     }
 
     func withExpectedServerUID(_ uid: UInt32?) -> LoopbackConnectionOptions {
@@ -107,16 +111,20 @@ public struct LoopbackConnectionOptions: Sendable {
 public final class LoopbackConnection: @unchecked Sendable {
     public let channel: RPCChannel
     public let helloResult: HelloResult
-    public let token: String
+    private let tokenLock = NSLock()
+    private var currentToken: String
+    private let tokenPath: String
+    public var token: String { tokenLock.withLock { currentToken } }
     /// True when `hello` reported a protocol range that contains our version (§6.9).
     public var isCompatible: Bool {
         helloResult.protocolRange.min <= protocolVersion && protocolVersion <= helloResult.protocolRange.max
     }
 
-    private init(channel: RPCChannel, helloResult: HelloResult, token: String) {
+    private init(channel: RPCChannel, helloResult: HelloResult, token: String, tokenPath: String) {
         self.channel = channel
         self.helloResult = helloResult
-        self.token = token
+        self.currentToken = token
+        self.tokenPath = tokenPath
     }
 
     /// Connects, verifies the peer uid, reads `ui.token`, and runs `hello` (SPEC §6.1, §18.12).
@@ -129,6 +137,11 @@ public final class LoopbackConnection: @unchecked Sendable {
         onEvent: (@Sendable (EventEnvelope) -> Void)? = nil,
         onClose: (@Sendable (any Error?) -> Void)? = nil
     ) async throws -> LoopbackConnection {
+        if options.paths.socketFallback {
+            let dir = (options.paths.socketPath as NSString).deletingLastPathComponent
+            do { try LoopbackPathResolver(environment: .current()).checkSocketDir(dir) }
+            catch { throw LoopbackClientError.path(error) }
+        }
         let transport: SocketTransport
         do {
             transport = try SocketTransport.connect(path: options.paths.socketPath)
@@ -147,31 +160,38 @@ public final class LoopbackConnection: @unchecked Sendable {
             )
         }
 
-        let token = try readToken(path: options.paths.uiTokenPath)
+        var token = try? readToken(path: options.paths.uiTokenPath)
         let channel = RPCChannel(transport: transport, maxLineBytes: options.maxLineBytes)
         channel.start(onEvent: onEvent ?? { _ in }, onClose: onClose)
 
         do {
-            let hello = try await channel.call(
-                .hello,
-                params: HelloParams(client: HelloClient(kind: options.clientKind, version: options.clientVersion)),
-                token: token,
-                as: HelloResult.self
-            )
-            let connection = LoopbackConnection(channel: channel, helloResult: hello, token: token)
-            guard connection.isCompatible else {
+            let params = HelloParams(client: HelloClient(kind: options.clientKind, version: options.clientVersion))
+            let hello: HelloResult
+            do {
+                hello = try await channel.call(.hello, params: params, token: token, as: HelloResult.self)
+            } catch let error as ProtocolError where error.code == .unauthenticated {
+                token = try readToken(path: options.paths.uiTokenPath)
+                hello = try await channel.call(.hello, params: params, token: token, as: HelloResult.self)
+            }
+            guard hello.protocolRange.min <= protocolVersion, protocolVersion <= hello.protocolRange.max else {
                 channel.close()
                 throw LoopbackClientError.versionMismatch(
                     serverVersion: hello.serverVersion,
                     range: hello.protocolRange
                 )
             }
-            return connection
+            if hello.service.mode == .degraded {
+                let status = try await channel.call(.status, params: EmptyParams(), token: nil, as: StatusResult.self)
+                throw LoopbackClientError.degraded(status.degradedReason)
+            }
+            guard let token else { throw LoopbackClientError.tokenUnavailable(path: options.paths.uiTokenPath) }
+            return LoopbackConnection(channel: channel, helloResult: hello, token: token, tokenPath: options.paths.uiTokenPath)
         } catch let error as LoopbackClientError {
             channel.close()
             throw error
         } catch let error as ProtocolError {
             channel.close()
+            if error.code == .unauthenticated { throw LoopbackClientError.authenticationFailed }
             if error.code == .unsupportedVersion {
                 throw LoopbackClientError.versionMismatch(serverVersion: nil, range: nil)
             }
@@ -197,6 +217,24 @@ public final class LoopbackConnection: @unchecked Sendable {
         }
         return token
     }
+
+    /// A token authenticates each envelope independently, including the subscription request.
+    func call<P: Codable & Sendable & Equatable, R: Codable & Sendable & Equatable>(
+        _ method: MethodName, params: P?, as resultType: R.Type
+    ) async throws -> R {
+        do {
+            return try await channel.call(method, params: params, token: token, as: R.self)
+        } catch let error as ProtocolError where error.code == .unauthenticated {
+            let fresh = try Self.readToken(path: tokenPath)
+            tokenLock.withLock { currentToken = fresh }
+            do { return try await channel.call(method, params: params, token: fresh, as: R.self) }
+            catch let error as ProtocolError where error.code == .unauthenticated {
+                throw LoopbackClientError.authenticationFailed
+            }
+        }
+    }
+
+    deinit { channel.close() }
 
     public func close() {
         channel.close()

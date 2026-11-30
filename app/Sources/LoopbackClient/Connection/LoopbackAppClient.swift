@@ -14,6 +14,9 @@ public actor LoopbackAppClient {
     private var runTask: Task<Void, Never>?
     private var serviceConnection: LoopbackConnection?
     private var subscriptionConnection: LoopbackConnection?
+    private var generation = 0
+    private var disabled = false
+    private var pendingCommands: [UUID: @Sendable () -> Void] = [:]
     private var stopped = true
 
     /// - Parameter backoff: reconnect schedule; tests shorten it (§18.12 default 0.5 s → 10 s).
@@ -31,37 +34,50 @@ public actor LoopbackAppClient {
 
     /// Starts the connect/subscribe loop. Idempotent.
     public func start() {
-        guard runTask == nil else { return }
+        guard !disabled, stopped else { return }
+        let previous = runTask
+        generation += 1
         stopped = false
         runTask = Task { [weak self] in
+            await previous?.value
+            guard !Task.isCancelled else { return }
             await self?.runLoop()
         }
     }
 
     /// Stops the loop and drops both connections. The model keeps the last snapshot (§11.2).
-    public func stop() {
+    public func stop() async {
+        generation += 1
+        let current = generation
         stopped = true
         runTask?.cancel()
-        runTask = nil
+        let previous = runTask
+        for cancel in pendingCommands.values { cancel() }
         serviceConnection?.close()
         serviceConnection = nil
         subscriptionConnection?.close()
         subscriptionConnection = nil
-        let model = model
-        Task { @MainActor in model.markDisconnected() }
+        await previous?.value
+        guard generation == current else { return }
+        runTask = nil
+        await MainActor.run { [model] in model.markDisconnected(); model.setConnectionState(.notRunning) }
     }
 
     /// Re-enters the loop after the user resolved a version mismatch (§6.9: "等待用户").
-    public func restart() {
-        stop()
+    public func restart() async {
+        await stop()
         start()
     }
 
     /// Lets the App report that the background service is disabled in Login Items (§3.6, §15).
     public func reportServiceDisabled(_ disabled: Bool) async {
+        guard self.disabled != disabled else { return }
+        self.disabled = disabled
         if disabled {
+            await stop()
+            guard self.disabled else { return }
             await MainActor.run { [model] in model.setConnectionState(.serviceDisabled) }
-        }
+        } else { start() }
     }
 
     // MARK: - Loop (§18.12)
@@ -71,9 +87,8 @@ public actor LoopbackAppClient {
         while !stopped && !Task.isCancelled {
             do {
                 let session = try await openSession()
-                backoff.reset()
+                try Task.checkCancellation()
                 await MainActor.run { [model] in
-                    model.setConnectionState(.connected)
                     model.noteServerVersion(session.serverVersion)
                     model.noteError(nil)
                 }
@@ -86,15 +101,29 @@ public actor LoopbackAppClient {
                 }
             } catch let error as LoopbackClientError {
                 closeServiceConnection()
-                if error.isVersionMismatch {
+                if Task.isCancelled { return }
+                if case .authenticationFailed = error {
+                    await MainActor.run { [model] in model.markDisconnected(error: error.message) }
+                    return
+                }
+                if case .degraded(let reason) = error {
+                    await MainActor.run { [model] in
+                        model.setConnectionState(.degraded(reason: reason))
+                        model.markDisconnected(error: error.message)
+                    }
+                } else if case .path(let issue) = error {
+                    await MainActor.run { [model] in
+                        model.setConnectionState(.degraded(reason: issue.message))
+                        model.markDisconnected(error: issue.message)
+                    }
+                } else if error.isVersionMismatch {
                     // §18.12: show the version banner and wait for the user; do not spin.
                     await MainActor.run { [model] in
-                        model.setConnectionState(.versionMismatch(serverVersion: model.serverVersion))
+                        if case .versionMismatch(let version, _) = error { model.setConnectionState(.versionMismatch(serverVersion: version)) }
                         model.markDisconnected(error: error.message)
                     }
                     return
-                }
-                if error.isConnectMissing {
+                } else if error.isConnectMissing {
                     // AM-003: nothing listens on the configured socket; a degraded service may still
                     // be reachable through the diagnostic socket.
                     switch await diagnose() {
@@ -144,7 +173,6 @@ public actor LoopbackAppClient {
     }
 
     private struct Session {
-        var service: LoopbackConnection
         var subscription: AsyncStream<EventEnvelope>
         var serverVersion: String
     }
@@ -161,11 +189,9 @@ public actor LoopbackAppClient {
         do {
             let report = try await DiagnosticProbe.probe(options: options)
             return .degraded(report)
-        } catch let error as LoopbackClientError {
-            if error.isVersionMismatch { return .versionMismatch(nil) }
-            if case .serverIdentityMismatch = error { return .identityMismatch(error) }
-            return .unavailable
         } catch {
+            if case .versionMismatch(let version, _) = error { return .versionMismatch(version) }
+            if case .serverIdentityMismatch = error { return .identityMismatch(error) }
             return .unavailable
         }
     }
@@ -188,10 +214,9 @@ public actor LoopbackAppClient {
             throw error
         }
         do {
-            _ = try await subscription.channel.call(
+            _ = try await subscription.call(
                 .subscribe,
                 params: EmptyParams(),
-                token: subscription.token,
                 as: SubscribeResult.self
             )
         } catch {
@@ -200,21 +225,27 @@ public actor LoopbackAppClient {
             service.close()
             throw Self.mapError(error)
         }
+        try Task.checkCancellation()
         serviceConnection = service
         subscriptionConnection = subscription
-        return Session(service: service, subscription: stream, serverVersion: service.helloResult.serverVersion)
+        return Session(subscription: stream, serverVersion: service.helloResult.serverVersion)
     }
 
     private func pump(_ session: Session) async {
         defer { closeSubscriptionConnection() }
         var accumulator = SnapshotAccumulator()
         for await envelope in session.subscription {
+            if Task.isCancelled { return }
             switch accumulator.feed(envelope) {
             case .delta(let delta):
                 await applyDelta(delta)
             case .snapshot(let snapshot, let pending):
+                backoff.reset()
                 // Replace the whole model in one step (§6.6, §18.12).
-                await MainActor.run { [model] in model.replace(with: snapshot) }
+                await MainActor.run { [model] in
+                    model.replace(with: snapshot)
+                    model.setConnectionState(.connected)
+                }
                 for delta in pending {
                     await applyDelta(delta)
                 }
@@ -222,6 +253,7 @@ public actor LoopbackAppClient {
                 break
             case .inconsistent(let reason):
                 await MainActor.run { [model] in model.noteError(reason) }
+                return
             }
         }
     }
@@ -258,6 +290,22 @@ public actor LoopbackAppClient {
         as resultType: R.Type,
         dedicated: Bool = false
     ) async throws -> R {
+        guard !disabled else { throw LoopbackClientError.notConnected }
+        let id = UUID()
+        let task = Task {
+            try Task.checkCancellation()
+            return try await performRequest(method, params: params, as: resultType, dedicated: dedicated)
+        }
+        pendingCommands[id] = { task.cancel() }
+        defer { pendingCommands[id] = nil }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: { task.cancel() }
+    }
+
+    private func performRequest<P: Codable & Sendable & Equatable, R: Codable & Sendable & Equatable>(
+        _ method: MethodName, params: P?, as resultType: R.Type, dedicated: Bool
+    ) async throws -> R {
         let useDedicated = dedicated || method.isBlocking
         if useDedicated {
             let connection = try await connectOrThrow()
@@ -265,15 +313,7 @@ public actor LoopbackAppClient {
             return try await call(method, params: params, on: connection)
         }
         let connection = try await serviceConnectionForRequests()
-        do {
-            return try await call(method, params: params, on: connection)
-        } catch let error as ProtocolError where error.code == .unauthenticated {
-            // §16 F17: the token file may have been regenerated; re-read it and retry once.
-            connection.close()
-            serviceConnection = nil
-            let fresh = try await serviceConnectionForRequests()
-            return try await call(method, params: params, on: fresh)
-        }
+        return try await call(method, params: params, on: connection)
     }
 
     /// `notify.ack` after the App has shown the notifications (§6.5.4, §12.4).
@@ -288,7 +328,10 @@ public actor LoopbackAppClient {
         on connection: LoopbackConnection
     ) async throws -> R {
         do {
-            return try await connection.channel.call(method, params: params, token: connection.token, as: R.self)
+            return try await connection.call(method, params: params, as: R.self)
+        } catch LoopbackClientError.authenticationFailed {
+            await MainActor.run { [model] in model.noteError(LoopbackClientError.authenticationFailed.message) }
+            throw LoopbackClientError.authenticationFailed
         } catch let error as RPCChannelError {
             throw LoopbackClientError.channel(error)
         } catch let error as SocketTransportError {
@@ -300,7 +343,13 @@ public actor LoopbackAppClient {
         if let existing = serviceConnection, !existing.channel.transport.isClosed {
             return existing
         }
+        let current = generation
         let connection = try await connectOrThrow()
+        guard generation == current else { connection.close(); throw LoopbackClientError.notConnected }
+        if let existing = serviceConnection, !existing.channel.transport.isClosed {
+            connection.close()
+            return existing
+        }
         serviceConnection = connection
         return connection
     }

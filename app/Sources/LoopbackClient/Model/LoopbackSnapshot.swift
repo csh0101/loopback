@@ -112,6 +112,7 @@ public struct LoopbackSnapshot: Sendable, Equatable {
             settings = data.settings
         case .logAppended(let data):
             log.append(data.line)
+            if log.count > 500 { log.removeFirst(log.count - 500) }
         case .countsChanged(let data):
             counts = data.counts
         case .notify:
@@ -126,15 +127,13 @@ public struct LoopbackSnapshot: Sendable, Equatable {
 
     // MARK: - Group queries (§5.2, §11.2)
 
-    /// Members of one group, ordered by `group_entered_at` descending; ties by `updated_at`, then id.
-    /// (§5.2 orders by `group_entered_at` desc; `ItemView` carries no `seq`, so the tie-breaker is
-    /// deterministic but not the server's seq.)
+    /// Canonical task IDs encode the global item sequence (§4.2).
     public func items(in group: ItemGroup) -> [ItemView] {
         items.values
             .filter { $0.group == group }
             .sorted { lhs, rhs in
                 if lhs.groupEnteredAt != rhs.groupEnteredAt { return lhs.groupEnteredAt > rhs.groupEnteredAt }
-                if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
+                if lhs.id.utf8.count != rhs.id.utf8.count { return lhs.id.utf8.count > rhs.id.utf8.count }
                 return lhs.id > rhs.id
             }
     }

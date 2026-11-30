@@ -30,9 +30,9 @@ public final class SocketTransport: @unchecked Sendable {
     /// The peer's gid; kept for diagnostics.
     public let peerGID: UInt32
 
-    /// Guards `closed`/`shuttingDown` and the write side, so a descriptor is never reused by another
-    /// socket while a write is in flight.
+    /// shutdown and close synchronize descriptor state; close also waits for any writer.
     private let closeLock = NSLock()
+    private let writeLock = NSLock()
     private var closed = false
     private var shuttingDown = false
 
@@ -44,6 +44,19 @@ public final class SocketTransport: @unchecked Sendable {
             let code = errno
             close(fd)
             throw .peerCredentialsFailed(errno: code)
+        }
+        var enabled: Int32 = 1
+        guard setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled))) == 0 else {
+            let code = errno
+            close(fd)
+            throw .createFailed(errno: code)
+        }
+        // A peer that stops draining must not hold the serial writer indefinitely.
+        var sendTimeout = timeval(tv_sec: 30, tv_usec: 0)
+        guard setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &sendTimeout, socklen_t(MemoryLayout.size(ofValue: sendTimeout))) == 0 else {
+            let code = errno
+            close(fd)
+            throw .createFailed(errno: code)
         }
         self.fileDescriptor = fd
         self.peerUID = uid
@@ -99,12 +112,11 @@ public final class SocketTransport: @unchecked Sendable {
 
     /// Writes every byte of `data`. A partial write is completed before returning.
     ///
-    /// The closed-check and the write happen under `closeLock`: closing a descriptor from another
-    /// thread can otherwise hand the same number to a new socket, and the write would land on it.
+    /// A writer holds the descriptor until it finishes. shutdown can still wake a blocked write.
     public func write(_ data: Data) throws(SocketTransportError) {
-        closeLock.lock()
-        defer { closeLock.unlock() }
-        guard !closed else { throw .writeFailed(errno: EBADF) }
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        guard !isClosed else { throw .writeFailed(errno: EBADF) }
         try data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) throws(SocketTransportError) in
             guard let base = buffer.baseAddress else { return }
             var offset = 0
@@ -137,17 +149,20 @@ public final class SocketTransport: @unchecked Sendable {
     /// closing it under a reader lets the number be reused and the reader steal another socket's data.
     public func shutdown() {
         closeLock.lock()
-        if shuttingDown {
+        if shuttingDown || closed {
             closeLock.unlock()
             return
         }
         shuttingDown = true
-        closeLock.unlock()
         Darwin.shutdown(fileDescriptor, SHUT_RDWR)
+        closeLock.unlock()
     }
 
     /// Closes the descriptor once. Call only when no thread is reading it.
     public func closeFileDescriptor() {
+        shutdown()
+        writeLock.lock()
+        defer { writeLock.unlock() }
         closeLock.lock()
         guard !closed else {
             closeLock.unlock()
@@ -187,26 +202,19 @@ public final class LineReader {
     public func readLine() throws -> Data? {
         while true {
             if let newline = buffer[scanIndex...].firstIndex(of: 0x0A) {
-                let line = Array(buffer[scanIndex..<newline])
+                guard newline <= maxLineBytes else { throw LineTooLong(limit: maxLineBytes) }
+                let line = Data(buffer[..<newline])
                 buffer.removeFirst(newline + 1)
                 scanIndex = 0
-                if line.count > maxLineBytes { throw LineTooLong(limit: maxLineBytes) }
-                return Data(line)
+                return line
             }
-            if buffer.count - scanIndex > maxLineBytes { throw LineTooLong(limit: maxLineBytes) }
+            if buffer.count > maxLineBytes { throw LineTooLong(limit: maxLineBytes) }
             let chunk = try readChunk()
             if chunk.isEmpty {
-                // End of file: a trailing partial line is returned once, then nil.
-                if scanIndex >= buffer.count { return nil }
-                let rest = Array(buffer[scanIndex...])
-                buffer.removeAll(keepingCapacity: false)
-                scanIndex = 0
-                return Data(rest)
+                guard buffer.isEmpty else { throw RPCChannelError.malformedLine("unterminated NDJSON frame") }
+                return nil
             }
-            if scanIndex > 0 {
-                buffer.removeFirst(scanIndex)
-                scanIndex = 0
-            }
+            scanIndex = buffer.count
             buffer.append(contentsOf: chunk)
         }
     }

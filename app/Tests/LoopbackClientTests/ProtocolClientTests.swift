@@ -230,12 +230,13 @@ struct ProtocolClientTests {
         let before = Fixtures.item(id: "task_001", title: "断线前", enteredAt: 10)
         let after = Fixtures.item(id: "task_002", title: "断线后", enteredAt: 20)
 
-        server.script = { [server] request in
+        let subscriptionCount = Counter()
+        server.script = { request in
             switch request.method {
             case "hello":
                 return .init(frames: [Wire.hello(id: request.id)])
             case "subscribe":
-                let index = server.requests(method: "subscribe").count
+                let index = subscriptionCount.increment()
                 var frames = [Wire.subscribeOK(id: request.id)]
                 if index == 1 {
                     // First subscription: one snapshot, then the service goes away (§18.12).
@@ -272,12 +273,13 @@ struct ProtocolClientTests {
         defer { server.stop(); sandbox.cleanup() }
 
         let item = Fixtures.item(id: "task_001", enteredAt: 10)
-        server.script = { [server] request in
+        let subscriptionCount = Counter()
+        server.script = { request in
             switch request.method {
             case "hello":
                 return .init(frames: [Wire.hello(id: request.id)])
             case "subscribe":
-                let index = server.requests(method: "subscribe").count
+                let index = subscriptionCount.increment()
                 if index == 1 {
                     var frames = [Wire.subscribeOK(id: request.id)]
                     frames += Fixtures.snapshotEvents(rev: 5, items: [[item]])
@@ -359,11 +361,13 @@ struct ProtocolClientTests {
                 return .init(frames: [Wire.hello(id: request.id)])
             case "subscribe":
                 return .init(frames: [Wire.subscribeOK(id: request.id)] + Fixtures.snapshotEvents(rev: 3, items: [[item]]))
-            case "status":
+            case "notify.ack":
                 if counter.increment() == 1 {
+                    do { try Data("rotated-token".utf8).write(to: URL(fileURLWithPath: sandbox.dataDir + "/ui.token"), options: .atomic) }
+                    catch { Issue.record("token fixture write failed: \(error)") }
                     return .init(frames: [Wire.failure(id: request.id, code: .unauthenticated, message: "旧 token")])
                 }
-                return .init(frames: [Wire.success(id: request.id, statusResult())])
+                return .init(frames: [Wire.success(id: request.id, EmptyParams())])
             default:
                 return .init()
             }
@@ -375,9 +379,9 @@ struct ProtocolClientTests {
         defer { Task { await client.stop() } }
         #expect(await waitUntil { model.connection == .connected })
 
-        let status = try await client.request(.status, params: EmptyParams(), as: StatusResult.self)
-        #expect(status.serverVersion == "0.1.0")
+        try await client.acknowledge(ids: ["notice-1"])
         #expect(counter.value == 2)
+        #expect(server.requests(method: "notify.ack").map(\.token) == ["ui-token-test", "rotated-token"])
     }
 }
 
@@ -398,4 +402,49 @@ final class Counter: @unchecked Sendable {
         defer { lock.unlock() }
         return count
     }
+}
+
+@Test("A-01 重复 begin 后关闭订阅，旧帧不能覆盖重连快照")
+@MainActor
+func invalidSnapshotRestartsStream() async throws {
+    let sandbox = try TestSandbox()
+    let server = try FakeServer(directory: sandbox.directory + "/sock")
+    defer { server.stop(); sandbox.cleanup() }
+    let attempts = Counter()
+    server.script = { request in
+        if request.method == "hello" { return .init(frames: [Wire.hello(id: request.id)]) }
+        guard request.method == "subscribe" else { return .init() }
+        let first = attempts.increment() == 1
+        var frames = Fixtures.snapshotEvents(rev: first ? 999 : 10, items: [])
+        if first { frames.insert(frames[0], at: 1) }
+        return .init(frames: [Wire.subscribeOK(id: request.id)] + frames)
+    }
+    server.start()
+    let model = LoopbackModel()
+    let client = await startClient(sandbox: sandbox, socketPath: server.socketPath, model: model)
+    #expect(await waitUntil { model.rev == 10 && !model.isStale })
+    await client.reportServiceDisabled(true)
+    #expect(model.connection == .serviceDisabled && model.isStale)
+    await client.reportServiceDisabled(false)
+    #expect(await waitUntil { model.connection == .connected && !model.isStale })
+    await client.stop()
+}
+
+@Test("F17 订阅连续拒绝两次后停下并提示重启")
+@MainActor
+func subscribeAuthenticationFailureStops() async throws {
+    let sandbox = try TestSandbox()
+    let server = try FakeServer(directory: sandbox.directory + "/sock")
+    defer { server.stop(); sandbox.cleanup() }
+    server.script = { request in
+        request.method == "hello" ? .init(frames: [Wire.hello(id: request.id)])
+            : .init(frames: [Wire.failure(id: request.id, code: .unauthenticated, message: "changed")])
+    }
+    server.start()
+    let model = LoopbackModel()
+    let client = await startClient(sandbox: sandbox, socketPath: server.socketPath, model: model)
+    #expect(await waitUntil { model.lastErrorMessage == "无法验证身份，请重启回环" })
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(server.requests(method: "subscribe").count == 2)
+    await client.stop()
 }

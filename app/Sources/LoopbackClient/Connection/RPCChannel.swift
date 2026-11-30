@@ -7,6 +7,7 @@ public enum RPCChannelError: Error, Equatable, Sendable {
     case lineTooLong(limit: Int)
     case malformedLine(String)
     case requestTooLarge(bytes: Int, limit: Int)
+    case timedOut
     case cancelled
 }
 
@@ -19,7 +20,7 @@ public final class RPCChannel: @unchecked Sendable {
     public let maxLineBytes: Int
 
     private let stateLock = NSLock()
-    private let writeLock = NSLock()
+    private let writeQueue = DispatchQueue(label: "dev.loopback.rpc.write")
     private var pending: [String: (Result<Data, any Error>) -> Void] = [:]
     private var nextID = 0
     private var closingError: (any Error)?
@@ -63,7 +64,8 @@ public final class RPCChannel: @unchecked Sendable {
         _ method: MethodName,
         params: P?,
         token: String?,
-        as resultType: R.Type
+        as resultType: R.Type,
+        timeout: Duration? = nil
     ) async throws -> R {
         let id = makeRequestID()
         let envelope = RequestEnvelope<P>(id: id, method: method, token: token, params: params)
@@ -79,9 +81,24 @@ public final class RPCChannel: @unchecked Sendable {
         var line = payload
         line.append(0x0A)
 
+        let frame = line
+        let waitSeconds: Int
+        switch method {
+        case .tasksWait: waitSeconds = (params as? TasksWaitParams)?.timeoutS ?? 300
+        case .clientsWaitApproval: waitSeconds = (params as? ClientsWaitApprovalParams)?.timeoutS ?? 300
+        case .tasksClaim: waitSeconds = (params as? TasksClaimParams)?.waitS ?? 0
+        default: waitSeconds = 0
+        }
+        let deadline = timeout ?? .seconds(min(max(waitSeconds, 0), 300) + 30)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
+                stateLock.lock()
+                let timer = Task<Void, Never> {
+                    do { try await Task.sleep(for: deadline) } catch { return }
+                    finish(id: id, result: .failure(RPCChannelError.timedOut))
+                }
                 let decode: (Result<Data, any Error>) -> Void = { result in
+                    timer.cancel()
                     switch result {
                     case .failure(let error):
                         continuation.resume(throwing: error)
@@ -94,8 +111,9 @@ public final class RPCChannel: @unchecked Sendable {
                         }
                     }
                 }
-                stateLock.lock()
-                if let error = closingError {
+                if Task.isCancelled || closingError != nil {
+                    let error = closingError ?? RPCChannelError.cancelled
+                    timer.cancel()
                     stateLock.unlock()
                     continuation.resume(throwing: error)
                     return
@@ -103,18 +121,13 @@ public final class RPCChannel: @unchecked Sendable {
                 pending[id] = decode
                 stateLock.unlock()
 
-                writeLock.lock()
-                let writeError: (any Error)?
-                do {
-                    try transport.write(line)
-                    writeError = nil
-                } catch {
-                    writeError = error
-                }
-                writeLock.unlock()
-
-                if let writeError {
-                    finish(id: id, result: .failure(writeError))
+                writeQueue.async { [self] in
+                    stateLock.lock()
+                    let active = pending[id] != nil
+                    stateLock.unlock()
+                    guard active else { return }
+                    do { try transport.write(frame) }
+                    catch { transport.shutdown() }
                 }
             }
         } onCancel: {

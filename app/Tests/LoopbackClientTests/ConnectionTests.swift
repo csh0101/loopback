@@ -80,7 +80,7 @@ struct ConnectionTests {
         let sandbox = try TestSandbox()
         let server = try FakeServer(directory: sandbox.directory + "/sock")
         defer { server.stop(); sandbox.cleanup() }
-        server.script = { request in .init(frames: [Wire.failure(id: request.id, code: .unsupportedVersion)]) }
+        server.script = { request in .init(frames: [Wire.failure(id: request.id, code: .unsupportedVersion, message: "unrelated wording")]) }
         server.start()
 
         let options = LoopbackConnectionOptions(paths: sandbox.paths(socketPath: server.socketPath), clientVersion: "0.1.0")
@@ -97,17 +97,17 @@ struct ConnectionTests {
         let sandbox = try TestSandbox()
         let server = try FakeServer(directory: sandbox.directory + "/sock")
         defer { server.stop(); sandbox.cleanup() }
-        server.script = { _ in .init(frames: [Wire.oversizedLine(bytes: 4096)]) }
+        server.script = { _ in .init(frames: [Wire.oversizedLine(bytes: 1_048_577)]) }
         server.start()
 
         let transport = try SocketTransport.connect(path: server.socketPath)
-        let channel = RPCChannel(transport: transport, maxLineBytes: 512)
+        let channel = RPCChannel(transport: transport)
         channel.start(onEvent: { _ in })
         do {
             _ = try await channel.call(.hello, params: helloParams(), token: nil, as: HelloResult.self)
             Issue.record("期望 lineTooLong")
         } catch let error as RPCChannelError {
-            #expect(error == .lineTooLong(limit: 512))
+            #expect(error == .lineTooLong(limit: 1_048_576))
         }
     }
 
@@ -263,4 +263,71 @@ struct DiagnosticSocketTests {
         })
         #expect(diagnostic.requests(method: "status").isEmpty)
     }
+}
+
+@Test("RPC cancellation and deadline release the pending call without closing its siblings")
+@MainActor
+func cancelledAndExpiredCalls() async throws {
+    let sandbox = try TestSandbox()
+    let server = try FakeServer(directory: sandbox.directory + "/sock")
+    defer { server.stop(); sandbox.cleanup() }
+    server.script = { request in
+        request.method == "hello" ? .init(frames: [Wire.hello(id: request.id)]) : .init()
+    }
+    server.start()
+    let channel = RPCChannel(transport: try SocketTransport.connect(path: server.socketPath))
+    channel.start(onEvent: { _ in })
+    defer { channel.close() }
+    let pending = Task { try await channel.call(.status, params: EmptyParams(), token: nil, as: StatusResult.self) }
+    try #require(await waitUntil { !server.requests(method: "status").isEmpty })
+    pending.cancel()
+    await #expect(throws: RPCChannelError.cancelled) { try await pending.value }
+    await #expect(throws: RPCChannelError.timedOut) {
+        try await channel.call(.status, params: EmptyParams(), token: nil, as: StatusResult.self, timeout: .milliseconds(20))
+    }
+    let hello = try await channel.call(.hello, params: helloParams(), token: nil, as: HelloResult.self)
+    #expect(hello.serverVersion == "0.1.0")
+}
+
+@Test("§6.2 并发请求按响应 id 匹配")
+@MainActor
+func responseIDs() async throws {
+    let sandbox = try TestSandbox()
+    let server = try FakeServer(directory: sandbox.directory + "/sock")
+    defer { server.stop(); sandbox.cleanup() }
+    server.start()
+    let channel = RPCChannel(transport: try SocketTransport.connect(path: server.socketPath))
+    channel.start(onEvent: { _ in })
+    defer { channel.close() }
+    let first = Task { try await channel.call(.status, params: EmptyParams(), token: nil, as: String.self) }
+    try #require(await waitUntil { server.requests.count == 1 })
+    let second = Task { try await channel.call(.status, params: EmptyParams(), token: nil, as: String.self) }
+    try #require(await waitUntil { server.requests.count == 2 })
+    for request in server.requests.reversed() {
+        try #require(server.send(Wire.success(id: request.id, request.id), to: request.connection))
+    }
+    #expect(try await first.value == server.requests[0].id)
+    #expect(try await second.value == server.requests[1].id)
+}
+
+@Test("正常路径上的降级服务在缺少 token 时仍可给出原因")
+@MainActor
+func degradedNormalSocketWithoutToken() async throws {
+    let sandbox = try TestSandbox()
+    let server = try FakeServer(directory: sandbox.directory + "/sock")
+    defer { server.stop(); sandbox.cleanup() }
+    server.script = { request in
+        request.method == "hello" ? .init(frames: [Wire.hello(id: request.id, mode: .degraded, instanceID: nil)])
+            : .init(frames: [Wire.status(id: request.id, mode: .degraded, reason: "数据库打开失败")])
+    }
+    server.start()
+    let paths = sandbox.paths(socketPath: server.socketPath)
+    try FileManager.default.removeItem(atPath: paths.uiTokenPath)
+    let model = LoopbackModel()
+    let client = LoopbackAppClient(options: .init(paths: paths, clientVersion: "1"), model: model)
+    await client.start()
+    #expect(await waitUntil { model.connection == .degraded(reason: "数据库打开失败") })
+    await client.stop()
+    #expect(server.requests.map(\.method) == ["hello", "status"])
+    #expect(server.requests.allSatisfy { $0.token == nil })
 }

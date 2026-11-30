@@ -33,6 +33,8 @@ final class FakeServer: @unchecked Sendable {
     private var log: [Request] = []
     private var connections = 0
     private var acceptRunning = true
+    private var started = false
+    private var listenerClosed = false
 
     /// Set before `start()`. Called on a background thread.
     var script: @Sendable (Request) -> Reply = { _ in Reply() }
@@ -84,7 +86,11 @@ final class FakeServer: @unchecked Sendable {
     }
 
     func start() {
-        let thread = Thread { [weak self] in self?.acceptLoop() }
+        lock.lock()
+        guard acceptRunning, !started else { lock.unlock(); return }
+        started = true
+        lock.unlock()
+        let thread = Thread { self.acceptLoop() }
         thread.start()
     }
 
@@ -94,9 +100,9 @@ final class FakeServer: @unchecked Sendable {
         acceptRunning = false
         let transports = clients
         clients.removeAll()
+        if !listenerClosed { Darwin.shutdown(listenFD, SHUT_RDWR) }
+        if !started { close(listenFD); listenerClosed = true }
         lock.unlock()
-        Darwin.shutdown(listenFD, SHUT_RDWR)
-        close(listenFD)
         for (_, transport) in transports { transport.shutdown() }
     }
 
@@ -163,11 +169,19 @@ final class FakeServer: @unchecked Sendable {
     // MARK: - Internals
 
     private func acceptLoop() {
-        while true {
+        defer {
+            lock.withLock {
+                close(listenFD)
+                listenerClosed = true
+            }
+        }
+        while lock.withLock({ acceptRunning }) {
             let fd = accept(listenFD, nil, nil)
-            if fd < 0 { return }
+            if fd < 0 {
+                if errno == EINTR { continue }
+                return
+            }
             guard let transport = try? SocketTransport(fileDescriptor: fd) else {
-                close(fd)
                 continue
             }
             lock.lock()

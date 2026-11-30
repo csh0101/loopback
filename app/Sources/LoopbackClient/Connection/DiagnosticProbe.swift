@@ -1,22 +1,5 @@
 import Foundation
 
-/// The `hello` result as answered by the degraded diagnostic socket (AM-003). Unlike the normal
-/// `hello`, `instance_id` may be `null` when the service could not open its database (§16 F8,
-/// AM-002 P00-02), so the Swift `HelloResult` (which keeps it non-optional) cannot decode it.
-struct DiagnosticHelloResult: Codable, Sendable, Equatable {
-    var serverVersion: String
-    var protocolRange: ProtocolRange
-    var service: HelloService
-    var instanceID: String?
-
-    enum CodingKeys: String, CodingKey {
-        case serverVersion = "server_version"
-        case protocolRange = "protocol"
-        case service
-        case instanceID = "instance_id"
-    }
-}
-
 /// What the diagnostic socket said (AM-003).
 public struct DiagnosticReport: Sendable, Equatable {
     public var serverVersion: String
@@ -56,7 +39,7 @@ public enum DiagnosticProbe {
                 .hello,
                 params: HelloParams(client: HelloClient(kind: options.clientKind, version: options.clientVersion)),
                 token: nil,
-                as: DiagnosticHelloResult.self
+                as: HelloResult.self
             )
             guard hello.protocolRange.min <= protocolVersion, protocolVersion <= hello.protocolRange.max else {
                 throw LoopbackClientError.versionMismatch(
