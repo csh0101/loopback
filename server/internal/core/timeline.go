@@ -43,9 +43,7 @@ func NormalizeText(s string, firstLine bool) string {
 	b.Grow(len(s))
 	space := false
 	for _, r := range s {
-		if r == utf8.RuneError {
-			continue
-		}
+
 		if r == '\n' || r == '\r' || r == '\t' || unicode.IsSpace(r) {
 			space = true
 			continue

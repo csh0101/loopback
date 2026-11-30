@@ -427,11 +427,7 @@ func (v *views) SourceView(_ context.Context, _ store.ReadTx, s *store.Source) (
 	if s.LastEventAt != nil {
 		sv.LastEventAt = protocol.TimePtr(*s.LastEventAt)
 	}
-	for k, val := range s.Config {
-		if !secretKey(k) {
-			sv.Config[k] = val
-		}
-	}
+	sv.Config = publicConfig(s.Config)
 	if s.ID == protocol.SourceIDFeishu || s.Type == protocol.SourceTypeFeishu {
 		fv := &protocol.FeishuView{
 			AppID: cfgString(s.Config, "app_id"), BotName: cfgString(s.Config, "bot_name"),
@@ -444,10 +440,36 @@ func (v *views) SourceView(_ context.Context, _ store.ReadTx, s *store.Source) (
 	return sv, nil
 }
 
+func publicConfig(config map[string]any) protocol.Object {
+	out := protocol.Object{}
+	for k, value := range config {
+		if !secretKey(k) {
+			out[k] = publicConfigValue(value)
+		}
+	}
+	return out
+}
+func publicConfigValue(value any) any {
+	switch v := value.(type) {
+	case protocol.Object:
+		return publicConfig(v)
+	case map[string]any:
+		return publicConfig(v)
+	case []any:
+		out := make([]any, len(v))
+		for i, child := range v {
+			out[i] = publicConfigValue(child)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
 // secretKey 防御性地过滤看起来像密钥的配置键（§17.4：config 不含密钥）。
 func secretKey(k string) bool {
 	k = strings.ToLower(k)
-	return strings.Contains(k, "secret") && k != "secret_set" || strings.Contains(k, "token") || strings.Contains(k, "password")
+	return strings.Contains(k, "secret") || strings.Contains(k, "token") || strings.Contains(k, "password")
 }
 
 func cfgString(o protocol.Object, k string) *string {

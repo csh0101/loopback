@@ -119,6 +119,13 @@ func needVersion(v *int64) error {
 	return nil
 }
 
+func validateTaskID(id string) error {
+	if _, err := protocol.ParseItemID(id); err != nil {
+		return protocol.BadRequest("task_id", "任务编号不合法")
+	}
+	return nil
+}
+
 // ValidateTransitionParams 是 SPEC §5.10 第 5 级的字段校验，供 rpc 的 Validate 复用（在幂等重放之前执行，
 // 不进幂等缓存）。Transitions 的方法内部也会再执行一次。未知类型返回 nil。
 func ValidateTransitionParams(params any) error {
@@ -173,9 +180,17 @@ func ValidateTransitionParams(params any) error {
 	case *protocol.TasksClaimParams:
 		next := p.Next != nil && *p.Next
 		takeover := p.Takeover != nil && *p.Takeover
-		hasID := p.TaskID != nil && *p.TaskID != ""
+		if p.Next != nil && !*p.Next {
+			return protocol.BadRequest("next", "next 只能为 true")
+		}
+		hasID := p.TaskID != nil
 		if next == hasID {
 			return protocol.BadRequest("task_id", "task_id 与 next 恰好给一个")
+		}
+		if hasID {
+			if err := validateTaskID(*p.TaskID); err != nil {
+				return err
+			}
 		}
 		if takeover && !hasID {
 			return protocol.BadRequest("takeover", "takeover 需要 task_id")
@@ -185,6 +200,9 @@ func ValidateTransitionParams(params any) error {
 		}
 		return ValidateResume(p.Resume)
 	case *protocol.TasksPlanParams:
+		if err := validateTaskID(p.TaskID); err != nil {
+			return err
+		}
 		if p.Lease == "" {
 			return protocol.BadRequest("lease", "缺少 lease")
 		}
@@ -197,6 +215,9 @@ func ValidateTransitionParams(params any) error {
 			}
 		}
 	case *protocol.TasksProgressParams:
+		if err := validateTaskID(p.TaskID); err != nil {
+			return err
+		}
 		if p.Lease == "" {
 			return protocol.BadRequest("lease", "缺少 lease")
 		}
@@ -205,10 +226,13 @@ func ValidateTransitionParams(params any) error {
 				return err
 			}
 		}
-		if p.Step != nil && *p.Step < 0 {
+		if p.Step != nil && (*p.Step < 0 || *p.Step >= MaxSteps) {
 			return protocol.BadRequest("step", "step 越界")
 		}
 	case *protocol.TasksUpdateParams:
+		if err := validateTaskID(p.TaskID); err != nil {
+			return err
+		}
 		if p.Lease == "" {
 			return protocol.BadRequest("lease", "缺少 lease")
 		}
@@ -226,6 +250,9 @@ func ValidateTransitionParams(params any) error {
 			}
 		}
 	case *protocol.TasksAskParams:
+		if err := validateTaskID(p.TaskID); err != nil {
+			return err
+		}
 		if p.Lease == "" {
 			return protocol.BadRequest("lease", "缺少 lease")
 		}
@@ -243,11 +270,17 @@ func ValidateTransitionParams(params any) error {
 			}
 		}
 	case *protocol.TasksSubmitParams:
+		if err := validateTaskID(p.TaskID); err != nil {
+			return err
+		}
 		if p.Lease == "" {
 			return protocol.BadRequest("lease", "缺少 lease")
 		}
 		return checkRaw("summary", p.Summary, 1, MaxSubmitSummary)
 	case *protocol.TasksReleaseParams:
+		if err := validateTaskID(p.TaskID); err != nil {
+			return err
+		}
 		if p.Lease == "" {
 			return protocol.BadRequest("lease", "缺少 lease")
 		}
@@ -364,9 +397,12 @@ func checkVersion(item *store.Item, expected *int64) error {
 }
 
 // agentItem 取持有者方法的目标事项：身份 → NOT_FOUND（§5.11）→ TASK_NOT_HELD（§5.9），即第 7、10 级。
-func (t *transitions) agentItem(ctx context.Context, tx store.ReadTx, p Principal, taskID, lease string) (*store.Item, error) {
+func (t *transitions) agentItem(ctx context.Context, tx store.ReadTx, p Principal, taskID, lease string, params any) (*store.Item, error) {
 	if p.Role != protocol.RoleAgent || p.Client == nil {
 		return nil, errForbidden()
+	}
+	if err := ValidateTransitionParams(params); err != nil {
+		return nil, err
 	}
 	item, err := t.c.Visibility.GetVisible(ctx, tx, p, taskID, lease)
 	if err != nil {
@@ -481,7 +517,11 @@ func (t *transitions) CreateManual(ctx context.Context, tx store.WriteTx, p Prin
 // 原样返回已有事项（§5.6 自然幂等、F12）。privacy.store_summary=false 时摘要为空（§9.5.3）。
 // 命令行来源的指派对象必须是已批准的智能体，否则 NOT_ELIGIBLE（§6.5.3）。
 func (t *transitions) CreateFromSource(ctx context.Context, tx store.WriteTx, in NewSourceItem) (*store.Item, error) {
-	title := NormalizeTruncate(in.Title, MaxTitle, true)
+	titleLimit, summaryLimit := MaxTitle, MaxSummary
+	if in.Origin.SourceType == protocol.SourceTypeFeishu {
+		titleLimit, summaryLimit = 60, 280
+	}
+	title := NormalizeTruncate(in.Title, titleLimit, true)
 	if title == "" {
 		return nil, protocol.BadRequest("title", "缺少标题")
 	}
@@ -525,7 +565,7 @@ func (t *transitions) CreateFromSource(ctx context.Context, tx store.WriteTx, in
 	}
 	summary := ""
 	if keep {
-		summary = NormalizeTruncate(in.Summary, MaxSummary, false)
+		summary = NormalizeTruncate(in.Summary, summaryLimit, false)
 	}
 	now := t.now()
 	if in.Origin.ReceivedAt.IsZero() {
@@ -760,7 +800,7 @@ func (c *Core) ApplyTakeover(ctx context.Context, tx store.WriteTx, p Principal,
 		return "", err
 	}
 	if !strEq(item.HolderClientID, p.ClientID()) {
-		return "", notHeld(c.lastLeaseReason(tx, item, p.ClientID()))
+		return "", c.lastNotHeld(tx, item, p.ClientID())
 	}
 	switch EffectiveState(item) {
 	case protocol.StateInProgress, protocol.StateWaitingInput:
@@ -848,10 +888,7 @@ func (t *transitions) Track(ctx context.Context, tx store.WriteTx, p Principal, 
 
 // Plan 实现 tasks.plan（SPEC §5.3 T8）：只递增 progress_rev；本轮首次设置计划时记 task.plan_set。
 func (t *transitions) Plan(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.TasksPlanParams) (*store.Item, error) {
-	if err := ValidateTransitionParams(in); err != nil {
-		return nil, err
-	}
-	item, err := t.agentItem(ctx, tx, p, in.TaskID, in.Lease)
+	item, err := t.agentItem(ctx, tx, p, in.TaskID, in.Lease, in)
 	if err != nil {
 		return nil, err
 	}
@@ -881,10 +918,7 @@ func (t *transitions) Plan(ctx context.Context, tx store.WriteTx, p Principal, i
 // §4.1.2），比 N 小的都已完成；done=true 表示全部完成；step 越界 BAD_REQUEST(field=step)。
 // 写 progress_at，只递增 progress_rev；每个新完成的步骤记一条 task.step_done。
 func (t *transitions) Progress(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.TasksProgressParams) (*store.Item, error) {
-	if err := ValidateTransitionParams(in); err != nil {
-		return nil, err
-	}
-	item, err := t.agentItem(ctx, tx, p, in.TaskID, in.Lease)
+	item, err := t.agentItem(ctx, tx, p, in.TaskID, in.Lease, in)
 	if err != nil {
 		return nil, err
 	}
@@ -892,7 +926,7 @@ func (t *transitions) Progress(ctx context.Context, tx store.WriteTx, p Principa
 		return nil, errInvalidState(item.State)
 	}
 	done := in.Done != nil && *in.Done
-	if !done && in.Step != nil && *in.Step >= len(item.Plan) {
+	if in.Step != nil && *in.Step >= len(item.Plan) {
 		return nil, protocol.BadRequest("step", "step 越界")
 	}
 	now := t.now()
@@ -936,10 +970,7 @@ func (t *transitions) Progress(ctx context.Context, tx store.WriteTx, p Principa
 // Update 实现 tasks.update（SPEC §5.3 T9、§5.3 搁置中被操作）：有效状态 in_progress、waiting_input；
 // 搁置中保持搁置，只改字段；version+1。内容与当前相同则不写。
 func (t *transitions) Update(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.TasksUpdateParams) (*store.Item, error) {
-	if err := ValidateTransitionParams(in); err != nil {
-		return nil, err
-	}
-	item, err := t.agentItem(ctx, tx, p, in.TaskID, in.Lease)
+	item, err := t.agentItem(ctx, tx, p, in.TaskID, in.Lease, in)
 	if err != nil {
 		return nil, err
 	}
@@ -977,10 +1008,7 @@ func (t *transitions) Update(ctx context.Context, tx store.WriteTx, p Principal,
 
 // Ask 实现 tasks.ask（SPEC §5.3 T10）：in_progress → waiting_input，新建 Exchange，登记 input 通知意图。
 func (t *transitions) Ask(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.TasksAskParams) (*store.Item, error) {
-	if err := ValidateTransitionParams(in); err != nil {
-		return nil, err
-	}
-	item, err := t.agentItem(ctx, tx, p, in.TaskID, in.Lease)
+	item, err := t.agentItem(ctx, tx, p, in.TaskID, in.Lease, in)
 	if err != nil {
 		return nil, err
 	}
@@ -1022,10 +1050,7 @@ func (t *transitions) Ask(ctx context.Context, tx store.WriteTx, p Principal, in
 // 成果经 ArtifactHooks.Attach 校验并挂接（第 13 级）；新建 Submission；撤回未回答的问题；取消搁置；
 // 进入 awaiting_review；租约以 submitted 结束；登记 review 通知意图。
 func (t *transitions) Submit(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.TasksSubmitParams) (*store.Item, error) {
-	if err := ValidateTransitionParams(in); err != nil {
-		return nil, err
-	}
-	item, err := t.agentItem(ctx, tx, p, in.TaskID, in.Lease)
+	item, err := t.agentItem(ctx, tx, p, in.TaskID, in.Lease, in)
 	if err != nil {
 		return nil, err
 	}
@@ -1036,8 +1061,10 @@ func (t *transitions) Submit(ctx context.Context, tx store.WriteTx, p Principal,
 	}
 	var ids []string
 	if in.ArtifactIDs != nil {
+		seen := make(map[string]bool, len(*in.ArtifactIDs))
 		for _, id := range *in.ArtifactIDs {
-			if !slices.Contains(ids, id) {
+			if !seen[id] {
+				seen[id] = true
 				ids = append(ids, id)
 			}
 		}
@@ -1085,10 +1112,7 @@ func (t *transitions) Submit(ctx context.Context, tx store.WriteTx, p Principal,
 // AgentRelease 实现 tasks.release（SPEC §5.3 T13、§5.3 搁置中被操作）：有效状态 in_progress、waiting_input →
 // pending；清空 holder、executor、assignee；租约以 released 结束；作废本轮未挂接的成果；带原因时登记 blocked 意图。
 func (t *transitions) AgentRelease(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.TasksReleaseParams) (*store.Item, error) {
-	if err := ValidateTransitionParams(in); err != nil {
-		return nil, err
-	}
-	item, err := t.agentItem(ctx, tx, p, in.TaskID, in.Lease)
+	item, err := t.agentItem(ctx, tx, p, in.TaskID, in.Lease, in)
 	if err != nil {
 		return nil, err
 	}
@@ -1311,6 +1335,7 @@ func (t *transitions) Wake(ctx context.Context, tx store.WriteTx, p Principal, i
 func (t *transitions) wake(ctx context.Context, tx store.WriteTx, item *store.Item, actor string) error {
 	now := t.now()
 	if item.State == protocol.StateWaitingOn {
+		item.WaitOnLabel = nil
 		item.Kind = protocol.KindSelf
 		setState(item, protocol.StateTodo, now)
 	} else {
@@ -1400,11 +1425,11 @@ func (t *transitions) Dismiss(ctx context.Context, tx store.WriteTx, p Principal
 	}
 	now := t.now()
 	holder := item.HolderClientID
+	if err := t.c.Artifacts.DropUnattached(ctx, tx, item, item.ClaimGen); err != nil {
+		return nil, err
+	}
 	if item.LeaseHash != nil || holder != nil {
 		if err := t.c.Leases.End(ctx, tx, item, protocol.LeaseDismissed); err != nil {
-			return nil, err
-		}
-		if err := t.c.Artifacts.DropUnattached(ctx, tx, item, item.ClaimGen); err != nil {
 			return nil, err
 		}
 		if err := t.agentEvent(tx, item, holder, protocol.WaitDismissed); err != nil {
@@ -1462,15 +1487,25 @@ func (t *transitions) RaiseAlert(ctx context.Context, tx store.WriteTx, in Alert
 	}
 	origin := protocol.Origin{SourceType: protocol.SourceTypeAgent, ChannelLabel: "系统提醒",
 		Trust: protocol.TrustOwner, ContentTrust: protocol.ContentTrustThirdParty, ReceivedAt: protocol.NewTime(now)}
-	if in.Code == protocol.AlertClientApproval {
-		if cl, err := tx.Client(in.SubjectID); err == nil && cl.Kind == protocol.ClientSource {
+	who := in.SubjectID
+	switch in.Code {
+	case protocol.AlertClientApproval:
+		cl, err := tx.Client(in.SubjectID)
+		if err != nil {
+			return nil, err
+		}
+		who = cl.DisplayName
+		if cl.Kind == protocol.ClientSource {
 			origin.SourceType = protocol.SourceTypeCLI
 		}
-	} else if s, err := tx.Source(in.SubjectID); err == nil {
-		sid := s.ID
-		origin.SourceID, origin.SourceType = &sid, s.Type
-	} else {
-		origin.SourceType = protocol.SourceTypeManual
+	case protocol.AlertSourceAuth, protocol.AlertSourceError:
+		source, err := tx.Source(in.SubjectID)
+		if err != nil {
+			return nil, err
+		}
+		origin.SourceID, origin.SourceType = &source.ID, source.Type
+	default:
+		return nil, protocol.BadRequest("alert", "未知提醒类型")
 	}
 	item := newItem(now, protocol.KindAlert, protocol.StateAlertOpen, title, msg, origin)
 	item.Alert = &store.Alert{Code: in.Code, SubjectID: in.SubjectID, Message: msg, Affected: affected}
@@ -1481,10 +1516,6 @@ func (t *transitions) RaiseAlert(ctx context.Context, tx store.WriteTx, in Alert
 		return nil, err
 	}
 	if in.Code == protocol.AlertClientApproval {
-		who := in.SubjectID
-		if cl, err := tx.Client(in.SubjectID); err == nil {
-			who = cl.DisplayName
-		}
 		if err := t.intent(ctx, tx, item, protocol.NotifyApproval, "approval:"+in.SubjectID, who+" 请求接入回环", title); err != nil {
 			return nil, err
 		}
@@ -1513,7 +1544,7 @@ func (t *transitions) ResolveAlert(ctx context.Context, tx store.WriteTx, code p
 }
 
 // RemoveHolder 是移除智能体记录的事项部分（SPEC §5.3 T23）：它持有的 in_progress、waiting_input（含相应的
-// snoozed）回到 pending，清空 holder、executor、assignee、搁置，租约以 client_removed 结束，以 client_removed
+// snoozed）回到 pending，保留 executor，清空 holder、assignee、搁置，租约以 client_removed 结束，以 client_removed
 // 通知它；指派给它的 pending 清空指派；awaiting_review（含相应的 snoozed）保持不变。路由由 Clients.Remove 删除。
 func (t *transitions) RemoveHolder(ctx context.Context, tx store.WriteTx, clientID string) error {
 	if clientID == "" {
@@ -1552,7 +1583,7 @@ func (t *transitions) RemoveHolder(ctx context.Context, tx store.WriteTx, client
 	}
 	for _, item := range assigned {
 		item.AssigneeClientID = nil
-		if err := t.tl(ctx, tx, item, actor, protocol.TLItemUnassigned, who+" 的记录已移除，取消指派", nil); err != nil {
+		if err := t.tl(ctx, tx, item, actor, protocol.TLTaskHolderRemoved, who+" 的记录已移除，任务回到待领取", nil); err != nil {
 			return err
 		}
 		if err := bump(tx, item, now); err != nil {

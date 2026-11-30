@@ -10,10 +10,6 @@ import (
 
 func init() { newLeases = func(c *Core) Leases { return &leases{c} } }
 
-// LeaseReissued 是幂等重放时轮换租约的结束原因（SPEC §4.1.6、§5.6，AM-002）。
-// protocol.LeaseEndReason 尚未列出这个取值（见变更申请），先在这里定义。
-const LeaseReissued protocol.LeaseEndReason = "reissued"
-
 // LeaseBytes 是租约随机数的字节数（SPEC §5.9）。
 const LeaseBytes = 32
 
@@ -124,9 +120,9 @@ func (c *Core) RotateLease(ctx context.Context, tx store.WriteTx, p Principal, i
 		return "", err
 	}
 	if act == nil || act.ClientID != p.ClientID() || p.ClientID() == "" {
-		return "", notHeld(c.lastLeaseReason(tx, item, p.ClientID()))
+		return "", c.lastNotHeld(tx, item, p.ClientID())
 	}
-	if err := c.Leases.End(ctx, tx, item, LeaseReissued); err != nil {
+	if err := c.Leases.End(ctx, tx, item, protocol.LeaseReissued); err != nil {
 		return "", err
 	}
 	tok, err := issueLease(c, tx, item, p.ClientID())
@@ -136,29 +132,29 @@ func (c *Core) RotateLease(ctx context.Context, tx store.WriteTx, p Principal, i
 	return tok, tx.UpdateItem(item)
 }
 
-// lastLeaseReason 返回调用方在事项上最近一个租约的结束原因；没有时为 unknown_lease（SPEC §5.9）。
-func (c *Core) lastLeaseReason(tx store.ReadTx, item *store.Item, clientID string) protocol.LeaseEndReason {
+// lastNotHeld 返回调用方在事项上最近一个租约的结束原因；没有时为 unknown_lease（SPEC §5.9）。
+func (c *Core) lastNotHeld(tx store.ReadTx, item *store.Item, clientID string) error {
 	if clientID == "" {
-		return protocol.LeaseUnknown
+		return notHeld(protocol.LeaseUnknown)
 	}
 	ls, err := tx.LeasesOf(item.Seq, clientID)
-	if err != nil || len(ls) == 0 {
-		return protocol.LeaseUnknown
+	if err != nil {
+		return err
 	}
-	// 取最晚结束的租约；同一时刻结束时，轮换留下的 reissued 让位于真正的结束原因。
+	// 代数不受墙钟调整影响。同一代的轮换结束原因让位于该代最终的结束原因。
 	var last *store.Lease
 	for i := range ls {
 		l := &ls[i]
 		if l.EndedAt == nil || l.EndReason == nil {
 			continue
 		}
-		if last == nil || l.EndedAt.After(*last.EndedAt) ||
-			(l.EndedAt.Equal(*last.EndedAt) && *last.EndReason == LeaseReissued) {
+		if last == nil || l.ClaimGen > last.ClaimGen ||
+			(l.ClaimGen == last.ClaimGen && *l.EndReason != protocol.LeaseReissued) {
 			last = l
 		}
 	}
 	if last == nil {
-		return protocol.LeaseUnknown
+		return notHeld(protocol.LeaseUnknown)
 	}
-	return *last.EndReason
+	return notHeld(*last.EndReason)
 }

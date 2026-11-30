@@ -102,7 +102,7 @@ func TestLeases_RotateOnReplay(t *testing.T) {
 		t.Fatalf("after = %+v", after)
 	}
 	err := e.update(seq, "alpha", old, "x")
-	if codeOf(err) != protocol.CodeTaskNotHeld || reasonOf(err) != string(LeaseReissued) {
+	if codeOf(err) != protocol.CodeTaskNotHeld || reasonOf(err) != string(protocol.LeaseReissued) {
 		t.Fatalf("old lease: %v", err)
 	}
 	if err := e.update(seq, "alpha", nl, "新租约可用"); err != nil {

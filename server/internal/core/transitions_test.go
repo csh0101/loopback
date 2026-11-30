@@ -59,14 +59,33 @@ func (a *p3Artifacts) Attach(_ context.Context, tx store.WriteTx, item *store.It
 func (a *p3Artifacts) DropUnattached(_ context.Context, tx store.WriteTx, item *store.Item, gen int64) error {
 	a.drops = append(a.drops, fmt.Sprintf("%d@%d", item.Seq, gen))
 	arts, err := tx.ListArtifacts(store.ArtifactQuery{ItemSeq: item.Seq, ClaimGen: gen,
-		States: []store.ArtifactState{store.ArtifactCommitted, store.ArtifactUploading}})
+		States: []store.ArtifactState{store.ArtifactCommitted}})
 	if err != nil {
 		return err
 	}
 	for _, art := range arts {
+		if art.ClaimGen != gen {
+			continue
+		}
 		art.State = store.ArtifactOrphaned
 		if err := tx.UpdateArtifact(art); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+func (a *p3Artifacts) RestoreOrphaned(_ context.Context, tx store.WriteTx, item *store.Item, gen int64) error {
+	arts, err := tx.ListArtifacts(store.ArtifactQuery{ItemSeq: item.Seq, ClaimGen: gen, States: []store.ArtifactState{store.ArtifactOrphaned}})
+	if err != nil {
+		return err
+	}
+	for _, art := range arts {
+		if art.ClaimGen == gen && !art.Missing {
+			art.State = store.ArtifactCommitted
+			if err := tx.UpdateArtifact(art); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -114,7 +133,7 @@ type p3Env struct {
 func newP3(t testing.TB) *p3Env {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("LOOPBACK_DATA_DIR", dir)
+
 	ctx := context.Background()
 	st, err := store.Open(ctx, store.Options{Path: filepath.Join(dir, "loopback.db"), BackupDir: filepath.Join(dir, "backups")})
 	if err != nil {
@@ -143,6 +162,7 @@ func newP3(t testing.TB) *p3Env {
 			return err
 		}
 		for _, s := range []*store.Source{
+			{ID: protocol.SourceIDFeishu, Type: protocol.SourceTypeFeishu, DisplayName: "飞书", Letter: "飞", Status: protocol.SourceUnconfigured, StatusSince: p3T0},
 			{ID: protocol.SourceIDManual, Type: protocol.SourceTypeManual, DisplayName: "手动记录", Letter: "M", Status: protocol.SourceOK, StatusSince: p3T0},
 			{ID: protocol.SourceIDCLIPrefix + id, Type: protocol.SourceTypeCLI, DisplayName: "脚本", Letter: "S", Status: protocol.SourceOK, StatusSince: p3T0},
 		} {
@@ -1234,7 +1254,7 @@ func TestS19_WakeWaitingOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	it := e.item(seq)
-	if it.State != protocol.StateTodo || it.Kind != protocol.KindSelf || e.lastTL(seq).Type != protocol.TLItemWoken {
+	if it.State != protocol.StateTodo || it.Kind != protocol.KindSelf || it.WaitOnLabel != nil || e.lastTL(seq).Type != protocol.TLItemWoken {
 		t.Fatalf("item = %+v", it)
 	}
 }
@@ -1378,11 +1398,11 @@ func TestS22_ResolveAlert(t *testing.T) {
 	})
 	// 同意接入的文案。
 	e.write(func(tx store.WriteTx) error {
-		_, err := e.c.Transitions.RaiseAlert(e.ctx, tx, AlertSpec{Code: protocol.AlertClientApproval, SubjectID: "cli_new", Title: "New 请求接入"})
+		_, err := e.c.Transitions.RaiseAlert(e.ctx, tx, AlertSpec{Code: protocol.AlertClientApproval, SubjectID: e.ids["src"], Title: "New 请求接入"})
 		if err != nil {
 			return err
 		}
-		return e.c.Transitions.ResolveAlert(e.ctx, tx, protocol.AlertClientApproval, "cli_new", "已同意接入")
+		return e.c.Transitions.ResolveAlert(e.ctx, tx, protocol.AlertClientApproval, e.ids["src"], "已同意接入")
 	})
 }
 
@@ -1415,6 +1435,9 @@ func TestS23_RemoveHolder(t *testing.T) {
 		t.Fatalf("awaiting_review changed: %+v", it)
 	}
 	e.checkHolder(e.item(review), "alpha", "alpha", "")
+	if tl := e.lastTL(assigned); tl.Type != protocol.TLTaskHolderRemoved {
+		t.Fatal(tl)
+	}
 	e.checkHolder(e.item(assigned), "", "", "")
 	e.checkHolder(e.item(other), "", "", "beta")
 }
@@ -1789,7 +1812,7 @@ func p3StateCases() []p3StateCase {
 	alert := func(steps ...string) func(e *p3Env) (int64, string) {
 		return func(e *p3Env) (int64, string) {
 			var seq int64
-			subj := fmt.Sprintf("cli_x%d", time.Now().UnixNano())
+			subj := e.ids["gamma"]
 			e.write(func(tx store.WriteTx) error {
 				it, err := e.c.Transitions.RaiseAlert(e.ctx, tx, AlertSpec{Code: protocol.AlertClientApproval, SubjectID: subj, Title: "X 请求接入"})
 				if it != nil {
@@ -1933,19 +1956,19 @@ func TestS30_MethodStateMatrix(t *testing.T) {
 // allowRemovedHolder 为 true 时允许 awaiting_review 保留已移除的持有者（T23 的例外）。
 func p3CheckInvariants(t testing.TB, e *p3Env, allowRemovedHolder bool) {
 	t.Helper()
-	e.read(func(tx store.ReadTx) error { return p3CheckInvariantsTx(t, e, tx, allowRemovedHolder) })
+	e.read(func(tx store.ReadTx) error { return p3CheckInvariantsTx(t, tx, allowRemovedHolder) })
 }
 
-func p3CheckInvariantsTx(t testing.TB, e *p3Env, tx store.ReadTx, _ bool) error {
+func p3CheckInvariantsTx(t testing.TB, tx store.ReadTx, allowRemovedHolder bool) error {
 	t.Helper()
 	items, err := tx.ListItems(store.ItemQuery{})
 	if err != nil {
 		return err
 	}
-	return p3CheckItemsTx(t, tx, items)
+	return p3CheckItemsTx(t, tx, items, allowRemovedHolder)
 }
 
-func p3CheckItemsTx(t testing.TB, tx store.ReadTx, items []*store.Item) error {
+func p3CheckItemsTx(t testing.TB, tx store.ReadTx, items []*store.Item, allowRemovedHolder bool) error {
 	t.Helper()
 	agents, err := tx.ListClients(store.ClientQuery{Kinds: []protocol.ClientKind{protocol.ClientAgent}})
 	if err != nil {
@@ -1957,6 +1980,14 @@ func p3CheckItemsTx(t testing.TB, tx store.ReadTx, items []*store.Item) error {
 		leaseState := eff == protocol.StateInProgress || eff == protocol.StateWaitingInput
 		if heldState != (it.HolderClientID != nil) {
 			t.Fatalf("I-2 holder: %s state=%s/%s holder=%v", it.ID(), it.State, eff, deref(it.HolderClientID))
+		}
+		if it.HolderClientID != nil {
+			valid := slices.ContainsFunc(agents, func(a *store.Client) bool {
+				return a.ID == *it.HolderClientID && (a.State == protocol.ClientApproved || allowRemovedHolder && eff == protocol.StateAwaitingReview && a.State == protocol.ClientRemoved)
+			})
+			if !valid {
+				t.Fatalf("I-2 invalid holder %s on %s", *it.HolderClientID, it.ID())
+			}
 		}
 		if it.HolderClientID != nil && !ptrEq(it.ExecutorClientID, *it.HolderClientID) {
 			t.Fatalf("I-2 executor: %s holder=%v executor=%v", it.ID(), deref(it.HolderClientID), deref(it.ExecutorClientID))
@@ -1983,7 +2014,10 @@ func p3CheckItemsTx(t testing.TB, tx store.ReadTx, items []*store.Item) error {
 					t.Fatalf("I-3: %s assigned to %s but eligible for %s", it.ID(), *it.AssigneeClientID, a.ID)
 				}
 				if it.AssigneeClientID == nil && it.Origin.Trust == protocol.TrustThirdParty && ok {
-					routes, _ := tx.RouteAgents(deref(it.Origin.SourceID))
+					routes, err := tx.RouteAgents(deref(it.Origin.SourceID))
+					if err != nil {
+						return err
+					}
 					if len(routes) == 0 {
 						t.Fatalf("I-11: third-party %s eligible for %s without route", it.ID(), a.ID)
 					}
@@ -1992,6 +2026,24 @@ func p3CheckItemsTx(t testing.TB, tx store.ReadTx, items []*store.Item) error {
 		}
 	}
 	return nil
+}
+
+// Record every affected item, including all targets of a single RemoveHolder.
+type p3StepTx struct {
+	store.WriteTx
+	touched map[int64]bool
+}
+
+func (tx p3StepTx) InsertItem(it *store.Item) error {
+	if err := tx.WriteTx.InsertItem(it); err != nil {
+		return err
+	}
+	tx.touched[it.Seq] = true
+	return nil
+}
+func (tx p3StepTx) UpdateItem(it *store.Item) error {
+	tx.touched[it.Seq] = true
+	return tx.WriteTx.UpdateItem(it)
 }
 
 // p3Random 运行随机调用序列：智能体与来源的全部方法，加上不会闭环的 UI 动作（扩大状态覆盖）。
@@ -2019,8 +2071,8 @@ func p3Random(t testing.TB, steps int, seed int64, closing bool) {
 	}
 	const batch = 250
 	done := 0
-	var stepSeqs []int64
-	var lastChecked int64
+
+	source := e.source()
 	stats := map[string]int{}
 	for done < steps {
 		e.write(func(tx store.WriteTx) error {
@@ -2036,11 +2088,12 @@ func p3Random(t testing.TB, steps int, seed int64, closing bool) {
 					nops = 27
 				}
 				op := rng.Intn(nops)
-				stepSeqs = stepSeqs[:0]
-				err := tx.Savepoint(func(tx store.WriteTx) error {
+				stepSeqs := map[int64]bool{}
+				err := tx.Savepoint(func(inner store.WriteTx) error {
+					tx := p3StepTx{inner, stepSeqs}
 					seq, have := pick()
 					if have {
-						stepSeqs = append(stepSeqs, seq)
+						stepSeqs[seq] = true
 					}
 					switch op {
 					case 0, 1: // 来源投递（task/self/wait），偶尔带指派
@@ -2163,7 +2216,7 @@ func p3Random(t testing.TB, steps int, seed int64, closing bool) {
 						}
 						it, _ := tx.Item(seq)
 						v := it.Version
-						for _, p := range []Principal{ap, e.source(), SystemPrincipal} {
+						for _, p := range []Principal{ap, source, SystemPrincipal} {
 							if _, err := e.c.Transitions.Accept(e.ctx, tx, p, &protocol.ItemActionParams{ItemID: id(seq), ExpectedVersion: &v}); err == nil {
 								t.Fatalf("I-1: %v closed %s", p.Role, id(seq))
 							}
@@ -2220,7 +2273,9 @@ func p3Random(t testing.TB, steps int, seed int64, closing bool) {
 				if err != nil && !errors.As(err, &pe) {
 					t.Fatalf("step %d op %d: unexpected error %v", done, op, err)
 				}
-				stats[fmt.Sprintf("op%02d:%s", op, codeOf(err))]++
+				if len(stepSeqs) > 0 {
+					stats[fmt.Sprintf("op%02d:%s", op, codeOf(err))]++
+				}
 				// 偶尔让到点的搁置被唤醒（系统）。
 				if rng.Intn(20) == 0 {
 					due, err := tx.ListItems(store.ItemQuery{SnoozeDueBefore: e.clk.Now()})
@@ -2231,39 +2286,30 @@ func p3Random(t testing.TB, steps int, seed int64, closing bool) {
 						if err := e.c.Transitions.WakeDue(e.ctx, tx, it); err != nil {
 							return err
 						}
-						stepSeqs = append(stepSeqs, it.Seq)
+						stepSeqs[it.Seq] = true
 					}
-				}
-				// I-1：任何时候都没有 done。
-				items, err := tx.ListItems(store.ItemQuery{States: []protocol.State{protocol.StateDone}})
-				if err != nil {
-					return err
-				}
-				if len(items) > 0 && !closing {
-					t.Fatalf("I-1: step %d produced done %s", done, items[0].ID())
 				}
 				// I-2、I-3、I-11：每一步检查本步触及的事项（新建的、被操作的、被唤醒的）。
 				var touched []*store.Item
-				for seq := range tx.Changes().Items {
-					if seq > lastChecked || slices.Contains(stepSeqs, seq) {
-						it, err := tx.Item(seq)
-						if err != nil {
-							return err
-						}
-						touched = append(touched, it)
+				for seq := range stepSeqs {
+					it, err := tx.Item(seq)
+					if err != nil {
+						return err
 					}
+					if !closing && it.State == protocol.StateDone {
+						t.Fatalf("I-1: step %d produced done %s", done, it.ID())
+					}
+					touched = append(touched, it)
 				}
-				if err := p3CheckItemsTx(t, tx, touched); err != nil {
+				if err := p3CheckItemsTx(t, tx, touched, false); err != nil {
 					return err
 				}
-				if len(seqs) > 0 {
-					lastChecked = seqs[len(seqs)-1]
-				}
+
 			}
-			// 每批结束时全量检查一次。
-			return p3CheckInvariantsTx(t, e, tx, false)
+			return nil
 		})
 	}
+	p3CheckInvariants(t, e, false)
 	// 覆盖面：领取、提交、提问都真的成功过。
 	for _, k := range []string{"op04:", "op13:", "op11:", "op06:", "op07:"} {
 		if closing {
@@ -2292,8 +2338,11 @@ func TestS32b_RandomInvariantsWithClosing(t *testing.T) {
 
 func TestFull_S31_S32_RandomInvariants(t *testing.T) {
 	for seed := int64(1); seed <= 10; seed++ {
-		p3Random(t, 100000, seed, false)
-		p3Random(t, 100000, seed+100, true)
+		t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) {
+			t.Parallel()
+			p3Random(t, 100000, seed, false)
+			p3Random(t, 100000, seed+100, true)
+		})
 	}
 }
 
@@ -2410,5 +2459,44 @@ func TestValidate_ClaimAndSnooze(t *testing.T) {
 	wantCode(t, e.c.ValidateSnooze(protocol.SnoozeTonight), protocol.CodeBadRequest)
 	if err := e.c.ValidateSnooze(protocol.SnoozeTomorrow); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReviewMessageSummaryLimits(t *testing.T) {
+	e := newP3(t)
+	msg := "�" + strings.Repeat("文", 550)
+	e.write(func(tx store.WriteTx) error {
+		item, err := e.c.Transitions.CreateFromSource(e.ctx, tx, NewSourceItem{Title: msg, Summary: msg, Origin: protocol.Origin{SourceType: protocol.SourceTypeFeishu}})
+		if err != nil {
+			return err
+		}
+		if item.Title != TruncateRunes(msg, 60) || item.Summary != TruncateRunes(msg, 280) {
+			t.Fatalf("message bounds or content changed: %q %q", item.Title, item.Summary)
+		}
+		return nil
+	})
+}
+
+func TestReviewReplayReasonAcrossGenerations(t *testing.T) {
+	e := newP3(t)
+	seq := e.create(protocol.AssignToPool, "")
+	first := e.claim(seq, "alpha")
+	second, err := e.takeover(seq, "alpha")
+	if err != nil || first == second {
+		t.Fatalf("takeover: %v", err)
+	}
+	if err := e.submit(seq, "alpha", second); err != nil {
+		t.Fatal(err)
+	}
+	err = e.try(func(tx store.WriteTx) error {
+		it, err := tx.Item(seq)
+		if err != nil {
+			return err
+		}
+		_, err = e.c.RotateLease(e.ctx, tx, e.agent("alpha"), it)
+		return err
+	})
+	if reasonOf(err) != "submitted" {
+		t.Fatalf("expected latest generation, got %v", err)
 	}
 }

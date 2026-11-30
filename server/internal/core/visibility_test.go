@@ -251,12 +251,21 @@ func TestViews_ClientAndSource(t *testing.T) {
 	e.claim(b, "alpha")
 	_ = e.submit(a, "alpha", la)
 	var trackedSeq int64
+	var trackedLease string
 	e.write(func(tx store.WriteTx) error {
-		it, _, err := e.c.Transitions.Track(e.ctx, tx, e.agent("alpha"), &protocol.TasksTrackParams{Title: "自登记"})
-		trackedSeq = it.Seq
+		it, lease, err := e.c.Transitions.Track(e.ctx, tx, e.agent("alpha"), &protocol.TasksTrackParams{Title: "自登记"})
+		if err != nil {
+			return err
+		}
+		trackedSeq, trackedLease = it.Seq, lease
 		return err
 	})
-	_ = trackedSeq
+	if err := e.ask(trackedSeq, "alpha", trackedLease); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.snooze(trackedSeq, protocol.Snooze10m); err != nil {
+		t.Fatal(err)
+	}
 	e.read(func(tx store.ReadTx) error {
 		cl, _ := tx.Client(e.ids["alpha"])
 		cv, err := e.c.Views.ClientView(e.ctx, tx, cl)
@@ -281,7 +290,7 @@ func TestViews_ClientAndSource(t *testing.T) {
 	e.write(func(tx store.WriteTx) error {
 		return tx.UpsertSource(&store.Source{ID: protocol.SourceIDFeishu, Type: protocol.SourceTypeFeishu, DisplayName: "飞书",
 			Letter: "飞", Status: protocol.SourceUnconfigured, StatusSince: p3T0,
-			Config: protocol.Object{"app_id": "cli_a1", "secret_set": true, "bot_name": "回环", "app_secret": "LEAK"}})
+			Config: protocol.Object{"app_id": "cli_a1", "secret_set": true, "bot_name": "回环", "app_secret": "LEAK", "nested": []any{protocol.Object{"api_Token": "LEAK", "public": "ok"}}}})
 	})
 	e.read(func(tx store.ReadTx) error {
 		s, _ := tx.Source(protocol.SourceIDFeishu)
@@ -289,6 +298,10 @@ func TestViews_ClientAndSource(t *testing.T) {
 		if err != nil || sv.Routable || sv.Feishu == nil || sv.Feishu.AppID == nil || *sv.Feishu.AppID != "cli_a1" ||
 			!sv.Feishu.SecretSet || sv.Feishu.OwnerLabel != nil || sv.Config["app_secret"] != nil {
 			t.Errorf("feishu view = %+v %+v", sv, sv.Feishu)
+		}
+		nested := sv.Config["nested"].([]any)[0].(protocol.Object)
+		if _, ok := sv.Config["secret_set"]; ok || len(nested) != 1 || nested["public"] != "ok" {
+			t.Fatalf("unexpected public config %#v", sv.Config)
 		}
 		m, _ := tx.Source(protocol.SourceIDManual)
 		mv, _ := e.c.Views.SourceView(e.ctx, tx, m)
