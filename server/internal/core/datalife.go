@@ -347,7 +347,7 @@ func JSONStringLen(s string) int {
 func jsonRuneLen(r rune, size int) int {
 	switch {
 	case r == utf8.RuneError && size == 1:
-		return 6 // 非法字节编码为 \ufffd
+		return 3 // 非法字节被替换为 U+FFFD（3 字节）
 	case r == '"' || r == '\\' || r == '\n' || r == '\r' || r == '\t':
 		return 2
 	case r < 0x20 || r == '<' || r == '>' || r == '&' || r == '\u2028' || r == '\u2029':
