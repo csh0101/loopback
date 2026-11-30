@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"unicode/utf8"
@@ -15,6 +16,9 @@ import (
 
 // DefaultMaxLineBytes 是 rpc.max_line_bytes 的默认值（SPEC §6.1、§14.1）。
 const DefaultMaxLineBytes = 1 << 20
+
+// MaxRequestIDBytes 是请求信封 id 的长度上限（SPEC §6.2）。回复会原样带回 id，过长的 id 会让回复本身超限。
+const MaxRequestIDBytes = 128
 
 // ErrFrameTooLarge 表示一行超过上限（SPEC §6.1：服务返回 PAYLOAD_TOO_LARGE 并断开；服务端 MUST NOT 发出超限的行）。
 var ErrFrameTooLarge = errors.New("rpc: frame exceeds rpc.max_line_bytes")
@@ -116,6 +120,11 @@ func parseEnvelope(line []byte) (envelope, *protocol.Error) {
 	}
 	if _, perr := str("id", true); perr != nil {
 		return env, perr
+	}
+	if len(env.ID) > MaxRequestIDBytes {
+		id := env.ID
+		env.ID = ""
+		return env, protocol.BadRequest("id", fmt.Sprintf("信封字段 id 过长（%d 字节，上限 %d）", len(id), MaxRequestIDBytes))
 	}
 	method, perr := str("method", true)
 	if perr != nil {

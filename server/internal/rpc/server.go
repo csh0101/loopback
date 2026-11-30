@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -213,15 +214,24 @@ func (s *server) startConn(ctx context.Context, c *net.UnixConn) {
 		_ = c.Close()
 		return
 	}
+	// §17.8：每个客户端最多 MaxConnsPerClient 个并发连接。连接建立时先按对端 pid 计数，
+	// 认证之后按 client_id 计数（同一个进程就是同一个客户端）。
+	peerKey := PeerLimitKey(peer.PID)
+	if !s.perClient.acquire(peerKey) {
+		s.log.Warn("拒绝连接：该客户端的连接数已满", "pid", peer.PID)
+		_ = c.Close()
+		return
+	}
 	s.mu.Lock()
 	if s.closing || len(s.conns) >= MaxConnsTotal {
 		s.mu.Unlock()
+		s.perClient.release(peerKey)
 		s.log.Warn("拒绝连接：连接数已满")
 		_ = c.Close()
 		return
 	}
 	s.nextID++
-	cs := &connState{s: s, conn: c, info: ConnInfo{ID: s.nextID, Peer: peer}}
+	cs := &connState{s: s, conn: c, info: ConnInfo{ID: s.nextID, Peer: peer}, limitKey: peerKey}
 	cs.ctx, cs.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	cs.blockCtx, cs.blockCancel = context.WithCancel(cs.ctx)
 	s.conns[cs] = struct{}{}
@@ -251,13 +261,14 @@ func (cs *connState) serve() {
 		s.mu.Unlock()
 	}()
 
-	frames := make(chan frame)
+	// 缓冲为 1：处理循环在阻塞方法里时，读循环不再卡在发送上（多出的那一行随后被丢弃并断开）。
+	frames := make(chan frame, 1)
 	go func() {
 		r := newFrameReader(cs.conn, s.maxLine)
 		for {
 			line, err := r.next()
-			if err != nil && !errors.Is(err, ErrFrameTooLarge) {
-				// 对端关闭或出错：结束阻塞中的方法，普通请求照常答完。
+			if err != nil {
+				// 对端关闭、超长行或读错误：结束阻塞中的方法，让它把错误答完后断开。
 				cs.blockCancel()
 			}
 			select {
@@ -309,16 +320,16 @@ func (cs *connState) handle(line []byte) bool {
 	start := s.now()
 	env, perr := parseEnvelope(line) // 第 1 级
 	if perr != nil {
-		cs.reply(env.ID, nil, perr)
+		_, closing := cs.reply(env.ID, nil, perr)
 		s.logRequest(cs, env.Method, "", anonymous, nil, perr.Code, s.now().Sub(start), nil)
-		return true
+		return !closing
 	}
 	info := env.Info
 	p := anonymous
 	fail := func(e *protocol.Error, cause error) bool {
-		cs.reply(env.ID, nil, e)
-		s.logRequest(cs, env.Method, "", p, env.Params, e.Code, s.now().Sub(start), cause)
-		return true
+		code, closing := cs.reply(env.ID, nil, e)
+		s.logRequest(cs, env.Method, "", p, env.Params, code, s.now().Sub(start), cause)
+		return !closing
 	}
 	if s.opts.Core == nil && info.Name != protocol.MethodHello && info.Name != protocol.MethodStatus {
 		// 降级模式（§16 F8）：只有 hello、status 正常。
@@ -342,8 +353,8 @@ func (cs *connState) handle(line []byte) bool {
 	if key != cs.limitKey {
 		if !s.perClient.acquire(key) {
 			e := RateLimited(time.Second).WithDetail("reason", "too_many_connections")
-			cs.reply(env.ID, nil, e)
-			s.logRequest(cs, env.Method, "", p, env.Params, e.Code, s.now().Sub(start), nil)
+			code, _ := cs.reply(env.ID, nil, e)
+			s.logRequest(cs, env.Method, "", p, env.Params, code, s.now().Sub(start), nil)
 			return false
 		}
 		if cs.limitKey != "" {
@@ -376,21 +387,22 @@ func (cs *connState) handle(line []byte) bool {
 	result, err := s.reg.Dispatch(ctx, e, params, env.Params)
 	if err != nil {
 		pe := ToProtocolError(err)
-		cs.reply(env.ID, nil, pe)
-		s.logRequest(cs, env.Method, requestID, p, env.Params, pe.Code, s.now().Sub(start), err)
-		return true
+		code, closing := cs.reply(env.ID, nil, pe)
+		s.logRequest(cs, env.Method, requestID, p, env.Params, code, s.now().Sub(start), err)
+		return !closing
 	}
 	if info.Name == protocol.MethodHello {
 		result = helloWire(result)
 	}
-	code := cs.reply(env.ID, result, nil)
+	code, closing := cs.reply(env.ID, result, nil)
 	s.logRequest(cs, env.Method, requestID, p, env.Params, code, s.now().Sub(start), nil)
-	return true
+	return !closing
 }
 
-// reply 写一个回复信封。成功结果超过 rpc.max_line_bytes 时改为 INTERNAL（§6.1 MUST NOT 发出超限的行）。
-// 返回实际回复的错误码（成功时为空）。
-func (cs *connState) reply(id string, result json.RawMessage, e *protocol.Error) protocol.ErrorCode {
+// reply 写一个回复信封，返回实际回复的错误码（成功时为空）与是否必须断开连接。
+// 成功结果超过 rpc.max_line_bytes 时改为 INTERNAL；连错误信封都放不下（例如请求 id 本身过长）时，
+// 写一个固定大小的错误信封再断开（§6.1 MUST NOT 发出超限的行）。
+func (cs *connState) reply(id string, result json.RawMessage, e *protocol.Error) (protocol.ErrorCode, bool) {
 	var resp protocol.Response
 	if e != nil {
 		resp = protocol.ErrorResponse(id, e)
@@ -400,20 +412,26 @@ func (cs *connState) reply(id string, result json.RawMessage, e *protocol.Error)
 	b, err := encodeFrame(resp, cs.s.maxLine)
 	if err != nil {
 		cs.s.log.Error("回复无法发送", "conn", cs.info.ID, "err", err)
-		e = protocol.NewError(protocol.CodeInternal, "")
+		var perr *protocol.Error
 		if errors.Is(err, ErrFrameTooLarge) {
-			e = protocol.NewError(protocol.CodeInternal, "响应过大")
+			perr = protocol.NewError(protocol.CodeInternal, "响应过大")
+			b, err = encodeFrame(protocol.ErrorResponse(id, perr), cs.s.maxLine)
 		}
-		b, _ = encodeFrame(protocol.ErrorResponse(id, e), cs.s.maxLine)
+		if err != nil || perr == nil {
+			b = []byte(`{"v":1,"id":"","ok":false,"error":{"code":"INTERNAL","message":"响应过大","retryable":false}}` + "\n")
+			_ = cs.write(b)
+			return protocol.CodeInternal, true
+		}
+		e = perr
 	}
 	if err := cs.write(b); err != nil {
 		cs.s.log.Debug("写回复失败", "conn", cs.info.ID, "err", err)
 		cs.cancel()
 	}
 	if e != nil {
-		return e.Code
+		return e.Code, false
 	}
-	return ""
+	return "", false
 }
 
 func (cs *connState) write(b []byte) error {
@@ -429,12 +447,11 @@ func (cs *connState) write(b []byte) error {
 func (cs *connState) stream(ctx context.Context, env envelope, e *Env, h Handler, params any) protocol.ErrorCode {
 	if h.Validate != nil {
 		if err := h.Validate(e, params); err != nil {
-			pe := ToProtocolError(err)
-			cs.reply(env.ID, nil, pe)
-			return pe.Code
+			code, _ := cs.reply(env.ID, nil, ToProtocolError(err))
+			return code
 		}
 	}
-	if code := cs.reply(env.ID, json.RawMessage("{}"), nil); code != "" {
+	if code, _ := cs.reply(env.ID, json.RawMessage("{}"), nil); code != "" {
 		return code
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -584,6 +601,121 @@ func itemIDOf(params json.RawMessage) string {
 	return ""
 }
 
+// ---- 诊断通道（AM-003） ----
+
+// diagTryLock 是诊断锁的加锁函数（测试替换；生产为 platform.TryLock）。
+var diagTryLock = platform.TryLock
+
+// DiagExitCode 是诊断目录本身也不安全时 loopbackd 的退出码（AM-003）。
+const DiagExitCode = 78
+
+// ErrDiagUnsafe 表示诊断目录没通过校验（AM-003）：调用方把原因写到 stderr，并以 DiagExitCode 退出。
+var ErrDiagUnsafe = errors.New("rpc: 诊断目录不安全")
+
+// DiagDir 返回诊断目录 /tmp/loopback-<uid>-diag/（AM-003）。
+func DiagDir(uid int) string { return fmt.Sprintf("/tmp/loopback-%d-diag", uid) }
+
+// DiagPaths 是诊断通道的文件位置（AM-003）。
+type DiagPaths struct {
+	Dir    string
+	Socket string // d.sock
+	Lock   string // loopbackd.lock
+}
+
+// DiagPathsFor 返回 dir 下的诊断通道文件位置（AM-003）。测试里可以指定临时目录。
+func DiagPathsFor(dir string) DiagPaths {
+	return DiagPaths{Dir: dir, Socket: filepath.Join(dir, "d.sock"), Lock: filepath.Join(dir, "loopbackd.lock")}
+}
+
+// NewDiagPaths 返回本用户的诊断通道文件位置（AM-003）。
+func NewDiagPaths(uid int) DiagPaths { return DiagPathsFor(DiagDir(uid)) }
+
+// BoundSocket 是绑定好的 socket 及其单实例锁。
+type BoundSocket struct {
+	path string
+	ln   *net.UnixListener
+	lock platform.Lock
+}
+
+// Path 返回 socket 路径。
+func (b *BoundSocket) Path() string { return b.path }
+
+// Listener 返回底层监听器，交给 Server.Serve。
+func (b *BoundSocket) Listener() *net.UnixListener { return b.ln }
+
+// Close 关闭监听器并释放锁（socket 文件随监听器一起删除）。
+func (b *BoundSocket) Close() error {
+	err := b.ln.Close()
+	if errors.Is(err, net.ErrClosed) {
+		err = nil // Serve 结束时已经关闭了监听器
+	}
+	if b.lock != nil {
+		if lerr := b.lock.Release(); lerr != nil && err == nil {
+			err = lerr
+		}
+		b.lock = nil
+	}
+	return err
+}
+
+// DiagReason 组出诊断通道与降级模式共用的 degraded_reason（AM-003）：原因在前，相关路径在后。
+func DiagReason(reason string, paths ...string) string {
+	var kept []string
+	for _, p := range paths {
+		if p != "" {
+			kept = append(kept, p)
+		}
+	}
+	if len(kept) == 0 {
+		return reason
+	}
+	return reason + "（" + strings.Join(kept, "；") + "）"
+}
+
+// CheckDiagDir 按回退目录同样的规则校验诊断目录（AM-003）：属于 uid、权限 0700、不是符号链接；不存在时创建。
+// 不合规时返回包装 ErrDiagUnsafe 的错误。
+func CheckDiagDir(dir string, uid int) error {
+	if err := config.CheckSocketDir(dir, uid); err != nil && !errors.Is(err, config.ErrNotImplemented) {
+		return fmt.Errorf("%w: %s: %v", ErrDiagUnsafe, dir, err)
+	}
+	// 与 config.CheckSocketDir 相同的规则再查一遍（config 未实现时也成立）：不合规就拒绝，不做修正。
+	if err := ensurePrivateDir(dir, uid, false); err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrDiagUnsafe, dir, err)
+	}
+	return nil
+}
+
+// BindDiag 绑定诊断 socket（AM-003）：先校验诊断目录，再在持锁状态下删除旧 socket 并绑定，
+// 最后把 socket 权限设为 0600。诊断目录不安全时返回包装 ErrDiagUnsafe 的错误。
+func BindDiag(dir string, uid int) (*BoundSocket, error) {
+	paths := DiagPathsFor(dir)
+	if err := CheckDiagDir(paths.Dir, uid); err != nil {
+		return nil, err
+	}
+	lock, acquired, err := diagTryLock(paths.Lock)
+	if err != nil {
+		return nil, fmt.Errorf("rpc: 无法对诊断锁加锁: %w", err)
+	}
+	if !acquired {
+		return nil, fmt.Errorf("rpc: 诊断通道已被其他实例占用")
+	}
+	ln, err := bindSocket(paths.Socket)
+	if err != nil {
+		_ = lock.Release()
+		return nil, err
+	}
+	return &BoundSocket{path: paths.Socket, ln: ln, lock: lock}, nil
+}
+
+// ListenDiag 在本用户的诊断目录绑定诊断 socket（AM-003）。
+func ListenDiag(uid int) (*BoundSocket, error) { return BindDiag(DiagDir(uid), uid) }
+
+// DiagServerOptions 返回诊断通道的服务参数（AM-003）：降级模式，只有 hello、status 正常，
+// degraded_reason 用 DiagReason 写明原因和相关路径；诊断通道没有 ui.token，也没有数据库。
+func DiagServerOptions(cfg config.Static, version, reason string, paths ...string) Options {
+	return Options{Config: cfg, DegradedReason: DiagReason(reason, paths...), ServerVersion: version, StartedAt: time.Now()}
+}
+
 // ---- 绑定 socket（SPEC §6.1、§16 F7、§17.2） ----
 
 // listenSocket 实现 Listen：父目录 0700（不存在时创建；存在时须属于本用户且不是符号链接），
@@ -592,14 +724,23 @@ func listenSocket(path string, fallbackDir bool) (*net.UnixListener, error) {
 	if path == "" {
 		return nil, errors.New("rpc: empty socket path")
 	}
+	// 目录校验在删除旧 socket 之前（AM-003）；调用方此时已持有 <data_dir>/loopbackd.lock。
 	dir := filepath.Dir(path)
 	if fallbackDir {
-		if err := config.CheckSocketDir(dir, os.Getuid()); err != nil {
+		if err := config.CheckSocketDir(dir, os.Getuid()); err != nil && !errors.Is(err, config.ErrNotImplemented) {
 			return nil, err
 		}
-	} else if err := ensurePrivateDir(dir); err != nil {
+	}
+	// 回退目录只校验不修正（§14.1）；数据目录下的 socket 目录由服务自己管理，权限不对时收紧为 0700。
+	if err := ensurePrivateDir(dir, os.Getuid(), !fallbackDir); err != nil {
 		return nil, err
 	}
+	return bindSocket(path)
+}
+
+// bindSocket 删除残留的 socket（不是 socket 的同名文件不删）并绑定，随后把权限设为 0600（SPEC §6.1、§17.2）。
+// 调用方负责在此之前校验目录并持有单实例锁。
+func bindSocket(path string) (*net.UnixListener, error) {
 	if fi, err := os.Lstat(path); err == nil {
 		if fi.Mode()&os.ModeSocket == 0 {
 			return nil, fmt.Errorf("rpc: %s 已存在且不是 socket", path)
@@ -622,8 +763,9 @@ func listenSocket(path string, fallbackDir bool) (*net.UnixListener, error) {
 	return ln, nil
 }
 
-// ensurePrivateDir 保证 dir 是本用户的 0700 目录（§6.1、§17.2）。
-func ensurePrivateDir(dir string) error {
+// ensurePrivateDir 保证 dir 属于 uid、权限 0700、不是符号链接（SPEC §6.1、§14.1、§17.2）。不存在时以 0700 创建；
+// 存在但权限不是 0700 时，fix 为 true 则收紧，否则返回错误。
+func ensurePrivateDir(dir string, uid int, fix bool) error {
 	fi, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -637,10 +779,13 @@ func ensurePrivateDir(dir string) error {
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 		return fmt.Errorf("rpc: socket 目录 %s 不是普通目录", dir)
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != uid {
 		return fmt.Errorf("rpc: socket 目录 %s 不属于本用户", dir)
 	}
 	if fi.Mode().Perm() != 0o700 {
+		if !fix {
+			return fmt.Errorf("rpc: socket 目录 %s 权限为 %o，应为 0700", dir, fi.Mode().Perm())
+		}
 		return os.Chmod(dir, 0o700)
 	}
 	return nil

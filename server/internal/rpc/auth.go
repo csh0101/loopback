@@ -19,15 +19,14 @@ var anonymous = core.Principal{Role: protocol.RoleAnonymous}
 type tokenVerdict int
 
 const (
-	verdictNone     tokenVerdict = iota // 没带 token，或 UI token 但对端不是 UI（§6.3：按匿名处理）
-	verdictOK                           // 认出了身份
-	verdictInvalid                      // 无效、已作废（removed、expired）
-	verdictRejected                     // 客户端已被拒绝（§17.2：token 已失效）
+	verdictNone    tokenVerdict = iota // 没带 token，或 UI token 但对端不是 UI（§6.3：按匿名处理）
+	verdictOK                          // 认出了身份
+	verdictInvalid                     // 无效、已作废（removed、expired、rejected：§17.2 token 立即失效，§16 F20）
 )
 
 // authenticate 按 §6.3 认出调用方，并按 AM-002 处理无效 token：
 // 调用 hello、status、clients.register（权限矩阵里匿名可用的方法）时按匿名处理；
-// 其他方法返回 UNAUTHENTICATED，已被拒绝的客户端返回 CLIENT_REJECTED。
+// 其他方法返回 UNAUTHENTICATED（已移除、已被拒绝的客户端同样按作废处理，§16 F20、§17.2）。
 // token 的比较使用常量时间（CR-1）。
 func (s *server) authenticate(ctx context.Context, cs *connState, token string, info *protocol.MethodInfo) (core.Principal, *protocol.Error) {
 	p, verdict, err := s.identify(ctx, cs, token)
@@ -40,9 +39,6 @@ func (s *server) authenticate(ctx context.Context, cs *connState, token string, 
 	}
 	if info.Roles&protocol.RoleAnonymous != 0 {
 		return anonymous, nil
-	}
-	if verdict == verdictRejected {
-		return anonymous, protocol.NewError(protocol.CodeClientRejected, "")
 	}
 	return anonymous, protocol.NewError(protocol.CodeUnauthenticated, "")
 }
@@ -94,7 +90,8 @@ func (s *server) identify(ctx context.Context, cs *connState, token string) (cor
 			return core.Principal{Role: protocol.RoleSource, Client: c}, verdictOK, nil
 		}
 	case protocol.ClientRejected:
-		return anonymous, verdictRejected, nil
+		// §17.2：拒绝客户端后它的 token 立即失效；继续调用得到 UNAUTHENTICATED（§16 F20）。
+		return anonymous, verdictInvalid, nil
 	}
 	return anonymous, verdictInvalid, nil
 }

@@ -139,6 +139,7 @@ func TestL01_SDKAdapter(t *testing.T) {
 	sdk.Info(ctx, "connected to wss://open.feishu.cn, tenant_access_token=t-g1044ab2cdEFGHijklmnopqrstuvwxyz0123 ok")
 	sdk.Warn(ctx, "Authorization: Bearer u-abcdefghijklmnop ", "retry", 3)
 	sdk.Error(ctx, `send failed: {"code":99991663,"msg":"x","content":"`+l01Secrets["body"]+`","secret":"`+l01Secrets["app_secret"]+`"}`)
+	sdk.Warn(ctx, `custom app tenantAccessToken cache, err:{ TenantAccessToken: "t-short1", AppSecret: "`+l01Secrets["app_secret"]+`" }`)
 	sdk.Error(ctx, strings.Repeat("长", SDKLogMaxLen+100))
 	f.Close()
 	raw, _ := os.ReadFile(path)
@@ -147,13 +148,13 @@ func TestL01_SDKAdapter(t *testing.T) {
 			t.Errorf("sdk log contains %s: %s", k, raw)
 		}
 	}
-	for _, leak := range []string{"t-g1044ab2cdEFGHijklmnopqrstuvwxyz0123", "u-abcdefghijklmnop"} {
+	for _, leak := range []string{"t-g1044ab2cdEFGHijklmnopqrstuvwxyz0123", "u-abcdefghijklmnop", "t-short1"} {
 		if strings.Contains(string(raw), leak) {
 			t.Errorf("sdk log contains %q: %s", leak, raw)
 		}
 	}
 	lines := readLogLines(t, path)
-	if len(lines) != 4 {
+	if len(lines) != 5 {
 		t.Fatalf("debug must be dropped; lines=%d\n%s", len(lines), raw)
 	}
 	if lines[0]["sdk"] != "feishu" || lines[0]["level"] != "info" || !strings.Contains(lines[0]["msg"].(string), "open.feishu.cn") {
@@ -162,7 +163,7 @@ func TestL01_SDKAdapter(t *testing.T) {
 	if !strings.Contains(lines[2]["msg"].(string), "99991663") {
 		t.Errorf("error code should survive scrubbing: %v", lines[2])
 	}
-	if n := len([]rune(lines[3]["msg"].(string))); n > SDKLogMaxLen+10 {
+	if n := len([]rune(lines[4]["msg"].(string))); n > SDKLogMaxLen+10 {
 		t.Errorf("sdk line not truncated: %d runes", n)
 	}
 }

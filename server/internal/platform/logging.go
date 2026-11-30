@@ -134,8 +134,9 @@ func SensitiveKey(key string) bool {
 }
 
 var (
-	// key=value / "key":"value" 形式里的敏感值（SDK 自由文本、错误信息里夹带的请求体）。
-	reKV = regexp.MustCompile(`(?i)("?(?:app_secret|app_access_token|tenant_access_token|user_access_token|access_token|refresh_token|token|lease|secret|password|authorization|pairing_code|reissue_code|text|content|answer|feedback|reply|body)"?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|[^\s,}&;]+)`)
+	// key=value / "key":"value" / Key: value 形式里的敏感值（SDK 自由文本、Prettify 输出、错误信息里夹带的请求体）。
+	// 键名可带前缀（tenant_access_token、TenantAccessToken、AppSecret 都算）。
+	reKV = regexp.MustCompile(`(?i)("?[A-Za-z_]*?(?:secret|token|lease|password|authorization|pairing_?code|reissue_?code|text|content|answer|feedback|reply|body)"?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|[^\s,}&;]+)`)
 	// Authorization: Bearer xxx
 	reBearer = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+`)
 	// 32 字符以上的随机串（token、租约是 32 字节的 base64url，43 字符；飞书 token 形如 t-xxxx）。

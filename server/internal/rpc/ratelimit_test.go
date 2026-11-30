@@ -69,7 +69,7 @@ func TestLimitKey(t *testing.T) {
 	if LimitKey(core.Principal{Role: protocol.RoleAgent, Client: c}, 9) != "client:cli_1" ||
 		LimitKey(core.Principal{Role: protocol.RolePending, Client: c}, 9) != "client:cli_1" ||
 		LimitKey(core.Principal{Role: protocol.RoleUI}, 9) != "ui" ||
-		LimitKey(core.Principal{Role: protocol.RoleAnonymous}, 9) != "anon:9" {
+		LimitKey(core.Principal{Role: protocol.RoleAnonymous}, 9) != "peer:9" {
 		t.Fatal("LimitKey")
 	}
 	cl := newConnLimiter(2)

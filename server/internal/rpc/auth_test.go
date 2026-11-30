@@ -5,11 +5,11 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/csh0101/loopback/server/internal/config"
+	"github.com/csh0101/loopback/server/internal/core"
 	"github.com/csh0101/loopback/server/internal/protocol"
 )
 
@@ -97,10 +97,10 @@ func TestAM002_InvalidTokenHandling(t *testing.T) {
 			t.Errorf("register #%d saw role %v token %q", i, role, seenToken[i])
 		}
 	}
-	// 其他方法：UNAUTHENTICATED；被拒绝的客户端：CLIENT_REJECTED。
+	// 其他方法：UNAUTHENTICATED（被拒绝的客户端也按 token 作废处理，§16 F20）。
 	mustCode(t, c.call("garbage", protocol.MethodTasksList, `{}`), protocol.CodeUnauthenticated)
 	mustCode(t, c.call(removedToken, protocol.MethodTasksList, `{}`), protocol.CodeUnauthenticated)
-	mustCode(t, c.call(rejectToken, protocol.MethodTasksList, `{}`), protocol.CodeClientRejected)
+	mustCode(t, c.call(rejectToken, protocol.MethodTasksList, `{}`), protocol.CodeUnauthenticated)
 	mustCode(t, c.call("garbage", protocol.MethodClientsWaitApproval, `{}`), protocol.CodeUnauthenticated)
 }
 
@@ -160,11 +160,38 @@ func TestCR1_ConstantTimeCompare(t *testing.T) {
 	if equalCalls < 2 {
 		t.Fatalf("auth.go: expected UI token and client token hash to use core.SecretEqual, found %d", equalCalls)
 	}
-	src, err := os.ReadFile("../core/api.go")
+	// core.SecretEqual 的函数体必须调用 subtle.ConstantTimeCompare。
+	cf, err := parser.ParseFile(fset, "../core/api.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "subtle.ConstantTimeCompare") {
-		t.Fatalf("core.SecretEqual is not constant-time")
+	found := false
+	for _, d := range cf.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || fd.Name.Name != "SecretEqual" || fd.Recv != nil {
+			continue
+		}
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok {
+				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "ConstantTimeCompare" {
+					if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "subtle" {
+						found = true
+					}
+				}
+			}
+			return true
+		})
+	}
+	if !found {
+		t.Fatalf("core.SecretEqual does not call subtle.ConstantTimeCompare")
+	}
+	// 行为：只差一个字节、前缀、空串都不相等。
+	for _, pair := range [][2]string{{"abc", "abd"}, {"abc", "ab"}, {"abc", ""}} {
+		if core.SecretEqual(pair[0], pair[1]) {
+			t.Errorf("SecretEqual(%q, %q) = true", pair[0], pair[1])
+		}
+	}
+	if !core.SecretEqual("abc", "abc") {
+		t.Errorf("SecretEqual equal strings")
 	}
 }

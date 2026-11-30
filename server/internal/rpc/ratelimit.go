@@ -23,7 +23,7 @@ const (
 const MaxConnsTotal = 1024
 
 // LimitKey 返回限速与连接计数的“客户端”维度（SPEC §17.8）：已注册客户端（含 pending）按 client_id，
-// UI 为 "ui"，匿名调用方按对端 pid 区分。
+// UI 为 "ui"，匿名调用方按对端 pid 区分（与连接建立时的计数键相同，见 PeerLimitKey）。
 func LimitKey(p core.Principal, peerPID int32) string {
 	switch {
 	case p.Client != nil:
@@ -31,9 +31,12 @@ func LimitKey(p core.Principal, peerPID int32) string {
 	case p.Role == protocol.RoleUI:
 		return "ui"
 	default:
-		return "anon:" + strconv.FormatInt(int64(peerPID), 10)
+		return PeerLimitKey(peerPID)
 	}
 }
+
+// PeerLimitKey 是尚未认证（含匿名）的连接按对端进程计数的键（SPEC §17.8）。
+func PeerLimitKey(peerPID int32) string { return "peer:" + strconv.FormatInt(int64(peerPID), 10) }
 
 // RateLimiter 是按键的令牌桶（SPEC §17.8）。并发安全；时间由 now 注入（测试用假时钟）。
 type RateLimiter struct {

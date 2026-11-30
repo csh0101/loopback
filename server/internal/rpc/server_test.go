@@ -154,11 +154,12 @@ type harness struct {
 }
 
 type harnessOpt struct {
-	cfg      func(*config.Static)
-	reg      *Registry
-	degraded bool
-	extras   ServerExtras
-	logLevel string
+	cfg            func(*config.Static)
+	reg            *Registry
+	degraded       bool
+	degradedReason string
+	extras         ServerExtras
+	logLevel       string
 }
 
 func shortSockDir(t *testing.T) string {
@@ -215,8 +216,11 @@ func newHarness(t *testing.T, o harnessOpt) *harness {
 	h.opts = Options{Config: cfg, Registry: reg, Peers: h.peers,
 		ReadUIToken:   func() (string, error) { b, err := os.ReadFile(cfg.Paths.UIToken); return string(b), err },
 		ServerVersion: "0.1.0-test", InstanceID: "inst_01TEST", StartedAt: time.Now().Add(-5 * time.Second)}
-	if o.degraded {
+	if o.degraded || o.degradedReason != "" {
 		h.opts.DegradedReason = "数据文件无法打开"
+		if o.degradedReason != "" {
+			h.opts.DegradedReason = o.degradedReason
+		}
 		h.opts.InstanceID = ""
 	} else {
 		h.opts.Core = core.New(core.Deps{Store: h.store, Config: cfg, Presence: h.presence, Version: "0.1.0-test"})
@@ -504,7 +508,7 @@ func TestP03_ErrorPrecedence(t *testing.T) {
 		{"identity beats params (invalid token)", req(1, "tasks.list", "garbage", badParams), protocol.CodeUnauthenticated},
 		{"identity beats params (removed)", req(1, "tasks.list", removedToken, badParams), protocol.CodeUnauthenticated},
 		{"pending beats params", req(1, "tasks.list", pendingToken, badParams), protocol.CodeClientPendingApproval},
-		{"rejected beats permission", req(1, "items.get", rejectToken, badParams), protocol.CodeClientRejected},
+		{"rejected token beats permission", req(1, "items.get", rejectToken, badParams), protocol.CodeUnauthenticated},
 		{"permission beats params", req(1, "items.get", agentToken, `{"item_id":5}`), protocol.CodeForbidden},
 		{"params alone", req(1, "tasks.list", agentToken, badParams), protocol.CodeBadRequest},
 	}
@@ -966,5 +970,251 @@ func TestL01_ServerLogRedaction(t *testing.T) {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("log lacks %s:\n%s", want, raw)
 		}
+	}
+}
+
+// ---- 评审修复的回归测试 ----
+
+// 请求 id 过长：BAD_REQUEST；连错误信封都放不下时写固定大小的错误信封并断开（§6.1 不发超限的行）。
+func TestP01_ReplyNeverOversized(t *testing.T) {
+	reg := NewRegistry()
+	RegisterCommon(reg)
+	RegisterCall(reg, protocol.MethodLogTail, func(context.Context, *Env, *protocol.LogTailParams) (*protocol.LogTailResult, error) {
+		return nil, protocol.NewError(protocol.CodeInvalidState, strings.Repeat("长", 200))
+	})
+	// 196：带 100 字节 id 的请求放得下（191），带同样 id 的 INTERNAL 错误信封放不下（197）。
+	h := newHarness(t, harnessOpt{reg: reg, cfg: func(c *config.Static) { c.RPCMaxLineBytes = 196 }})
+	c := h.dial()
+	c.send(`{"v":1,"id":"` + strings.Repeat("i", MaxRequestIDBytes+1) + `","method":"hello"}`)
+	r := c.readResp()
+	if errCode(r) != protocol.CodeBadRequest || r.Error.Details[protocol.DetailField] != "id" {
+		t.Fatalf("long id: %+v", r.Error)
+	}
+	id := strings.Repeat("i", 100)
+	c.send(`{"v":1,"id":"` + id + `","method":"log.tail","token":"` + uiToken + `"}`)
+	line := c.readLine()
+	if line == nil || len(line)-1 > 196 {
+		t.Fatalf("reply %d bytes: %s", len(line), line)
+	}
+	var resp protocol.Response
+	if err := json.Unmarshal(line, &resp); err != nil || resp.OK || resp.Error.Code != protocol.CodeInternal {
+		t.Fatalf("fallback reply: %s", line)
+	}
+	c.expectClosed()
+}
+
+// 阻塞方法进行中客户端发来超长行：阻塞方法被结束，随后回 PAYLOAD_TOO_LARGE 并断开（不泄漏连接）。
+func TestP01_OversizedLineDuringBlockingCall(t *testing.T) {
+	reg := NewRegistry()
+	RegisterCommon(reg)
+	RegisterCall(reg, protocol.MethodTasksWait, func(ctx context.Context, _ *Env, _ *protocol.TasksWaitParams) (*protocol.TasksWaitResult, error) {
+		<-ctx.Done()
+		return &protocol.TasksWaitResult{Reason: protocol.WaitTimeout}, nil
+	})
+	streamDone := make(chan struct{})
+	RegisterStream(reg, protocol.MethodSubscribe, func(ctx context.Context, _ *Env, _ *protocol.EmptyParams, _ EventSink) error {
+		<-ctx.Done()
+		close(streamDone)
+		return nil
+	})
+	h := newHarness(t, harnessOpt{reg: reg, cfg: func(c *config.Static) { c.RPCMaxLineBytes = 1024 }})
+
+	c := h.dial()
+	c.send(`{"v":1,"id":"w","method":"tasks.wait","token":"` + agentToken + `","params":{"timeout_s":300}}`)
+	time.Sleep(50 * time.Millisecond)
+	c.send(strings.Repeat("x", 4096))
+	if r := c.readResp(); r.ID != "w" || !r.OK {
+		t.Fatalf("wait reply: %+v", r)
+	}
+	mustCode(t, c.readResp(), protocol.CodePayloadTooLarge)
+	c.expectClosed()
+
+	s := h.dial()
+	if r := s.call(uiToken, protocol.MethodSubscribe, `{}`); !r.OK {
+		t.Fatal(r.Error)
+	}
+	s.send(strings.Repeat("x", 4096))
+	select {
+	case <-streamDone:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("subscribe not ended by oversized line")
+	}
+	s.expectClosed()
+}
+
+// §17.8：连接建立时就按对端进程计数，不发请求的空连接也占名额。
+func TestConn_PerPeerLimitAtAccept(t *testing.T) {
+	h := newHarness(t, harnessOpt{})
+	var conns []*client
+	for i := 0; i < MaxConnsPerClient; i++ {
+		conns = append(conns, h.dial())
+	}
+	time.Sleep(50 * time.Millisecond)
+	h.dial().expectClosed()
+	// 认证之后改按客户端计数，进程的名额随之释放。
+	if r := conns[0].call(agentToken, protocol.MethodStatus, nil); !r.OK {
+		t.Fatal(r.Error)
+	}
+	if r := h.dial().call("", protocol.MethodHello, helloParams); !r.OK {
+		t.Fatalf("slot not released after auth: %+v", r.Error)
+	}
+}
+
+// ---- AM-003 诊断通道 ----
+
+type fakeLocks struct {
+	mu   sync.Mutex
+	held map[string]bool
+}
+
+type fakeLock struct {
+	l    *fakeLocks
+	path string
+}
+
+func (f fakeLock) Release() error {
+	f.l.mu.Lock()
+	defer f.l.mu.Unlock()
+	delete(f.l.held, f.path)
+	return nil
+}
+
+func (l *fakeLocks) try(path string) (platform.Lock, bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.held[path] {
+		return nil, false, nil
+	}
+	l.held[path] = true
+	return fakeLock{l, path}, true, nil
+}
+
+func useFakeLocks(t *testing.T) *fakeLocks {
+	l := &fakeLocks{held: map[string]bool{}}
+	old := diagTryLock
+	diagTryLock = l.try
+	t.Cleanup(func() { diagTryLock = old })
+	return l
+}
+
+func TestAM003_DiagChannel(t *testing.T) {
+	locks := useFakeLocks(t)
+	uid := os.Getuid()
+	dir := filepath.Join(shortSockDir(t), "diag")
+	b, err := BindDiag(dir, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(dir); fi.Mode().Perm() != 0o700 {
+		t.Fatalf("diag dir mode %v", fi.Mode().Perm())
+	}
+	if fi, err := os.Lstat(b.Path()); err != nil || fi.Mode()&os.ModeSocket == 0 || fi.Mode().Perm() != 0o600 ||
+		b.Path() != filepath.Join(dir, "d.sock") {
+		t.Fatalf("diag socket %v %v", fi, err)
+	}
+	if !locks.held[filepath.Join(dir, "loopbackd.lock")] {
+		t.Fatalf("diag lock not held")
+	}
+	// 第二个实例拿不到锁，也不会删掉正在用的 socket。
+	if _, err := BindDiag(dir, uid); err == nil {
+		t.Fatalf("second BindDiag succeeded")
+	}
+	if _, err := os.Lstat(b.Path()); err != nil {
+		t.Fatalf("socket removed by loser: %v", err)
+	}
+
+	cfg := config.Defaults()
+	opts := DiagServerOptions(cfg, "0.1.0-test", "数据目录不属于本用户", "/Users/x/Library/Application Support/Loopback")
+	opts.Peers = &fakePeers{uid: platform.SelfUID(), pid: 1, bundles: map[int32]string{}}
+	srv, err := NewServerWith(opts, ServerExtras{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(context.Background(), b.Listener()) }()
+	h := &harness{t: t, sock: b.Path()}
+	c := h.dial()
+	r := c.call("", protocol.MethodHello, helloParams)
+	if !r.OK || !strings.Contains(string(r.Result), `"instance_id":null`) || !strings.Contains(string(r.Result), `"mode":"degraded"`) {
+		t.Fatalf("diag hello: %+v %s", r.Error, r.Result)
+	}
+	var st protocol.StatusResult
+	if err := protocol.DecodeWire(c.call(agentToken, protocol.MethodStatus, nil).Result, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode != protocol.ModeDegraded || st.Healthy || st.DegradedReason == nil ||
+		*st.DegradedReason != "数据目录不属于本用户（/Users/x/Library/Application Support/Loopback）" || st.Counts != nil {
+		t.Fatalf("diag status: %+v", st)
+	}
+	for _, m := range []protocol.Method{protocol.MethodTasksList, protocol.MethodClientsRegister, protocol.MethodSubscribe, protocol.MethodItemsGet} {
+		mustCode(t, c.call(uiToken, m, `{}`), protocol.CodeStorageUnavailable)
+	}
+	if err := srv.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if locks.held[filepath.Join(dir, "loopbackd.lock")] {
+		t.Fatalf("lock not released")
+	}
+}
+
+func TestAM003_DiagDirUnsafe(t *testing.T) {
+	useFakeLocks(t)
+	uid := os.Getuid()
+	base := shortSockDir(t)
+	wide := filepath.Join(base, "wide")
+	if err := os.Mkdir(wide, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(base, "real")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	notDir := filepath.Join(base, "file")
+	if err := os.WriteFile(notDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, dir := range map[string]string{"0755": wide, "symlink": link, "file": notDir} {
+		if _, err := BindDiag(dir, uid); !errors.Is(err, ErrDiagUnsafe) {
+			t.Errorf("%s: want ErrDiagUnsafe, got %v", name, err)
+		}
+	}
+	// 别人的目录。
+	if _, err := BindDiag(real, uid+1); !errors.Is(err, ErrDiagUnsafe) {
+		t.Errorf("foreign uid: %v", err)
+	}
+	if fi, _ := os.Stat(wide); fi.Mode().Perm() != 0o755 {
+		t.Errorf("unsafe dir was modified: %v", fi.Mode().Perm())
+	}
+	if DiagDir(501) != "/tmp/loopback-501-diag" || NewDiagPaths(501).Socket != "/tmp/loopback-501-diag/d.sock" ||
+		NewDiagPaths(501).Lock != "/tmp/loopback-501-diag/loopbackd.lock" || DiagExitCode != 78 {
+		t.Errorf("diag paths")
+	}
+}
+
+// 回退目录只校验不修正；正常 socket 的目录由服务收紧（§14.1、AM-003）。
+func TestAM003_ListenFallbackDirIsCheckedNotFixed(t *testing.T) {
+	base := shortSockDir(t)
+	wide := filepath.Join(base, "wide")
+	if err := os.Mkdir(wide, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Listen(filepath.Join(wide, "s.sock"), true); err == nil {
+		t.Fatalf("fallback dir with 0755 accepted")
+	}
+	if fi, _ := os.Stat(wide); fi.Mode().Perm() != 0o755 {
+		t.Fatalf("fallback dir modified")
+	}
+	if _, err := os.Lstat(filepath.Join(wide, "s.sock")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("socket created in unsafe fallback dir")
 	}
 }
