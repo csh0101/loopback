@@ -1,6 +1,6 @@
 # 回环（Loopback）规格说明
 
-Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-014）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
+Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-015）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
 
 Purpose: 定义「回环」：一个 macOS 菜单栏应用加一个本机常驻任务服务，专门管理“还没闭环的事”。它把消息来源里的事情变成事项，供外部智能体通过命令行领取、执行、提问和提交成果；只有用户验收后，事项才算闭环。
 
@@ -813,8 +813,8 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 `subscribe` 先发一组快照事件，再发增量事件：
 
 1. `snapshot.begin {rev, counts: Counts}`：`rev` 等于开始读取时的 `event_cursor`。快照内容在一个只读事务里读出，读取时刻对应 `rev`。
-2. 若干条 `snapshot.items {items: ItemView[]}`：包含所有未闭环事项，以及最近 50 条已闭环事项。每片不超过 200 条，且序列化后不超过 512 KiB。
-3. `snapshot.meta {clients: ClientView[], sources: SourceView[], routes: [{source_id, client_id}], settings: Settings, service: ServiceView, log: LogLine[] /*最近 100 条*/}`。
+2. 若干条 `snapshot.items {items: ItemView[]}`：包含所有未闭环事项，以及最近 50 条已闭环事项。已解决（resolved）的提醒不在快照里（AM-015）。每片不超过 200 条，且序列化后不超过 512 KiB。
+3. `snapshot.meta {clients: ClientView[], sources: SourceView[], routes: [{source_id, client_id}], settings: Settings, service: ServiceView, log: LogLine[] /*最近 100 条*/}`。`clients` 包含全部 `pending`、`approved`，以及最近更新的 50 条 `rejected`、`expired`；`sources` 包含 `status=removed` 的来源，由 App 自行隐藏。整行超出上限时，先从最旧的 `log` 开始裁剪（AM-015）。
 4. `snapshot.end {rev}`。
 5. 之后是增量事件，`seq > rev`。同一个事务产生的多条增量共享同一个 `seq`：事务之间严格递增，事务之内相等，按推送顺序依次应用。客户端只能丢弃 `seq ≤ rev` 的事件，MUST NOT 按“`seq` 不大于上一条”来丢弃（AM-002）。`subscribe` 本身先回一个 `{ok:true,result:{}}` 的成功信封，再推事件；快照事件的 `seq` 等于 `rev`。快照读取期间产生的增量先由服务缓冲，`snapshot.end` 之后再发。
 
@@ -835,6 +835,8 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 
 - 每个订阅连接的发送缓冲上限为 `rpc.subscriber_buffer`（默认 1000 条）。溢出时服务断开该连接，App 重连后重新获取快照。
 - 同时存在多个 UI 订阅时，`notify` 只推给最近建立的那一个（App 本来也是单实例，见 §3.6）。
+- `notify` 事件的 `seq` 取 max(意图的 seq, 该订阅已发出的最大 seq, rev+1)，所以重连后补推的离开期间通知不会被客户端当作旧事件丢弃。`notify` 不属于读模型，不受“事务内相等”的约束（AM-015）。
+- `data.clear` 成功后，服务断开全部订阅，App 重新订阅取得新快照（AM-015）。
 
 ### 6.7 Event Cursor
 
@@ -1639,7 +1641,7 @@ App、服务、CLI 三端 MUST 使用同一份路径解析代码（Go 端实现�
   - 字段：`ts`、`level`、`msg`，以及 `method`、`client`、`request_id`、`item_id`、`code`、`duration_ms`。
   - MUST NOT 记录 token、租约、App Secret、配对码、重新发放凭据的码、消息正文、回答、打回意见、回复正文（CR-3，以及 L-01 测试）。可以记录事项标题。
   - 第三方 SDK 的日志经脱敏适配器输出。
-- **活动记录**（EventLog）：给人看的中文短句，例如「codex 领取 task_004」「task_001 已创建（飞书）」「路由：飞书 → cindy」「cindy 已离线，任务已保留」「本地任务服务已暂停领取」。最多保留 500 条，通过 `log.tail`（UI）和 snapshot 提供，匿名调用不可见。
+- **活动记录**（EventLog）：给人看的中文短句，例如「codex 领取 task_004」「task_001 已创建（飞书）」「路由：飞书 → cindy」「cindy 已离线，任务已保留」「本地任务服务已暂停领取」。最多保留 500 条（写入新记录的同一事务里删除更早的记录，AM-015），通过 `log.tail`（UI）和 snapshot 提供，匿名调用不可见。
 - **`loopbackctl status`**：匿名调用只显示健康状态（运行中或降级、版本、运行时长）。用已注册身份调用时，另外显示：是否接受新任务、socket、数据目录、各分组计数、智能体在线情况、来源状态，降级时给出原因。
 - **App 的连接状态**：已连接；连接中（指数退避 0.5 秒到 10 秒）；未运行（横幅）；后台服务被禁用（§3.6）；版本不匹配（§6.9）。
 

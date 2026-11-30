@@ -216,3 +216,15 @@
 | P15 评审：冻结的 `cli.EmitTask`、`EmitTaskLease` 不转义 | 由主控标为弃用 | 两个方法加 `Deprecated` 注释，指向 commands 包的安全输出；它们只剩 cli 自身的测试在用，基础层下次开放变更时删除。 |
 | P15 评审：transport 内部重试与命令层重连的时长计算 | 保持现状 | `next --wait`、`tasks wait` 的总时长在命令层计算；transport 在一次 Call 内部的发送前退避和重放共用这次 Call 的截止时间。已登记到 IMPLEMENTATION.md。 |
 | 主控：CLI 主程序空导入 | 已处理 | `cmd/loopbackctl/main.go` 已补 `_ ".../internal/cli/commands"`（AM-002 P00-14）。 |
+
+## 主控裁决（AM-015，2026-12-01，P13 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P13-1 loopbackd 接线 | 同意，由主控在合并 P13 时接线 | `pol.SetPusher(rpc.NotifyPusher(c))`；日志文件存在时 `rpc.DataClearLogPurge = r.logFile.Purge`；`slog.SetDefault(r.log)`。启动时不调用 `core.RetentionPass`，见下一条。 |
+| P13-2 保留期清理由谁调度 | 只由 P10 负责 | PACKAGES 把“保留期的持久化调度”分给 P10，P10 已实现：启动时执行一次，之后每天本地 03:30，状态存在 `next_retention_at`。P13 在 `core/datalife.go` 里另写了一套（`RetentionDue`、`RunRetentionIfDue`、`RetentionPass`、`NextRetentionAt`、`RetentionSpec`、`RetentionDays`），两套共用同一个 Meta 键，交给 P13 评审删除。`core.DataLife` 只负责归档、导出与清除全部数据。 |
+| P13-3 反向操作撤销的 inverse 格式 | 同意 | `route_add`、`route_remove`：`{source_id, client_id}`，动作没有改变任何东西时另带 `noop:true`，撤销时什么都不做；`set_accepting`：`{accepting: 动作前的值}`。P08 的 `Undo.Apply` 按此执行。 |
+| P13-4 notify 的 seq | 同意 | §6.6 补注：取 max(意图的 seq, 该订阅已发出的最大 seq, rev+1)。 |
+| P13-5 快照范围 | 同意 | §6.6 补注：快照不含已解决的提醒；SourceView 包含 `status=removed`，由 App 隐藏；`data.clear` 后服务断开全部订阅，App 重新订阅。 |
+| P13-6 snapshot.meta 可能超出行长 | 限制客户端列表，不分片 | `clients` 包含全部 pending、approved，以及最近更新的 50 条 rejected、expired；仍超长时，先从最旧的 log 开始裁剪（§6.6 补注）。交给 P13 评审落实。 |
+| P13-7 活动记录 500 条上限没有执行 | 同意，交给 P13 评审 | `store` 的 `AppendEventLog` 在同一事务里删除第 500 条之前的记录（主控授权 P13 评审修改 `server/internal/store/tx.go` 中的这一处，并补测试）。 |
