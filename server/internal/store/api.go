@@ -13,7 +13,7 @@ import (
 )
 
 // SchemaVersion 是本程序支持的最高数据库版本（SPEC §13.2）。由 P01 维护。
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 // 错误（SPEC §16 F8、F9）。调用方用 errors.Is 判断。
 var (

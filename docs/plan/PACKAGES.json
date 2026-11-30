@@ -326,6 +326,56 @@
       ]
     },
     {
+      "wave": "1i",
+      "mode": "第 1 波收尾的集成包，与 P03 并行",
+      "packages": [
+        {
+          "id": "I1",
+          "title": "loopbackd 接线与第 1 波整合",
+          "spec_sections": [
+            "§3.6",
+            "§6.1",
+            "§14.1",
+            "§15",
+            "§16 F7 F8",
+            "§18.1",
+            "AM-003",
+            "AM-006"
+          ],
+          "owns": [
+            "server/cmd/loopbackd/**",
+            "server/e2e/daemon_*",
+            "server/internal/store/api.go（仅 ErrUnavailable、Artifact.OrphanedAt）",
+            "server/internal/store/migrate.go（迁移 v3）",
+            "server/internal/store/db.go（Open 错误映射）",
+            "server/internal/rpc/server.go（发出行长上限）"
+          ],
+          "depends_on": [
+            "P01",
+            "P02",
+            "P04",
+            "P05"
+          ],
+          "deliverables": [
+            "按 §18.1 的顺序接好 loopbackd：配置 → flock → 打开数据库 → 迁移 → ui.token → 绑定 socket → 服务",
+            "降级与诊断通道（AM-003）",
+            "服务日志与 SDK 日志适配器",
+            "校验已存在的 ui.token：属于本用户、0600、普通文件、不是符号链接",
+            "store.ErrUnavailable 及其降级原因",
+            "Artifact.OrphanedAt 与迁移 v3",
+            "服务端发出的行不超过 1 MiB",
+            "起真实 loopbackd 进程的端到端测试"
+          ],
+          "tests": [
+            "D-08（真实进程）",
+            "F7、F8 的真实进程测试",
+            "AM-003 诊断通道的真实进程测试（含退出码 78）",
+            "日志落盘与脱敏的抽查"
+          ]
+        }
+      ]
+    },
+    {
       "wave": "2",
       "mode": "并行",
       "packages": [

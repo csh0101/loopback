@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -197,6 +198,14 @@ func (t *readTx) metaInt(key string) (int64, error) {
 
 // SetMeta 写入 Meta 键（SPEC §4.1.12）。
 func (t *writeTx) SetMeta(key, value string) error {
+	switch key {
+	case MetaSchemaVersion, MetaInstanceID, MetaNextItemSeq, MetaEventCursor:
+		return fmt.Errorf("store: %s is managed by the store", key)
+	}
+	return t.setMeta(key, value)
+}
+
+func (t *writeTx) setMeta(key, value string) error {
 	_, err := t.q.ExecContext(t.ctx, `INSERT INTO meta(key, value) VALUES (?, ?)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 	return mapErr(err)
@@ -204,11 +213,25 @@ func (t *writeTx) SetMeta(key, value string) error {
 
 // NextItemSeq 分配新的事项序号（SPEC §4.2：永不复用）。
 func (t *writeTx) NextItemSeq() (int64, error) {
+	n, err := t.advanceItemSequence()
+	if err != nil {
+		return 0, err
+	}
+	if _, err := t.q.ExecContext(t.ctx, `INSERT INTO reserved_item_seqs(seq) VALUES (?)`, n); err != nil {
+		return 0, mapErr(err)
+	}
+	return n, nil
+}
+
+func (t *writeTx) advanceItemSequence() (int64, error) {
 	n, err := t.metaInt(MetaNextItemSeq)
 	if err != nil {
 		return 0, err
 	}
-	if err := t.SetMeta(MetaNextItemSeq, strconv.FormatInt(n+1, 10)); err != nil {
+	if n <= 0 || n == math.MaxInt64 {
+		return 0, fmt.Errorf("%w: item sequence exhausted or invalid", ErrCorrupt)
+	}
+	if err := t.setMeta(MetaNextItemSeq, strconv.FormatInt(n+1, 10)); err != nil {
 		return 0, err
 	}
 	return n, nil
@@ -226,7 +249,13 @@ func (t *writeTx) Savepoint(fn func(tx WriteTx) error) error {
 	}
 	t.spDepth++
 	name := "sp" + strconv.Itoa(t.spDepth)
-	defer func() { t.spDepth-- }()
+	defer func() {
+		t.spDepth--
+		if p := recover(); p != nil {
+			t.poison = errors.New("store: panic in savepoint")
+			panic(p)
+		}
+	}()
 	if _, err := t.q.ExecContext(t.ctx, "SAVEPOINT "+name); err != nil {
 		return mapErr(err)
 	}
@@ -369,6 +398,12 @@ func scanItem(r scanner) (*Item, error) {
 
 // itemArgs 返回与 itemCols 顺序一致的参数。
 func itemArgs(it *Item) ([]any, error) {
+	if it.Kind == protocol.KindAlert && (it.Alert == nil || it.Alert.Code == "") {
+		return nil, errors.New("store: missing alert identity")
+	}
+	if it.RefKey != "" && (it.Origin.SourceID == nil || *it.Origin.SourceID == "") {
+		return nil, errors.New("store: missing source for ref key")
+	}
 	origin, err := toJSON(it.Origin)
 	if err != nil {
 		return nil, err
@@ -530,8 +565,9 @@ func (t *readTx) CountGroups() (protocol.Counts, error) {
 
 // InsertItem 插入事项（SPEC §4.1.1）。it.Seq 为 0 时自动分配；next_item_seq 始终保持大于已用的最大序号（§4.2）。
 func (t *writeTx) InsertItem(it *Item) error {
+	reserved := false
 	if it.Seq == 0 {
-		seq, err := t.NextItemSeq()
+		seq, err := t.advanceItemSequence()
 		if err != nil {
 			return err
 		}
@@ -541,8 +577,19 @@ func (t *writeTx) InsertItem(it *Item) error {
 		if err != nil {
 			return err
 		}
+		if it.Seq < 0 || it.Seq == math.MaxInt64 {
+			return errors.New("store: invalid item sequence")
+		}
+		if it.Seq < next {
+			if err := t.q.QueryRowContext(t.ctx, `SELECT EXISTS(SELECT 1 FROM reserved_item_seqs WHERE seq=?)`, it.Seq).Scan(&reserved); err != nil {
+				return mapErr(err)
+			}
+			if !reserved {
+				return ErrDuplicate
+			}
+		}
 		if it.Seq >= next {
-			if err := t.SetMeta(MetaNextItemSeq, strconv.FormatInt(it.Seq+1, 10)); err != nil {
+			if err := t.setMeta(MetaNextItemSeq, strconv.FormatInt(it.Seq+1, 10)); err != nil {
 				return err
 			}
 		}
@@ -556,6 +603,11 @@ func (t *writeTx) InsertItem(it *Item) error {
 		VALUES (`+strings.Repeat("?,", 37)+`?)`, args...)
 	if err != nil {
 		return mapErr(err)
+	}
+	if reserved {
+		if _, err := t.q.ExecContext(t.ctx, `DELETE FROM reserved_item_seqs WHERE seq=?`, it.Seq); err != nil {
+			return mapErr(err)
+		}
 	}
 	t.changes.MarkItem(it.Seq)
 	return nil
@@ -1530,6 +1582,18 @@ func (t *writeTx) PutIdempotency(r *IdempotencyRecord) error {
 	var result any
 	if r.Result != nil {
 		result = string(r.Result)
+		if !r.IsError && (r.Method == protocol.MethodTasksClaim || r.Method == protocol.MethodTasksTrack) {
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(r.Result, &fields); err != nil || fields == nil {
+				return errors.New("store: expected claim/track result object")
+			}
+			fields["lease"] = json.RawMessage(`""`)
+			redacted, err := json.Marshal(fields)
+			if err != nil {
+				return err
+			}
+			result = string(redacted)
+		}
 	}
 	_, err := t.q.ExecContext(t.ctx, `INSERT INTO idempotency(client_key, request_id, method, params_sha256, result, is_error,
 		created_at) VALUES (?,?,?,?,?,?,?)`, r.ClientKey, r.RequestID, string(r.Method), r.ParamsSHA256, result,

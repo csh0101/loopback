@@ -516,33 +516,24 @@ func TestTx_ContextCanceledBeforeWrite(t *testing.T) {
 	}
 }
 
-// TestTx_QuietWrite：WriteQuiet 不推进 event_cursor、不调用回调（AM-002 P00-05 heartbeat 节流落库）。
-func TestTx_QuietWrite(t *testing.T) {
+func TestTx_Heartbeat(t *testing.T) {
 	st := newStore(t)
 	called := 0
 	st.SetAfterCommit(func(Commit) { called++ })
-	mustWrite(t, st, func(tx WriteTx) error { return nil })
-	var q QuietWriter = st
-	if err := q.WriteQuiet(context.Background(), func(tx WriteTx) error {
-		if tx.Cursor() != 1 {
-			t.Fatalf("quiet cursor = %d", tx.Cursor())
-		}
-		return tx.SetMeta("last_seen", "x")
-	}); err != nil {
+	mustWrite(t, st, func(tx WriteTx) error { return tx.InsertClient(&Client{ID: "cli_1", CreatedAt: t0}) })
+	if err := st.TouchLastSeen(context.Background(), "cli_1", t0); err != nil {
 		t.Fatal(err)
 	}
 	mustRead(t, st, func(tx ReadTx) error {
-		if tx.Cursor() != 1 {
-			t.Fatalf("cursor = %d", tx.Cursor())
+		cl, err := tx.Client("cli_1")
+		if err != nil {
+			return err
 		}
-		if v, _, _ := tx.Meta("last_seen"); v != "x" {
-			t.Fatal("quiet write lost")
+		if tx.Cursor() != 1 || called != 1 || cl.LastSeenAt == nil || !cl.LastSeenAt.Equal(t0) {
+			t.Fatalf("heartbeat: cursor %d, callbacks %d, last seen %v", tx.Cursor(), called, cl.LastSeenAt)
 		}
 		return nil
 	})
-	if called != 1 {
-		t.Fatalf("callbacks = %d", called)
-	}
 }
 
 // TestTx_Closed：关闭后读写返回错误，重复关闭无害。

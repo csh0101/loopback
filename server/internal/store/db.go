@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -22,12 +23,9 @@ const BusyTimeoutMS = 5000
 // readPoolSize 是并发只读连接的上限（SPEC §13.1「读操作可以并发」）。
 const readPoolSize = 16
 
-// QuietWriter 是 Store 的可选扩展（AM-002 P00-05：heartbeat 的节流落库不推进 event_cursor）。
-// WriteQuiet 与 Write 走同一个单写入通道，但提交时不推进 event_cursor、不调用提交回调；
-// 期间 tx.Cursor() 返回当前已提交的值。只用于不产生任何用户可见变化的写入（例如 last_seen_at 节流）。
-// 调用方用类型断言取得：if q, ok := st.(store.QuietWriter); ok { ... }。
-type QuietWriter interface {
-	WriteQuiet(ctx context.Context, fn func(tx WriteTx) error) error
+// PresenceWriter persists a throttled heartbeat without publishing a revision (SPEC §6.3, AM-002).
+type PresenceWriter interface {
+	TouchLastSeen(ctx context.Context, clientID string, at time.Time) error
 }
 
 // sqlStore 是 Store 的 SQLite 实现（SPEC §5 第 1–7 步、§13.1）。
@@ -46,7 +44,7 @@ type sqlStore struct {
 }
 
 var _ Store = (*sqlStore)(nil)
-var _ QuietWriter = (*sqlStore)(nil)
+var _ PresenceWriter = (*sqlStore)(nil)
 
 // fileURI 把路径转成 SQLite URI 文件名，路径中的空格、?、#、% 都被转义（SPEC §14.1 data_dir 可含空格）。
 func fileURI(path string) (string, error) {
@@ -58,8 +56,8 @@ func fileURI(path string) (string, error) {
 }
 
 // dsn 组装连接串（SPEC §13.1）：busy_timeout=5000ms、外键、secure_delete=ON、synchronous=FULL；
-// wal=true 时开启 WAL；readOnly=true 时连接设为 query_only。
-func dsn(path string, wal, readOnly bool) (string, error) {
+// readOnly=true 时以只读模式打开。
+func dsn(path string, readOnly bool) (string, error) {
 	uri, err := fileURI(path)
 	if err != nil {
 		return "", err
@@ -69,10 +67,8 @@ func dsn(path string, wal, readOnly bool) (string, error) {
 	q.Add("_pragma", "foreign_keys(1)")
 	q.Add("_pragma", "secure_delete(ON)")
 	q.Add("_pragma", "synchronous(FULL)")
-	if wal {
-		q.Add("_pragma", "journal_mode(WAL)")
-	}
 	if readOnly {
+		q.Set("mode", "ro")
 		q.Add("_pragma", "query_only(1)")
 	}
 	return uri + "?" + q.Encode(), nil
@@ -95,7 +91,7 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 	target := len(migs)
 
 	// 第一步：不改动文件，先做 quick_check 与版本检查（§16 F8：不覆盖、不删除原文件；§13.2 版本过新拒绝写入）。
-	version, fresh, err := probe(ctx, opts.Path)
+	version, fresh, err := probe(ctx, opts.Path, target)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +109,7 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 	}
 	// §17.2：数据文件只给本用户读写；已有文件也收紧（尽力而为，-wal/-shm 随主文件权限创建）。
 	_ = os.Chmod(opts.Path, 0o600)
-	wdsn, err := dsn(opts.Path, true, false)
+	wdsn, err := dsn(opts.Path, false)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
 	}
@@ -135,10 +131,6 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 		wdb.Close()
 		return nil, e
 	}
-	var mode string
-	if err := wconn.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
-		return fail(fmt.Errorf("%w: journal_mode=%q: %v", ErrCorrupt, mode, err))
-	}
 
 	if version < target {
 		if !fresh {
@@ -152,7 +144,12 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 		}
 	}
 
-	rdsn, err := dsn(opts.Path, false, true)
+	var mode string
+	if err := wconn.QueryRowContext(ctx, "PRAGMA journal_mode=WAL").Scan(&mode); err != nil || mode != "wal" {
+		return fail(fmt.Errorf("%w: journal_mode=%q: %v", ErrCorrupt, mode, err))
+	}
+
+	rdsn, err := dsn(opts.Path, true)
 	if err != nil {
 		return fail(fmt.Errorf("%w: %v", ErrCorrupt, err))
 	}
@@ -171,7 +168,7 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 
 // probe 以只读方式打开数据库做 PRAGMA quick_check，返回 user_version 以及是否为全新的空库（SPEC §16 F8、§13.2）。
 // 只读连接不会写主文件（关闭时也不会把 WAL checkpoint 回主文件），所以损坏或版本过新的文件保持原样。
-func probe(ctx context.Context, path string) (version int, fresh bool, err error) {
+func probe(ctx context.Context, path string, target int) (version int, fresh bool, err error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return 0, true, nil
 	} else if err != nil {
@@ -214,11 +211,28 @@ func probe(ctx context.Context, path string) (version int, fresh bool, err error
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return 0, false, fmt.Errorf("%w: user_version: %v", ErrCorrupt, err)
 	}
+	if version < 0 {
+		return 0, false, fmt.Errorf("%w: negative database version %d", ErrCorrupt, version)
+	}
+	if version > 0 && version <= target {
+		var storedVersion int
+		var instance string
+		var next, maxSeq, cursor int64
+		err := db.QueryRowContext(ctx, `SELECT (SELECT value FROM meta WHERE key='schema_version'),
+			(SELECT value FROM meta WHERE key='instance_id'), (SELECT value FROM meta WHERE key='next_item_seq'),
+			(SELECT coalesce(max(seq),0) FROM items), (SELECT value FROM meta WHERE key='event_cursor')`).Scan(&storedVersion, &instance, &next, &maxSeq, &cursor)
+		if err != nil || storedVersion != version || instance == "" || next <= maxSeq || cursor < 0 {
+			return 0, false, fmt.Errorf("%w: inconsistent database metadata (version %d): %v", ErrCorrupt, version, err)
+		}
+	}
 	var n int
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master").Scan(&n); err != nil {
 		return 0, false, fmt.Errorf("%w: sqlite_master: %v", ErrCorrupt, err)
 	}
-	return version, version == 0 && n == 0, nil
+	if version == 0 && n != 0 {
+		return 0, false, fmt.Errorf("%w: unversioned nonempty database", ErrCorrupt)
+	}
+	return version, version == 0, nil
 }
 
 // SetAfterCommit 登记提交回调（SPEC §6.6 第 5 步、§18.4）。
@@ -254,9 +268,13 @@ func (s *sqlStore) Write(ctx context.Context, fn func(tx WriteTx) error) (Commit
 	return s.write(ctx, fn, false)
 }
 
-// WriteQuiet 见 QuietWriter（AM-002 P00-05）。
-func (s *sqlStore) WriteQuiet(ctx context.Context, fn func(tx WriteTx) error) error {
-	_, err := s.write(ctx, fn, true)
+// TouchLastSeen updates only the heartbeat field on the serialized writer (SPEC §6.3).
+func (s *sqlStore) TouchLastSeen(ctx context.Context, clientID string, at time.Time) error {
+	_, err := s.write(ctx, func(w WriteTx) error {
+		t := w.(*writeTx)
+		res, err := t.q.ExecContext(t.ctx, `UPDATE clients SET last_seen_at = ? WHERE id = ?`, fmtTime(at), clientID)
+		return affected(res, err)
+	}, true)
 	return err
 }
 
@@ -282,10 +300,14 @@ func (s *sqlStore) write(ctx context.Context, fn func(tx WriteTx) error, quiet b
 		return Commit{}, mapErr(err)
 	}
 	tx := &writeTx{s: s}
+	defer func() { tx.poison = sql.ErrTxDone }()
 	tx.readTx = readTx{ctx: bg, q: &guard{c: s.wconn, t: tx}}
 	cur, err := tx.metaInt(MetaEventCursor)
 	if err != nil {
 		return Commit{}, tx.failure(err)
+	}
+	if cur < 0 || cur == math.MaxInt64 {
+		return Commit{}, fmt.Errorf("%w: invalid event cursor", ErrCorrupt)
 	}
 	if quiet {
 		tx.cursor = cur
@@ -303,7 +325,7 @@ func (s *sqlStore) write(ctx context.Context, fn func(tx WriteTx) error, quiet b
 	}
 	if !quiet {
 		// §5 第 6 步：推进全局事件序号。
-		if err := tx.SetMeta(MetaEventCursor, strconv.FormatInt(tx.cursor, 10)); err != nil {
+		if err := tx.setMeta(MetaEventCursor, strconv.FormatInt(tx.cursor, 10)); err != nil {
 			return Commit{}, tx.failure(err)
 		}
 	}
@@ -316,6 +338,7 @@ func (s *sqlStore) write(ctx context.Context, fn func(tx WriteTx) error, quiet b
 		return Commit{}, tx.failure(mapErr(err))
 	}
 	open = false
+	tx.poison = sql.ErrTxDone
 	if quiet {
 		return Commit{}, nil
 	}

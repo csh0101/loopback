@@ -1,6 +1,6 @@
 # 回环（Loopback）规格说明
 
-Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-005）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
+Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-008）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
 
 Purpose: 定义「回环」：一个 macOS 菜单栏应用加一个本机常驻任务服务，专门管理“还没闭环的事”。它把消息来源里的事情变成事项，供外部智能体通过命令行领取、执行、提问和提交成果；只有用户验收后，事项才算闭环。
 
@@ -441,12 +441,14 @@ docs/IMPLEMENTATION.md  docs/contracts/amendments.md
 | T17 | 稍后（`items.snooze`） | ui | `waiting_input`、`awaiting_review`、`todo`、`alert_open` | `snoozed` | 记录 `resume_state`；保留 `holder` 和租约 | `item.snoozed`「搁置：<label>」 |
 | T18 | 现在处理（`items.wake`）或到点 | ui / system | `snoozed` | `resume_state` | 到点唤醒由服务执行，并产生通知（§12） | `item.woken`「移回「需要你」」 |
 | T19 | 现在处理（`items.wake`） | ui | `waiting_on` | `todo` | `kind` 改为 self | `item.woken` |
-| T20 | 重新打开（`items.reopen`） | ui | `done` | 有成果 → `awaiting_review`；`kind=task` 但没有成果 → `pending`（清空 `assignee`）；其余 → `todo` | 回到 `awaiting_review` 时，`holder` 恢复为 `executor` | `item.reopened`「你重新打开了事项」 |
+| T20 | 重新打开（`items.reopen`） | ui | `done` | 有成果且 `executor` 非空 → `awaiting_review`；`kind=task` 但没有成果，或有成果但 `executor` 为空 → `pending`（清空 `assignee`，不清空 `executor`）；其余 → `todo` | 回到 `awaiting_review` 时，`holder` 恢复为 `executor`（AM-008） | `item.reopened`「你重新打开了事项」 |
 | T21 | 系统提醒产生 | system | — | `alert_open` | 满足 I-10；重复产生时只更新内容 | `alert.raised`，文案见 §9.6 |
 | T22 | 系统提醒解决 | system | `alert_open`，或 `resume_state=alert_open` 的 `snoozed` | `resolved` | 触发条件见 §9.6 | `alert.resolved`「已恢复」或「已同意接入」「已拒绝接入」 |
-| T23 | 移除智能体记录（`clients.remove`） | ui | 它持有或被指派的事项 | 见右 | `in_progress`、`waiting_input`（含相应的 `snoozed`）→ `pending`，清空 holder、assignee、搁置，租约以 `client_removed` 结束；被指派给它的 `pending` → 清空 assignee；`awaiting_review`（含相应的 `snoozed`）保持不变，执行者显示为「X（已移除）」；删除含它的路由 | `task.holder_removed`「X 的记录已移除，任务回到待领取」 |
+| T23 | 移除智能体记录（`clients.remove`） | ui | 它持有或被指派的事项 | 见右 | `in_progress`、`waiting_input`（含相应的 `snoozed`）→ `pending`，清空 holder、assignee、搁置，租约以 `client_removed` 结束；被指派给它的 `pending` → 清空 assignee；`awaiting_review`（含相应的 `snoozed`）保持不变，执行者显示为「X（已移除）」；`executor` 一律保留（AM-008）；删除含它的路由 | `task.holder_removed`「X 的记录已移除，任务回到待领取」 |
 | T24 | 不需要处理（`items.dismiss`） | ui | `pending`、`in_progress`、`waiting_input`（含相应的 `snoozed`） | `done` | `close_reason=dismissed`；有租约时以 `dismissed` 结束；清空 `holder`，保留 `executor` | `item.dismissed`「你标记为不需要处理」 |
 | T25 | 等待对方（`items.push kind=wait`） | source | — | `waiting_on` | `wait_on_label` 必填 | `item.created`「等待 <label> 回复」 |
+
+**未回答的问题（AM-008）**：只有 T12（提交）和 T10（再次提问）撤回未回答的 Exchange。T13、T14、T23、T24 不撤回，以便撤销这些转换后还能继续回答；遗留的问题在下一次 `tasks.ask` 或 `tasks.submit` 时撤回。`ItemView.question` 只在事项处于 `waiting_input`（含相应的 `snoozed`）时非空。
 
 **搁置中的事项被智能体操作**：事项处于 `snoozed`、`resume_state=waiting_input`，持有者用有效租约调用方法时，前置条件按 `waiting_input` 判断：
 
@@ -550,7 +552,7 @@ eligible(item, A) :=
 
 ### 5.10 Error Precedence
 
-同一个请求可能同时命中多种错误。服务按以下顺序检查，返回第一个命中的：
+同一个请求可能同时命中多种错误。服务按以下顺序检查，返回第一个命中的。降级模式下（包括诊断通道），第 1 级之后，除 `hello`、`status` 外一律返回 `STORAGE_UNAVAILABLE`。被拒绝客户端的 token 视为作废，按第 2 级的 `UNAUTHENTICATED` 处理；`CLIENT_REJECTED` 只由 `clients.register` 对已被拒绝的名字返回（AM-006）：
 
 1. 帧和信封：`PAYLOAD_TOO_LARGE`、`BAD_REQUEST`（JSON 不合法）、`UNSUPPORTED_VERSION`、`METHOD_NOT_FOUND`；
 2. 身份：`UNAUTHENTICATED`、`CLIENT_PENDING_APPROVAL`、`CLIENT_REJECTED`；
@@ -591,6 +593,7 @@ eligible(item, A) :=
 - 帧格式：NDJSON，每行一个 UTF-8 JSON 对象，以 `\n` 结尾。
   - 两个方向的单行都不得超过 `rpc.max_line_bytes`（默认 1 MiB）。客户端发来超限的行，服务返回 `PAYLOAD_TOO_LARGE` 并断开。
   - 服务端的结果可能超限时，必须分页或分片（§6.6、`items.archive`、`data.export`），MUST NOT 发出超限的行。
+  - `rpc.max_line_bytes` 只约束服务端接收；服务端发出的行不超过协议默认值 1 MiB，App 固定按 1 MiB 接收（AM-006）。
 - 一个连接上的请求按顺序处理、按顺序回复。`tasks.wait`、`clients.wait_approval`、`subscribe` 会一直占住当前连接，客户端要同时做别的事时 MUST 另开连接。
 - 空闲 60 秒没有请求的连接，服务 MAY 关闭；正在等待或订阅的连接不算空闲。
 
@@ -604,6 +607,7 @@ eligible(item, A) :=
 ```
 
 - 接收方 MUST 忽略未知字段。客户端 MUST 按 `code` 分支，不得按 `message` 分支。
+- 信封 `id` 不超过 128 个 UTF-8 字节，超出时返回 `BAD_REQUEST`（field=`id`），回复的 id 为空串（AM-006）。
 - 所有变更方法成功时，`result.cursor` 等于该事务提交后的全局 `event_cursor`（§6.7）。
 
 ### 6.3 Principals, Registration and Approval
@@ -711,10 +715,13 @@ type TaskView = {                // 给智能体用，不含 self/wait/alert 类
 type ClientView = { id: string; kind: "agent" | "source"; name: string; display_name: string; letter: string
   state: "pending" | "approved" | "rejected" | "expired"; online: boolean | null; last_seen_at: Time | null
   held_count: number; tracked_open_count: number; created_at: Time; approved_at: Time | null }
+  // tracked_open_count：它自登记、有效状态为 in_progress、waiting_input、awaiting_review 的事项数（搁置中的按 resume_state 计，AM-008）
 type SourceView = { id: string; type: "manual" | "cli" | "feishu"; display_name: string; letter: string
   status: string; status_message: string; last_event_at: Time | null; routable: boolean
   config: object; feishu?: { app_id: string | null; secret_set: boolean; bot_name: string | null
   tenant_name: string | null; owner_label: string | null; pairing_active: boolean } }
+  // feishu 子对象从 Source.config 的同名键读取：app_id、secret_set、bot_name、tenant_name、owner_label、pairing_active；
+  // config 输出时过滤键名含 secret、token、password 的项（AM-008）
 type Counts = { need: number; pending: number; running: number; later: number }
 type ServiceView = { accepting: boolean; mode: "normal" | "degraded"; degraded_reason: string | null; server_version: string }
 type Settings = { [key: string]: boolean | string | number }   // 键见 §14.2
@@ -735,7 +742,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 | `tasks.wait({task_id?: Id, lease?: string, after_cursor?: number, timeout_s?: 1..300}) → {task: TaskView \| null, reason, cursor}` | 不带 `task_id`：等到出现可领事项（`reason`：`claimable`、`rework`），只通知不领取。带 `task_id`：需要 `lease`（有效的，或以 `submitted` 结束的），等到 `after_cursor` 之后该事项出现与我有关的事件（`reason`：`answered`、`rejected`、`accepted`、`user_released`、`dismissed`、`taken_over`、`client_removed`、`restored`）。如果 `after_cursor` 之后已经有相关事件，立即返回。超时：`{task:null, reason:"timeout"}` | `SERVICE_PAUSED`（仅不带 `task_id` 时）、`TASK_NOT_HELD` |
 | `tasks.get({task_id}) → {task: TaskView}` | | `NOT_FOUND` |
 | `tasks.plan({task_id, lease, steps: string[1..20]})` → `{task}` | | `TASK_NOT_HELD`、`INVALID_STATE` |
-| `tasks.progress({task_id, lease, text?: string, step?: number, done?: boolean}) → {task}` | `step=N` 表示第 N 步正在进行，比 N 小的都已完成；`done=true` 表示全部完成。`step` 越界返回 `BAD_REQUEST` | 同上 |
+| `tasks.progress({task_id, lease, text?: string, step?: number, done?: boolean}) → {task}` | `step=N` 表示第 N 步正在进行，比 N 小的都已完成（`step` 取 `Step.index`，从 0 开始，AM-008）；`done=true` 表示全部完成。`step` 越界返回 `BAD_REQUEST` | 同上 |
 | `tasks.update({task_id, lease, title?, summary?}) → {task}` | | 同上 |
 | `tasks.ask({task_id, lease, question, choices?}) → {task, cursor}` | 返回的 `cursor` 用于随后的 `tasks.wait --task` | 同上 |
 | `tasks.submit({task_id, lease, summary, artifact_ids?: string[]}) → {task}` | `artifact_ids` 去重后不超过 `artifacts.max_files_per_submit`，总字节数不超过上限 | 同上，以及 `ARTIFACT_INVALID`、`ARTIFACT_TOO_LARGE` |
@@ -1016,6 +1023,7 @@ Skill 正文 MUST 包含以下内容，评审时逐条核对（CR-2）：
 - 用户明确说“不用登记”时 MUST NOT 登记。从回环领来的任务 MUST NOT 再 track。
 - 收到 `RULE_DISABLED` 后不再尝试登记，照常完成工作。
 - 自登记事项的 `origin.channel_label` 为「<智能体名> 自登记」，`source_id` 为空，不参与路由。
+- 系统提醒（`alert`）的 `origin.channel_label` 为「系统提醒」；来源类提醒（`SOURCE_AUTH`、`SOURCE_ERROR`）的 `source_id`、`source_type` 取该来源；`CLIENT_APPROVAL` 的 `source_type` 按客户端类型取 `agent` 或 `cli`（AM-008）。
 
 ### 8.5 Sandboxed Agents
 
@@ -1726,7 +1734,7 @@ App、服务、CLI 三端 MUST 使用同一份路径解析代码（Go 端实现�
 ### 17.8 Abuse Limits
 
 - 每个客户端限速 `rate.per_client_rps`，突发上限 `rate.burst`。
-- 每个客户端最多 16 个并发连接。
+- 每个客户端最多 16 个并发连接：认证前按对端 pid 计数，认证后按 client_id 计数（UI 算一个整体）。总连接数上限为 min(进程 fd 软上限的一半, 1024)，其中为通过 bundle 校验的 App 预留最多 16 个（AM-006）。
 - 同时 `pending` 的注册最多 10 个。
 - 每个客户端尚未挂接的成果有配额。
 - 配对码最多允许 5 次错误尝试。

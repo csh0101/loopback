@@ -121,7 +121,7 @@ func (t *writeTx) ClearAll() error {
 	if err := t.queueItemFiles(`WHERE 1`); err != nil {
 		return err
 	}
-	for _, tbl := range []string{"uploads", "artifacts", "notify_intents", "event_log", "undo", "idempotency",
+	for _, tbl := range []string{"reserved_item_seqs", "uploads", "artifacts", "notify_intents", "event_log", "undo", "idempotency",
 		"agent_events", "feishu_chats"} {
 		if _, err := t.q.ExecContext(t.ctx, `DELETE FROM `+tbl); err != nil {
 			return mapErr(err)
@@ -134,4 +134,9 @@ func (t *writeTx) ClearAll() error {
 }
 
 // RemoveBackups 删除 dir 下全部迁移备份（SPEC §13.4 清除全部数据「全部备份」）。
-func RemoveBackups(dir string) error { return PruneBackups(dir, 0) }
+func RemoveBackups(dir string) error {
+	if err := removeBackupStage(dir); err != nil {
+		return err
+	}
+	return PruneBackups(dir, 0)
+}
