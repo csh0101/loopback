@@ -111,6 +111,8 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 		}
 		f.Close()
 	}
+	// §17.2：数据文件只给本用户读写；已有文件也收紧（尽力而为，-wal/-shm 随主文件权限创建）。
+	_ = os.Chmod(opts.Path, 0o600)
 	wdsn, err := dsn(opts.Path, true, false)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
@@ -227,6 +229,9 @@ func (s *sqlStore) SetAfterCommit(fn func(Commit)) {
 }
 
 func (s *sqlStore) acquire(ctx context.Context) error {
+	if err := ctx.Err(); err != nil { // select 在两者都就绪时随机选，先单独检查取消
+		return err
+	}
 	select {
 	case s.sem <- struct{}{}:
 	case <-ctx.Done():
@@ -271,10 +276,16 @@ func (s *sqlStore) write(ctx context.Context, fn func(tx WriteTx) error, quiet b
 			_, _ = s.wconn.ExecContext(bg, "ROLLBACK")
 		}
 	}()
-	tx := &writeTx{readTx: readTx{ctx: bg, q: s.wconn}, s: s}
+	// 外层 savepoint 用来在提交前确认事务仍然存活：SQLITE_FULL、IOERR 等错误会让 SQLite 回滚整个事务，
+	// 之后的语句会以自动提交方式执行。guard 在出现这类错误后拒绝执行任何语句（§16 F9：事务回滚）。
+	if _, err := s.wconn.ExecContext(bg, "SAVEPOINT live"); err != nil {
+		return Commit{}, mapErr(err)
+	}
+	tx := &writeTx{s: s}
+	tx.readTx = readTx{ctx: bg, q: &guard{c: s.wconn, t: tx}}
 	cur, err := tx.metaInt(MetaEventCursor)
 	if err != nil {
-		return Commit{}, err
+		return Commit{}, tx.failure(err)
 	}
 	if quiet {
 		tx.cursor = cur
@@ -282,12 +293,18 @@ func (s *sqlStore) write(ctx context.Context, fn func(tx WriteTx) error, quiet b
 		tx.cursor = cur + 1
 	}
 	if err := fn(tx); err != nil {
-		return Commit{}, err
+		return Commit{}, tx.failure(err)
+	}
+	if tx.poison != nil {
+		return Commit{}, tx.poison
+	}
+	if _, err := tx.q.ExecContext(bg, "RELEASE live"); err != nil {
+		return Commit{}, tx.failure(mapErr(err))
 	}
 	if !quiet {
 		// §5 第 6 步：推进全局事件序号。
 		if err := tx.SetMeta(MetaEventCursor, strconv.FormatInt(tx.cursor, 10)); err != nil {
-			return Commit{}, err
+			return Commit{}, tx.failure(err)
 		}
 	}
 	if s.opts.BeforeCommit != nil {
@@ -295,8 +312,8 @@ func (s *sqlStore) write(ctx context.Context, fn func(tx WriteTx) error, quiet b
 			return Commit{}, err
 		}
 	}
-	if _, err := s.wconn.ExecContext(bg, "COMMIT"); err != nil {
-		return Commit{}, mapErr(err)
+	if _, err := tx.q.ExecContext(bg, "COMMIT"); err != nil {
+		return Commit{}, tx.failure(mapErr(err))
 	}
 	open = false
 	if quiet {
@@ -327,7 +344,7 @@ func (s *sqlStore) Read(ctx context.Context, fn func(tx ReadTx) error) error {
 		return mapErr(err)
 	}
 	defer stx.Rollback()
-	tx := &readTx{ctx: ctx, q: stx}
+	tx := &readTx{ctx: ctx, q: plainQ{stx}}
 	if tx.cursor, err = tx.metaInt(MetaEventCursor); err != nil {
 		return err
 	}
@@ -398,4 +415,73 @@ func mapErr(err error) error {
 		}
 	}
 	return err
+}
+
+// guard 包装写连接（SPEC §16 F9）：一旦出现会让 SQLite 回滚整个事务的错误，之后本事务的语句一律拒绝执行，
+// 避免它们以自动提交方式落盘。
+type guard struct {
+	c *sql.Conn
+	t *writeTx
+}
+
+func (g *guard) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if g.t.poison != nil {
+		return nil, g.t.poison
+	}
+	res, err := g.c.ExecContext(ctx, query, args...)
+	g.t.observe(err)
+	return res, err
+}
+
+func (g *guard) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if g.t.poison != nil {
+		return nil, g.t.poison
+	}
+	rows, err := g.c.QueryContext(ctx, query, args...)
+	g.t.observe(err)
+	return rows, err
+}
+
+func (g *guard) QueryRowContext(ctx context.Context, query string, args ...any) scanner {
+	if g.t.poison != nil {
+		return errRow{g.t.poison}
+	}
+	return observedRow{r: g.c.QueryRowContext(ctx, query, args...), t: g.t}
+}
+
+// errRow 是失效事务里不执行语句的结果。
+type errRow struct{ err error }
+
+func (r errRow) Scan(...any) error { return r.err }
+
+// observedRow 在 Scan 时检查错误是否让事务失效。
+type observedRow struct {
+	r *sql.Row
+	t *writeTx
+}
+
+func (r observedRow) Scan(dest ...any) error {
+	err := r.r.Scan(dest...)
+	r.t.observe(err)
+	return err
+}
+
+// txFatal 报告 err 是否会（或可能会）让 SQLite 回滚整个事务（https://sqlite.org/lang_transaction.html
+// “Response To Errors Within A Transaction”）：FULL、IOERR、BUSY、NOMEM、INTERRUPT，以及损坏。
+func txFatal(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrFull) || errors.Is(err, ErrCorrupt) {
+		return true
+	}
+	var se *sqlite.Error
+	if errors.As(err, &se) {
+		switch se.Code() & 0xff {
+		case sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_BUSY, sqlite3.SQLITE_NOMEM,
+			sqlite3.SQLITE_INTERRUPT, sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB:
+			return true
+		}
+	}
+	return false
 }

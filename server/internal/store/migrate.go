@@ -371,43 +371,48 @@ const backupTimeLayout = "20060102T150405.000Z"
 
 var backupName = regexp.MustCompile(`^loopback-v(\d+)-(\d{8}T\d{6}\.\d{3}Z)(?:-(\d+))?\.db$`)
 
-// backupConsistent 用 VACUUM INTO 生成一致备份 <dir>/loopback-v<old>-<UTC时间戳>.db，
-// 然后只保留最近 BackupKeep 份（SPEC §13.2）。VACUUM INTO 读的是一个完整快照，包括 WAL 中尚未 checkpoint 的事务。
-// c 必须不在事务中。返回备份文件路径。
+// backupConsistent 用 VACUUM INTO 生成一致备份 <dir>/loopback-v<old>-<UTC时间戳>.db（SPEC §13.2）。
+// VACUUM INTO 读的是一个完整快照，包括 WAL 中尚未 checkpoint 的事务。c 必须不在事务中。返回备份文件路径。
+// 之后清理旧备份：同一版本的旧备份被新的取代（迁移反复失败时不会挤掉更早版本的备份），再只保留最近 BackupKeep 份；
+// 刚写的这份永远保留。清理失败不影响迁移。
 func backupConsistent(ctx context.Context, c *sql.Conn, dir string, oldVersion int, now time.Time) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
+	_ = os.Chmod(dir, 0o700)
 	stamp := now.UTC().Format(backupTimeLayout)
-	path := filepath.Join(dir, fmt.Sprintf("loopback-v%d-%s.db", oldVersion, stamp))
+	name := fmt.Sprintf("loopback-v%d-%s.db", oldVersion, stamp)
+	var f *os.File
 	for n := 1; ; n++ {
-		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		var err error
+		// 先以 0600 建空文件：VACUUM INTO 接受空的目标文件，备份从一开始就只有本用户可读（§17.2）。
+		f, err = os.OpenFile(filepath.Join(dir, name), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
 			break
-		} else if err != nil {
+		}
+		if !errors.Is(err, os.ErrExist) {
 			return "", err
 		}
-		path = filepath.Join(dir, fmt.Sprintf("loopback-v%d-%s-%d.db", oldVersion, stamp, n))
+		name = fmt.Sprintf("loopback-v%d-%s-%d.db", oldVersion, stamp, n)
 	}
+	f.Close()
+	path := filepath.Join(dir, name)
 	if _, err := c.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
 		_ = os.Remove(path)
 		return "", mapErr(err)
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		return "", err
-	}
-	if err := PruneBackups(dir, BackupKeep); err != nil {
-		return path, err
-	}
+	_ = pruneBackups(dir, BackupKeep, name, oldVersion)
 	return path, nil
 }
 
 type backupFile struct {
-	name  string
-	stamp string
-	n     int
+	name    string
+	version int
+	stamp   string
+	n       int
 }
 
-// ListBackups 返回 dir 下的迁移备份文件名，从旧到新（SPEC §13.2）。目录不存在时返回空。
+// ListBackups 返回 dir 下的迁移备份文件名，从旧到新（按版本、再按时间戳，SPEC §13.2）。目录不存在时返回空。
 func ListBackups(dir string) ([]string, error) {
 	files, err := listBackups(dir)
 	if err != nil {
@@ -438,9 +443,14 @@ func listBackups(dir string) ([]backupFile, error) {
 		if m[3] != "" {
 			n, _ = strconv.Atoi(m[3])
 		}
-		files = append(files, backupFile{name: e.Name(), stamp: m[2], n: n})
+		v, _ := strconv.Atoi(m[1])
+		files = append(files, backupFile{name: e.Name(), version: v, stamp: m[2], n: n})
 	}
+	// 迁移只能向前，版本号比时间戳更可靠（时钟可能回拨）：先按版本，再按时间戳。
 	sort.Slice(files, func(i, j int) bool {
+		if files[i].version != files[j].version {
+			return files[i].version < files[j].version
+		}
 		if files[i].stamp != files[j].stamp {
 			return files[i].stamp < files[j].stamp
 		}
@@ -454,7 +464,10 @@ func listBackups(dir string) ([]backupFile, error) {
 
 // PruneBackups 只保留 dir 下最近 keep 份迁移备份（SPEC §13.2）。keep<=0 时删除全部（§13.4 清除全部数据）。
 // 只处理符合 loopback-v<N>-<时间戳>.db 命名的文件。
-func PruneBackups(dir string, keep int) error {
+func PruneBackups(dir string, keep int) error { return pruneBackups(dir, keep, "", -1) }
+
+// pruneBackups 见 PruneBackups；keepName 非空时这个文件永远保留，并删除与它同版本（sameVersion）的其他备份。
+func pruneBackups(dir string, keep int, keepName string, sameVersion int) error {
 	files, err := listBackups(dir)
 	if err != nil {
 		return err
@@ -463,10 +476,27 @@ func PruneBackups(dir string, keep int) error {
 		keep = 0
 	}
 	var errs []error
-	for i := 0; i < len(files)-keep; i++ {
-		if err := os.Remove(filepath.Join(dir, files[i].name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	remove := func(name string) {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
+	}
+	var rest []backupFile
+	for _, f := range files {
+		switch {
+		case f.name == keepName:
+		case keepName != "" && f.version == sameVersion:
+			remove(f.name)
+		default:
+			rest = append(rest, f)
+		}
+	}
+	budget := keep
+	if keepName != "" {
+		budget--
+	}
+	for i := 0; i < len(rest)-budget; i++ {
+		remove(rest[i].name)
 	}
 	return errors.Join(errs...)
 }

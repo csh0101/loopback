@@ -1098,3 +1098,59 @@ func TestF9_StorageFull(t *testing.T) {
 		t.Fatalf("cursor = %d", c.Cursor)
 	}
 }
+
+// TestF9_StorageFullInsideSavepoint：savepoint 内磁盘满会让 SQLite 回滚整个事务；
+// 之后的写入不得以自动提交方式落盘，Write 返回 ErrFull，cursor 不变（SPEC §16 F9、§6.7）。
+func TestF9_StorageFullInsideSavepoint(t *testing.T) {
+	st := newStore(t)
+	insertItem(t, st, "before")
+	ctx := context.Background()
+	var pages int
+	if err := st.wconn.QueryRowContext(ctx, "PRAGMA page_count").Scan(&pages); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	st.SetAfterCommit(func(Commit) { called = true })
+	if _, err := st.wconn.ExecContext(ctx, "PRAGMA max_page_count = "+strconv.Itoa(pages)); err != nil {
+		t.Fatal(err)
+	}
+	var spErr, laterErr error
+	_, err := st.Write(ctx, func(tx WriteTx) error {
+		if err := tx.InsertItem(sampleItem("A")); err != nil {
+			return err
+		}
+		spErr = tx.Savepoint(func(tx WriteTx) error {
+			for i := 0; i < 200; i++ {
+				it := sampleItem(strings.Repeat("大", 120))
+				it.Summary = strings.Repeat("满", 500)
+				if err := tx.InsertItem(it); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		// 调用方把 savepoint 的错误当作业务错误吞掉，继续写。
+		laterErr = tx.AppendEventLog(t0, "after savepoint")
+		return nil
+	})
+	if _, err2 := st.wconn.ExecContext(ctx, "PRAGMA max_page_count = 1073741823"); err2 != nil {
+		t.Fatal(err2)
+	}
+	if !errors.Is(spErr, ErrFull) || !errors.Is(laterErr, ErrFull) || !errors.Is(err, ErrFull) {
+		t.Fatalf("savepoint=%v later=%v write=%v; want ErrFull", spErr, laterErr, err)
+	}
+	if called {
+		t.Fatal("AfterCommit called")
+	}
+	mustRead(t, st, func(tx ReadTx) error {
+		items, _ := tx.ListItems(ItemQuery{})
+		log, _ := tx.EventLog(0)
+		if len(items) != 1 || len(log) != 0 || tx.Cursor() != 1 {
+			t.Fatalf("partial commit: %d items, %d log, cursor %d", len(items), len(log), tx.Cursor())
+		}
+		return nil
+	})
+	if c := mustWrite(t, st, func(tx WriteTx) error { return tx.InsertItem(sampleItem("after")) }); c.Cursor != 2 {
+		t.Fatalf("cursor = %d", c.Cursor)
+	}
+}

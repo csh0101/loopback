@@ -446,3 +446,67 @@ func TestD06_KillAfterCommit(t *testing.T) {
 		t.Fatalf("cursor = %d", c.Cursor)
 	}
 }
+
+// TestD01_BackupSurvivesClockRollback：时钟回拨后生成的备份按版本排序，不会被当作最旧的立即删除（SPEC §13.2）。
+func TestD01_BackupSurvivesClockRollback(t *testing.T) {
+	dir := testDataDir(t)
+	opts := testOptions(dir)
+	openTest(t, opts).Close()
+	for i := 1; i <= 4; i++ {
+		o := opts
+		at := t0.Add(time.Duration(i) * time.Hour)
+		if i == 4 {
+			at = t0.Add(-24 * time.Hour) // 回拨
+		}
+		o.Now = func() time.Time { return at }
+		s, err := openWith(context.Background(), o, extraMigrations(SchemaVersion+i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+	}
+	names, _ := ListBackups(opts.BackupDir)
+	want := fmt.Sprintf("loopback-v%d-%s.db", SchemaVersion+3, t0.Add(-24*time.Hour).Format(backupTimeLayout))
+	if len(names) != BackupKeep || names[len(names)-1] != want {
+		t.Fatalf("backups = %v, want newest %s", names, want)
+	}
+}
+
+// TestD01_RepeatedFailedMigrationKeepsOlderBackups：迁移反复失败时，同一版本的备份互相替换，
+// 不会挤掉更早版本的备份（SPEC §13.2）。
+func TestD01_RepeatedFailedMigrationKeepsOlderBackups(t *testing.T) {
+	dir := testDataDir(t)
+	opts := testOptions(dir)
+	openTest(t, opts).Close()
+	for i := 1; i <= 2; i++ { // 两次成功迁移：留下 v1、v2 的备份
+		o := opts
+		at := t0.Add(time.Duration(i) * time.Hour)
+		o.Now = func() time.Time { return at }
+		s, err := openWith(context.Background(), o, extraMigrations(SchemaVersion+i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+	}
+	bad := append(extraMigrations(SchemaVersion+2), migration{name: "broken", up: execAll(`CREATE TABLE broken (`)})
+	for i := 0; i < 4; i++ {
+		o := opts
+		at := t0.Add(time.Duration(10+i) * time.Hour)
+		o.Now = func() time.Time { return at }
+		if _, err := openWith(context.Background(), o, bad); !errors.Is(err, ErrMigration) {
+			t.Fatalf("err = %v", err)
+		}
+	}
+	names, _ := ListBackups(opts.BackupDir)
+	if len(names) != 3 {
+		t.Fatalf("backups = %v", names)
+	}
+	for i, n := range names {
+		if !strings.HasPrefix(n, fmt.Sprintf("loopback-v%d-", SchemaVersion+i)) {
+			t.Fatalf("backups = %v", names)
+		}
+	}
+	if !strings.Contains(names[2], t0.Add(13*time.Hour).Format(backupTimeLayout)) {
+		t.Fatalf("latest failed-attempt backup not kept: %v", names)
+	}
+}

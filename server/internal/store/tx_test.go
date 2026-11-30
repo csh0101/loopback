@@ -597,3 +597,16 @@ func TestOpen_PathWithSpecialChars(t *testing.T) {
 		return nil
 	})
 }
+
+// TestTx_ContextAlreadyCanceled：ctx 已取消时 Write 一律不执行 fn（SPEC §5）。
+func TestTx_ContextAlreadyCanceled(t *testing.T) {
+	st := newStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for i := 0; i < 200; i++ {
+		ran := false
+		if _, err := st.Write(ctx, func(tx WriteTx) error { ran = true; return nil }); !errors.Is(err, context.Canceled) || ran {
+			t.Fatalf("iteration %d: err=%v ran=%v", i, err, ran)
+		}
+	}
+}

@@ -24,10 +24,32 @@ type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
+// txq 是事务内执行语句的接口。QueryRowContext 返回 scanner，以便写事务失效后（§16 F9）直接报告失效原因。
+type txq interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) scanner
+}
+
+// plainQ 把 *sql.Tx 适配为 txq（只读事务）。
+type plainQ struct{ q querier }
+
+func (p plainQ) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	return p.q.ExecContext(ctx, query, args...)
+}
+
+func (p plainQ) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return p.q.QueryContext(ctx, query, args...)
+}
+
+func (p plainQ) QueryRowContext(ctx context.Context, query string, args ...any) scanner {
+	return p.q.QueryRowContext(ctx, query, args...)
+}
+
 // readTx 实现 ReadTx（SPEC §13.1）。在 Write 中它跑在写连接上，能读到本事务尚未提交的写入。
 type readTx struct {
 	ctx    context.Context
-	q      querier
+	q      txq
 	cursor int64
 }
 
@@ -39,6 +61,24 @@ type writeTx struct {
 	s       *sqlStore
 	changes ChangeSet
 	spDepth int
+	// poison 非 nil 表示事务已被 SQLite 整体回滚或状态不明（§16 F9），之后不再执行任何语句，Write 返回它。
+	poison error
+}
+
+// observe 记录语句错误；会导致整个事务回滚的错误让事务失效。
+func (t *writeTx) observe(err error) {
+	if t.poison == nil && txFatal(err) {
+		t.poison = mapErr(err)
+	}
+}
+
+// failure 返回 Write 应报告的错误：事务已失效时优先报告失效原因（例如 ErrFull），否则原样返回 err。
+func (t *writeTx) failure(err error) error {
+	t.observe(err)
+	if t.poison != nil {
+		return t.poison
+	}
+	return err
 }
 
 var _ WriteTx = (*writeTx)(nil)
@@ -178,7 +218,12 @@ func (t *writeTx) NextItemSeq() (int64, error) {
 func (t *writeTx) Changes() *ChangeSet { return &t.changes }
 
 // Savepoint 在 SAVEPOINT 中执行 fn（SPEC §5.6）。fn 出错时只回滚 fn 内的写入和 ChangeSet 登记，原样返回该错误。
+// 例外（§16 F9）：磁盘满、I/O 错误等会让 SQLite 回滚整个事务的错误不能只回滚 savepoint，
+// 此时整个事务失效，之后的写方法都返回该错误，Write 最终回滚并返回它（errors.Is(err, ErrFull) 等）。
 func (t *writeTx) Savepoint(fn func(tx WriteTx) error) error {
+	if t.poison != nil {
+		return t.poison
+	}
 	t.spDepth++
 	name := "sp" + strconv.Itoa(t.spDepth)
 	defer func() { t.spDepth-- }()
@@ -188,11 +233,21 @@ func (t *writeTx) Savepoint(fn func(tx WriteTx) error) error {
 	saved := t.changes.clone()
 	if err := fn(t); err != nil {
 		t.changes = saved
+		t.observe(err)
+		if t.poison != nil {
+			return t.poison
+		}
 		if _, rbErr := t.q.ExecContext(t.ctx, "ROLLBACK TO "+name); rbErr != nil {
-			return errors.Join(err, mapErr(rbErr))
+			if t.poison == nil {
+				t.poison = fmt.Errorf("store: savepoint rollback failed: %w", mapErr(rbErr))
+			}
+			return t.poison
 		}
 		if _, rbErr := t.q.ExecContext(t.ctx, "RELEASE "+name); rbErr != nil {
-			return errors.Join(err, mapErr(rbErr))
+			if t.poison == nil {
+				t.poison = fmt.Errorf("store: savepoint release failed: %w", mapErr(rbErr))
+			}
+			return t.poison
 		}
 		return err
 	}
