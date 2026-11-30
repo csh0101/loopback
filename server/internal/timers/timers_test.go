@@ -464,20 +464,7 @@ func TestD03_Retention(t *testing.T) {
 			t.Fatalf("%d purged (I-9)", s)
 		}
 	}
-	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("artifact file not deleted: %v", err)
-	}
-	if _, err := os.Stat(filepath.Dir(file)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("empty artifact dir left behind: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(e.dir, "artifacts")); err != nil {
-		t.Fatalf("artifacts root removed: %v", err)
-	}
-	var pending []string
-	e.read(func(tx store.ReadTx) error { var err error; pending, err = tx.PendingFileDeletions(); return err })
-	if len(pending) != 0 {
-		t.Fatalf("file deletions left: %v", pending)
-	}
+	e.requireQueuedFile(file)
 	next := e.nextRetention()
 	if want := time.Date(2026, 12, 2, 3, 30, 0, 0, sh); !next.Equal(want) {
 		t.Fatalf("next_retention_at = %v, want %v", next.In(sh), want)
@@ -519,15 +506,16 @@ func TestD03_Retention(t *testing.T) {
 	if !e.exists(ancient) || !e.exists(again) {
 		t.Fatal("forever retention deleted done items")
 	}
-	// 时钟被大幅回拨（超过两天）：不执行，只把下次时间重算到新的“明天 03:30”，避免长期停摆。
+	// 时钟被大幅回拨（超过两天）：仍保留持久化的下次执行时间。
+	savedNext := e.nextRetention()
 	e.clk.SetWall(ran.Add(-30 * day))
 	e.tick()
-	if got := e.nextRetention(); !got.Equal(NextRetentionAt(e.clk.Now(), sh)) {
+	if got := e.nextRetention(); !got.Equal(savedNext) {
 		t.Fatalf("next after big rollback = %v", got.In(sh))
 	}
 }
 
-// §13.3、AM-006 P01-3：作废成果在 OrphanedAt + undo.window_ms + 60 秒之后由成果服务（替身）删除，文件随后被删掉。
+// §13.3、AM-006 P01-3：作废成果在 OrphanedAt + undo.window_ms + 60 秒之后由成果服务（替身）删除，文件交给成果服务清理。
 func TestD03_OrphanedArtifactsCleanup(t *testing.T) {
 	e := newEnv(t, nil)
 	e.startup()
@@ -547,23 +535,24 @@ func TestD03_OrphanedArtifactsCleanup(t *testing.T) {
 		t.Fatalf("deleted inside undo window: %v", err)
 	}
 	e.awake(2*time.Minute, 5*time.Second)
-	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("orphaned artifact file not deleted: %v", err)
-	}
+	e.requireQueuedFile(file)
 	if !e.exists(seq) {
 		t.Fatal("item deleted")
 	}
-	// 数据目录之外的登记不碰文件。
-	outside := filepath.Join(t.TempDir(), "keep.txt")
-	if err := os.WriteFile(outside, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
+}
+
+func (e *env) requireQueuedFile(path string) {
+	e.t.Helper()
+	if _, err := os.Stat(path); err != nil {
+		e.t.Fatal(err)
 	}
-	e.write(func(tx store.WriteTx) error { return tx.QueueFileDeletion(outside) })
-	e.tm.housekept = false
-	e.tick()
-	if _, err := os.Stat(outside); err != nil {
-		t.Fatalf("file outside data_dir deleted: %v", err)
-	}
+	e.read(func(tx store.ReadTx) error {
+		pending, err := tx.PendingFileDeletions()
+		if err == nil && !slices.Contains(pending, path) {
+			e.t.Fatalf("%s missing from queue: %v", path, pending)
+		}
+		return err
+	})
 }
 
 func (e *env) exists(seq int64) bool {
@@ -628,8 +617,8 @@ func TestRunLoopStopsOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(e.ctx)
 	done := make(chan error, 1)
 	go func() { done <- e.tm.Run(ctx) }()
-	ch <- time.Now()
-	ch <- time.Now() // 第二次送达说明第一次周期已处理完
+	ch <- e.clk.Now()
+	ch <- e.clk.Now() // 第二次送达说明第一次周期已处理完
 	if e.ticker.count() < 2 {
 		t.Fatalf("notify ticker calls = %d", e.ticker.count())
 	}

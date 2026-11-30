@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -312,6 +311,9 @@ func TestN01_PanicRecovered(t *testing.T) {
 	if err := e.tm.Tick(e.ctx); err == nil || !strings.Contains(err.Error(), "panic") {
 		t.Fatalf("Tick err = %v", err)
 	}
+	if e.nextRetention().IsZero() {
+		t.Fatal("panic prevented retention from committing")
+	}
 	pt.on = false
 	seq := e.newItem(protocol.KindSelf, protocol.StateTodo, "x", nil)
 	e.snooze(seq, protocol.Snooze10m)
@@ -349,65 +351,56 @@ func TestN07_FirstTickBroadcastsPresence(t *testing.T) {
 	}
 }
 
-// §13.4：待删除表里不在 artifacts/、uploads/ 之内的路径（数据库、备份、经符号链接逃出的路径）不删除，也不丢登记。
-func TestD03_DrainOnlyArtifactDirs(t *testing.T) {
-	e := newEnv(t, nil)
-	e.startup()
-	outside := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(e.dir, "artifacts"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(e.dir, "artifacts", "link")); err != nil {
-		t.Fatal(err)
-	}
-	escaped := filepath.Join(outside, "secret.txt")
-	if err := os.WriteFile(escaped, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	backup := filepath.Join(e.dir, "backups", "b.db")
-	if err := os.MkdirAll(filepath.Dir(backup), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(backup, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	gone := filepath.Join(e.dir, "uploads", "nope", "gone.part")
-	db := filepath.Join(e.dir, "loopback.db")
-	e.write(func(tx store.WriteTx) error {
-		for _, p := range []string{filepath.Join(e.dir, "artifacts", "link", "secret.txt"), backup, db, gone, "../x"} {
-			if err := tx.QueueFileDeletion(p); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	e.tm.housekept = false
-	e.tick()
-	for _, p := range []string{escaped, backup, db} {
-		if _, err := os.Stat(p); err != nil {
-			t.Fatalf("%s deleted: %v", p, err)
-		}
-	}
-	var pending []string
-	e.read(func(tx store.ReadTx) error { var err error; pending, err = tx.PendingFileDeletions(); return err })
-	if len(pending) != 4 || containsStr(pending, gone) {
-		t.Fatalf("pending = %v", pending)
-	}
-}
-
-func containsStr(ss []string, s string) bool {
-	for _, x := range ss {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
-
 // awakeLoose 与 awake 相同（每分钟巡检一次），但不要求巡检成功。
 func (e *env) awakeLoose(d time.Duration) {
 	for ; d > 0; d -= time.Minute {
 		e.clk.Advance(time.Minute)
 		_ = e.tm.Tick(e.ctx)
 	}
+}
+
+func TestForeverRetentionHasNoDeletionCutoffs(t *testing.T) {
+	if got := RetentionSpec(p10T0, "forever"); got != (store.PurgeSpec{}) {
+		t.Fatalf("forever purge: %+v", got)
+	}
+}
+
+func TestOfflineRestartAfterWallRollback(t *testing.T) {
+	e := newEnv(t, nil)
+	e.pres.Touch(agentID)
+	e.startup()
+	e.newItem(protocol.KindTask, protocol.StateInProgress, "held", func(it *store.Item) { it.HolderClientID = sp(agentID) })
+	e.awake(41*time.Minute, time.Minute)
+	e.clk.SetWall(p10T0.Add(-time.Hour))
+	e.restart()
+	e.startup()
+	if e.pres.Online(agentID) || !e.client(agentID).OfflineNotified {
+		t.Fatal("restart lost the offline episode")
+	}
+	e.pres.Touch(agentID)
+	e.tick()
+	if got := e.client(agentID).LastSeenAt; got == nil || !got.Equal(e.clk.Now()) {
+		t.Fatalf("heartbeat after rollback: %v", got)
+	}
+}
+
+func TestDigestStartsAtLocalSlot(t *testing.T) {
+	e := newEnv(t, nil)
+	s := DigestSchedule(time.UTC, "hourly")
+	now := p10T0.Add(10 * time.Minute)
+	e.read(func(tx store.ReadTx) error {
+		due, repair, err := s.Due(tx, now)
+		if due || !repair {
+			t.Errorf("off-slot first digest: due=%v repair=%v", due, repair)
+		}
+		return err
+	})
+	e.write(func(tx store.WriteTx) error { return s.Advance(tx, now) })
+	e.read(func(tx store.ReadTx) error {
+		due, repair, err := s.Due(tx, now.Add(-72*time.Hour))
+		if due || repair {
+			t.Fatal("rollback moved digest schedule backwards")
+		}
+		return err
+	})
 }

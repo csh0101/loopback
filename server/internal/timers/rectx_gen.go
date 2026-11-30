@@ -161,8 +161,11 @@ func (r *recordingTx) PutIdempotency(rt *store.IdempotencyRecord) error {
 }
 
 func (r *recordingTx) InsertNotifyIntent(n *store.NotifyIntent) (inserted bool, err error) {
-	r.mark()
-	return r.WriteTx.InsertNotifyIntent(n)
+	inserted, err = r.WriteTx.InsertNotifyIntent(n)
+	if inserted {
+		r.mark()
+	}
+	return inserted, err
 }
 
 func (r *recordingTx) UpdateNotifyIntent(n *store.NotifyIntent) error {

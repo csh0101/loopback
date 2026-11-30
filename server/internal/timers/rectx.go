@@ -29,7 +29,7 @@ func (r *recordingTx) wrote() bool { return *r.dirty || !r.WriteTx.Changes().Emp
 func (r *recordingTx) Savepoint(fn func(tx store.WriteTx) error) error {
 	before := *r.dirty
 	err := r.WriteTx.Savepoint(func(inner store.WriteTx) error {
-		return fn(&recordingTx{WriteTx: inner, dirty: r.dirty})
+		return safely(func() error { return fn(&recordingTx{WriteTx: inner, dirty: r.dirty}) })
 	})
 	if err != nil {
 		*r.dirty = before

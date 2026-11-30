@@ -22,6 +22,7 @@ var p10T0 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 // fakeNotifier 是 P11 Notifier 的替身：按 collapse_key insert-or-ignore 写入意图表（§12.1），记录真正插入的 key。
 type fakeNotifier struct {
+	clock    core.Clock
 	mu       sync.Mutex
 	inserted []string
 	calls    int
@@ -36,7 +37,7 @@ func (n *fakeNotifier) Intent(_ context.Context, tx store.WriteTx, in core.Inten
 		return errors.New("injected intent failure")
 	}
 	ok, err := tx.InsertNotifyIntent(&store.NotifyIntent{ID: "ntf_" + in.CollapseKey, Category: in.Category, ItemSeq: in.ItemSeq,
-		CollapseKey: in.CollapseKey, Title: in.Title, Body: in.Body, State: store.IntentPending, CreatedAt: time.Now().UTC()})
+		CollapseKey: in.CollapseKey, Title: in.Title, Body: in.Body, State: store.IntentPending, CreatedAt: n.clock.Now()})
 	if err != nil {
 		return err
 	}
@@ -164,7 +165,8 @@ func newEnv(t testing.TB, loc *time.Location) *env {
 	t.Cleanup(func() { st.Close() })
 	cfg := config.Defaults()
 	cfg.Paths.DataDir = dir
-	*e = env{t: t, ctx: ctx, dir: dir, st: st, clk: core.NewFakeClock(p10T0, loc), cfg: cfg, notes: &fakeNotifier{},
+	clk := core.NewFakeClock(p10T0, loc)
+	*e = env{t: t, ctx: ctx, dir: dir, st: st, clk: clk, cfg: cfg, notes: &fakeNotifier{clock: clk},
 		ticker: &fakeTicker{}, expirer: &fakeExpirer{window: time.Duration(cfg.UndoWindowMS) * time.Millisecond}}
 	e.restart()
 	e.write(func(tx store.WriteTx) error {

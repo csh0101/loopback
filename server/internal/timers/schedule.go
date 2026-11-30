@@ -10,7 +10,7 @@ import (
 
 // Schedule 是按 Meta 键持久化的“下次执行时间”（SPEC §13.4 保留期、§12.3 摘要、§16 F16）。
 //
-//   - 键不存在：视为到期（首次运行）。
+//   - 键不存在：首次运行保留期清理；摘要初始化到本地的执行时刻。
 //   - now ≥ 下次时间：到期；执行后由调用方 Advance，把下次时间设为 Next(now)。
 //   - 下次时间比 now 晚出 MaxAhead 以上：说明系统时间被大幅回拨（或先被错拨到未来又改回），
 //     这时不执行，只把下次时间重算为 Next(now)，避免长期停摆；小幅回拨时保持原值，同一期不会重复执行。
@@ -30,12 +30,12 @@ func (s Schedule) Due(tx store.ReadTx, now time.Time) (due, repair bool, err err
 	if err != nil {
 		return false, false, err
 	}
-	if !ok || v == "" {
-		return true, false, nil
-	}
-	next, err := time.Parse(protocol.TimeLayout, v)
-	if err != nil {
-		// 值损坏：当作到期，执行后会写回正确的值。
+	next, parseErr := time.Parse(protocol.TimeLayout, v)
+	if !ok || parseErr != nil {
+		// 初始化摘要时只有当前正好是本地执行时刻才投递。
+		if s.Key == store.MetaNextDigestAt && !s.Next(now.Add(-time.Nanosecond)).Equal(now) {
+			return false, true, nil
+		}
 		return true, false, nil
 	}
 	if !now.Before(next) {
@@ -72,11 +72,24 @@ func nextDaily(now time.Time, loc *time.Location, hh, mm int) time.Time {
 		loc = time.Local
 	}
 	l := now.In(loc)
-	cand := time.Date(l.Year(), l.Month(), l.Day(), hh, mm, 0, 0, loc)
-	for i := 1; !cand.After(now) && i <= 3; i++ {
-		cand = time.Date(l.Year(), l.Month(), l.Day()+i, hh, mm, 0, 0, loc)
+	for day := 0; ; day++ {
+		// Use a UTC calendar to retain the intended local date even if a day is skipped.
+		civil := time.Date(l.Year(), l.Month(), l.Day()+day, hh, mm, 0, 0, time.UTC)
+		candidate := time.Date(civil.Year(), civil.Month(), civil.Day(), hh, mm, 0, 0, loc)
+		actual := time.Date(candidate.Year(), candidate.Month(), candidate.Day(), candidate.Hour(), candidate.Minute(), candidate.Second(), 0, time.UTC)
+		if !actual.Equal(civil) {
+			// This slot fell in a forward clock change. Catch up as the gap ends.
+			start, end := candidate.ZoneBounds()
+			if actual.Before(civil) {
+				candidate = end
+			} else {
+				candidate = start
+			}
+		}
+		if candidate.After(now) {
+			return candidate.UTC()
+		}
 	}
-	return cand.UTC()
 }
 
 // RetentionHour、RetentionMinute 是保留期清理的本地时刻 03:30（SPEC §13.4）。
@@ -98,29 +111,32 @@ func NextDigestAt(now time.Time, loc *time.Location, freq string) time.Time {
 	}
 	if freq == "hourly" {
 		l := now.In(loc)
-		cand := time.Date(l.Year(), l.Month(), l.Day(), l.Hour(), 0, 0, 0, loc)
-		for !cand.After(now) {
-			cand = cand.Add(time.Hour)
+		for {
+			elapsed := time.Duration(l.Minute())*time.Minute + time.Duration(l.Second())*time.Second + time.Duration(l.Nanosecond())
+			candidate := l.Add(time.Hour - elapsed)
+			_, transition := l.ZoneBounds()
+			if !transition.After(l) || candidate.Before(transition) {
+				return candidate.UTC()
+			}
+			l = transition.In(loc)
+			if l.Minute() == 0 && l.Second() == 0 {
+				return l.UTC()
+			}
 		}
-		return cand.UTC()
 	}
 	return nextDaily(now, loc, 18, 0)
 }
 
 // RetentionSchedule 返回保留期清理的持久化调度（SPEC §13.4，Meta 键 next_retention_at）。
-// 回拨超过两天才重算，所以 03:30 执行之后把时钟拨回当天 03:00，不会再执行一次（D-03）。
+// 回拨后保留持久化的下次时间，避免同一期重复执行。
 func RetentionSchedule(loc *time.Location) Schedule {
-	return Schedule{Key: store.MetaNextRetentionAt, MaxAhead: 48 * time.Hour,
+	return Schedule{Key: store.MetaNextRetentionAt,
 		Next: func(now time.Time) time.Time { return NextRetentionAt(now, loc) }}
 }
 
 // DigestSchedule 返回合并摘要的持久化调度（SPEC §12.3，Meta 键 next_digest_at），供通知策略（P11）在
-// NotifyTicker.Tick 里使用：Due 到期时发摘要并 Advance。回拨超过两个周期才重算。
+// NotifyTicker.Tick 里使用：Due 到期时发摘要并 Advance。回拨后保留持久化的下次时间。
 func DigestSchedule(loc *time.Location, freq string) Schedule {
-	ahead := 48 * time.Hour
-	if freq == "hourly" {
-		ahead = 2 * time.Hour
-	}
-	return Schedule{Key: store.MetaNextDigestAt, MaxAhead: ahead,
+	return Schedule{Key: store.MetaNextDigestAt,
 		Next: func(now time.Time) time.Time { return NextDigestAt(now, loc, freq) }}
 }

@@ -6,12 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"math"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/csh0101/loopback/server/internal/config"
@@ -174,7 +170,7 @@ func safely(fn func() error) (err error) {
 //     （免打扰结束汇总、合并摘要）、到期的保留期清理，以及每分钟一次的清理类工作；
 //  3. 事务里没有任何写入时回滚，不推进 event_cursor；
 //  4. 事务之后：提交成功时调用成果服务的 DeletePendingFiles 删除它登记的文件（AM-011，回滚或失败时不调用）；
-//     事务没有失败时删除待删除表里的文件（§13.4 删除顺序）；把节流后的 last_seen_at 落库。
+//     把节流后的 last_seen_at 落库。
 //
 // 每一步在独立的 savepoint 里执行：一步失败只回滚这一步，其余照常提交（失败的步骤下个周期重试）；
 // 步骤内部按事项、按客户端再各自隔离，一个事项失败不挡住其他事项。
@@ -213,6 +209,9 @@ func (t *Timers) tickOnce(ctx context.Context, startup bool) tickResult {
 				return err
 			}
 			step := func(name string, fn func(tx store.WriteTx, soft func(error)) error) {
+				if ctx.Err() != nil {
+					return
+				}
 				ran[name] = true
 				soft := func(err error) { errs = append(errs, stepError{name, err}) }
 				if err := safely(func() error {
@@ -249,6 +248,9 @@ func (t *Timers) tickOnce(ctx context.Context, startup bool) tickResult {
 					return err
 				})
 			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if !rec.wrote() {
 				return errNoop
 			}
@@ -283,13 +285,6 @@ func (t *Timers) tickOnce(ctx context.Context, startup bool) tickResult {
 			}
 		}
 	}
-	// 待删除表里的文件（保留期清理登记的，以及之前周期删失败的）：只要本次事务没有失败就处理。
-	if housekeep || retentionRan {
-		res.ran["files"] = true
-		if err := safely(func() error { return t.drainFiles(ctx) }); err != nil {
-			res.errs = append(res.errs, stepError{"files", err})
-		}
-	}
 	if p := t.deps.Presence; p != nil {
 		res.ran["last_seen"] = true
 		if err := safely(func() error { return p.flush(ctx) }); err != nil {
@@ -319,6 +314,9 @@ func (t *Timers) wakeSnoozed(ctx context.Context, tx store.WriteTx, now time.Tim
 		return err
 	}
 	for _, it := range items {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := safely(func() error {
 			return tx.Savepoint(func(tx store.WriteTx) error { return t.core.Transitions.WakeDue(ctx, tx, it) })
 		}); err != nil {
@@ -340,6 +338,9 @@ func (t *Timers) remind24(ctx context.Context, tx store.WriteTx, now time.Time, 
 		return err
 	}
 	for _, it := range items {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if it.State != protocol.StateAwaitingReview || it.Snooze != nil || it.RemindedRound >= it.Round ||
 			now.Sub(it.StateEnteredAt) < Remind24After {
 			continue
@@ -384,12 +385,15 @@ func (t *Timers) presence(ctx context.Context, tx store.WriteTx, now time.Time, 
 	notifyOn := set.boolean(protocol.SettingNotifyFail)
 	keep := map[string]bool{}
 	for _, c := range clients {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		keep[c.ID] = true
 		if c.Kind != protocol.ClientAgent || c.State != protocol.ClientApproved {
 			continue
 		}
 		p.mu.Lock()
-		p.seedLocked(c.ID, c.LastSeenAt, now)
+		p.seedLocked(c.ID, c.LastSeenAt, now, c.OfflineSince != nil)
 		online := p.onlineLocked(c.ID)
 		offlineFor := p.offlineForLocked(c.ID)
 		p.mu.Unlock()
@@ -452,33 +456,34 @@ func (t *Timers) presenceOne(ctx context.Context, tx store.WriteTx, c *store.Cli
 // 启动时的那一次不会把持久化的下次时间往回挪（时钟回拨后重启，当天已执行过的 03:30 不会再执行一次，D-03）。
 func (t *Timers) retention(tx store.WriteTx, now time.Time, force bool, set settings) (bool, error) {
 	sched := RetentionSchedule(t.core.Clock.Location())
-	due, repair, err := sched.Due(tx, now)
+	next, ok, err := sched.NextAt(tx)
 	if err != nil {
-		return false, err
-	}
-	if !due && !force {
-		if repair {
-			return false, sched.Advance(tx, now)
+		// Only a malformed timestamp is recoverable; propagate storage errors.
+		var parseErr *time.ParseError
+		if !errors.As(err, &parseErr) {
+			return false, err
 		}
+	}
+	if ok && now.Before(next) && !force {
 		return false, nil
 	}
 	if _, err := tx.Purge(RetentionSpec(now, set.str(protocol.SettingPrivacyRetention, "30d"))); err != nil {
 		return false, err
 	}
-	if !due && !repair {
-		if existing, ok, err := sched.NextAt(tx); err == nil && ok && existing.After(sched.Next(now)) {
-			// 下次时间仍在将来，保持不变；但要让这次执行算作写入（Purge 可能什么都没删）。
-			return true, tx.SetMeta(store.MetaNextRetentionAt, protocol.NewTime(existing).String())
-		}
+	if ok && now.Before(next) {
+		return true, tx.SetMeta(sched.Key, protocol.NewTime(next).String())
 	}
 	return true, sched.Advance(tx, now)
 }
 
 // RetentionSpec 返回 now 时刻保留期清理的截止时间（SPEC §13.4）：retention 为 privacy.retention
-// （7d、30d、90d；forever 或无法识别时不删除已闭环事项）；resolved 提醒与通知意图 7 天、活动记录 30 天、
+// （7d、30d、90d；forever 时跳过保留期删除）；resolved 提醒与通知意图 7 天、活动记录 30 天、
 // 幂等记录与 agent_events 24 小时、过期的撤销记录；通知意图最多保留 1000 条（§12.4）。
 // 上传残留由成果服务的 ExpireUploads 清理。
 func RetentionSpec(now time.Time, retention string) store.PurgeSpec {
+	if retention == "forever" {
+		return store.PurgeSpec{}
+	}
 	const day = 24 * time.Hour
 	spec := store.PurgeSpec{
 		ResolvedBefore:        now.Add(-7 * day),
@@ -498,126 +503,6 @@ func RetentionSpec(now time.Time, retention string) store.PurgeSpec {
 		spec.DoneClosedBefore = now.Add(-90 * day)
 	}
 	return spec
-}
-
-// deletableDirs 是可以删除文件的数据目录子目录：成果文件与上传残留（§13.3）。数据库、备份等一律不碰。
-var deletableDirs = []string{"artifacts", "uploads"}
-
-// drainFiles 删除待删除表里的文件，成功（或文件已不存在）后移除登记；失败的下次重试（§13.4 删除顺序）。
-// 只删除 <data_dir>/artifacts、<data_dir>/uploads 之内的文件（解析符号链接后判断）；其他路径保留登记、
-// 不触碰文件，并记一次日志。
-func (t *Timers) drainFiles(ctx context.Context) error {
-	dataDir := t.core.Config.Paths.DataDir
-	if dataDir == "" {
-		return nil
-	}
-	var paths []string
-	if err := t.core.Store.Read(ctx, func(tx store.ReadTx) error {
-		var err error
-		paths, err = tx.PendingFileDeletions()
-		return err
-	}); err != nil {
-		return err
-	}
-	if len(paths) == 0 {
-		return nil
-	}
-	roots := deletionRoots(dataDir)
-	var done []string
-	var errs []error
-	for _, p := range paths {
-		target, root, gone, err := resolveDeletion(dataDir, roots, p)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if root == "" {
-			if t.rejected == nil {
-				t.rejected = map[string]bool{}
-			}
-			if !t.rejected[p] {
-				t.rejected[p] = true
-				t.log.Warn("待删除文件不在成果或上传目录内，未删除", "path", p)
-			}
-			continue
-		}
-		if !gone {
-			if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				errs = append(errs, err)
-				continue
-			}
-			removeEmptyParents(root, filepath.Dir(target))
-		}
-		done = append(done, p)
-	}
-	if len(done) > 0 {
-		if _, err := t.core.Store.Write(ctx, func(tx store.WriteTx) error {
-			for _, p := range done {
-				if err := tx.ClearFileDeletion(p); err != nil {
-					return err
-				}
-			}
-			return nil
-		}); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// deletionRoots 返回可删除目录的字面路径与解析符号链接后的路径（macOS 的 /var → /private/var 等）。
-func deletionRoots(dataDir string) []string {
-	bases := []string{filepath.Clean(dataDir)}
-	if r, err := filepath.EvalSymlinks(dataDir); err == nil && r != bases[0] {
-		bases = append(bases, r)
-	}
-	var roots []string
-	for _, b := range bases {
-		for _, d := range deletableDirs {
-			roots = append(roots, filepath.Join(b, d))
-		}
-	}
-	return roots
-}
-
-// resolveDeletion 把登记的路径（相对路径按 data_dir 解析）规范化、解析上级目录的符号链接，
-// 返回实际要删的路径与它所在的可删除目录；root 为空表示不在可删除目录内。gone 表示上级目录已不存在。
-func resolveDeletion(dataDir string, roots []string, p string) (target, root string, gone bool, err error) {
-	if !filepath.IsAbs(p) {
-		p = filepath.Join(dataDir, p)
-	}
-	p = filepath.Clean(p)
-	parent, err := filepath.EvalSymlinks(filepath.Dir(p))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		parent, gone, err = filepath.Dir(p), true, nil
-	case err != nil:
-		return "", "", false, err
-	}
-	target = filepath.Join(parent, filepath.Base(p))
-	for _, r := range roots {
-		if strictlyInside(r, target) {
-			return target, r, gone, nil
-		}
-	}
-	return target, "", gone, nil
-}
-
-// strictlyInside 报告 p 是否严格位于 dir 之内（两者都已规范化）。
-func strictlyInside(dir, p string) bool {
-	rel, err := filepath.Rel(dir, p)
-	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
-}
-
-// removeEmptyParents 删除文件后顺带删掉空的上级目录（例如 artifacts/<item>/r<round>），保留可删除目录本身。
-// 非空目录 os.Remove 会失败，直接停止。
-func removeEmptyParents(root, dir string) {
-	for strictlyInside(root, dir) {
-		if os.Remove(dir) != nil {
-			return
-		}
-		dir = filepath.Dir(dir)
-	}
 }
 
 // ---- 用户设置 ----

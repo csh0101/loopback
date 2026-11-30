@@ -130,3 +130,30 @@ func TestS36_NextSlotsDST(t *testing.T) {
 		t.Fatalf("hourly kolkata = %v", got)
 	}
 }
+
+// Lord Howe changes its offset by half an hour; 02:30 is not a digest slot.
+func TestHourlyDigestHalfHourDST(t *testing.T) {
+	loc := mustLoc(t, "Australia/Lord_Howe")
+	for _, input := range []time.Time{
+		time.Date(2026, 10, 4, 1, 45, 0, 0, loc),
+		time.Date(2026, 4, 5, 1, 45, 0, 0, time.UTC).Add(-11 * time.Hour),
+	} {
+		next := NextDigestAt(input, loc, "hourly").In(loc)
+		want := input.In(loc).Hour() + 1
+		if input.Month() == 10 {
+			want = 3
+		}
+		if next.Minute() != 0 || next.Hour() != want {
+			t.Errorf("%v: got %v", input.In(loc), next)
+		}
+	}
+}
+
+func TestRetentionCatchesUpAtEndOfDSTGap(t *testing.T) {
+	loc := mustLoc(t, "Europe/Helsinki")
+	now := time.Date(2026, 3, 29, 2, 59, 0, 0, loc)
+	want := time.Date(2026, 3, 29, 4, 0, 0, 0, loc)
+	if got := NextRetentionAt(now, loc); !got.Equal(want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}

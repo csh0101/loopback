@@ -173,7 +173,7 @@ func (p *Presence) offlineForLocked(id string) time.Duration {
 // seedLocked 用数据库里的 last_seen_at 初始化本进程没见过的客户端（服务重启后接上在线状态，§16 F5）。
 // 停机期间不知道电脑是否清醒，保守处理：距今的墙钟时长最多按“刚好离线”计，所以重启或开机后
 // 离线时长从 0 开始累计清醒时间，不会立刻刷出离线通知（§16 F16、N-07）。
-func (p *Presence) seedLocked(id string, lastSeen *time.Time, now time.Time) {
+func (p *Presence) seedLocked(id string, lastSeen *time.Time, now time.Time, offline bool) {
 	if _, ok := p.clients[id]; ok {
 		return
 	}
@@ -190,6 +190,9 @@ func (p *Presence) seedLocked(id string, lastSeen *time.Time, now time.Time) {
 		}
 		e.seenWall = *lastSeen
 		e.persisted = *lastSeen
+	}
+	if offline {
+		elapsed = limit
 	}
 	e.seenAwake = p.awakeNowLocked() - elapsed
 	p.clients[id] = e
@@ -218,7 +221,7 @@ func (p *Presence) flush(ctx context.Context) error {
 	mono := p.clock.Mono()
 	var jobs []job
 	for id, e := range p.clients {
-		if e.seenWall.IsZero() || !e.seenWall.After(e.persisted) {
+		if e.seenWall.IsZero() || e.seenWall.Equal(e.persisted) {
 			continue
 		}
 		if e.everWritten && mono-e.wroteMono < LastSeenWriteInterval && mono >= e.wroteMono {
@@ -237,7 +240,7 @@ func (p *Presence) flush(ctx context.Context) error {
 			continue
 		}
 		p.mu.Lock()
-		if e := p.clients[j.id]; e != nil && j.at.After(e.persisted) {
+		if e := p.clients[j.id]; e != nil {
 			e.persisted = j.at
 		}
 		p.mu.Unlock()
@@ -250,7 +253,7 @@ func (p *Presence) forgetExcept(keep map[string]bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for id, e := range p.clients {
-		if !keep[id] && e.waits == 0 && !e.seenWall.After(e.persisted) {
+		if !keep[id] && e.waits == 0 && e.seenWall.Equal(e.persisted) {
 			delete(p.clients, id)
 		}
 	}

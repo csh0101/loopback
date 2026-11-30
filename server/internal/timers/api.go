@@ -50,7 +50,6 @@ type Timers struct {
 
 	log      *slog.Logger
 	stepErrs map[string]string // 每个步骤最近一次记过日志的错误，避免每个周期重复刷日志
-	rejected map[string]bool   // 已记过日志的、不允许删除的待删除路径
 	// newTicker 供测试替换周期来源；nil 时用 time.NewTicker。
 	newTicker func(d time.Duration) (c <-chan time.Time, stop func())
 }
