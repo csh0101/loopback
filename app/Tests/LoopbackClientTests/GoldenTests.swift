@@ -60,6 +60,10 @@ private let typesRequiringGolden: Set<String> = [
 ]
 
 private let enumRegistry: [String: [String]] = [
+    "ClientViewState": rawValues(ClientViewState.self),
+    "SourceViewType": rawValues(SourceViewType.self),
+    "ReportStatus": rawValues(ReportStatus.self),
+    "PushKind": rawValues(PushKind.self),
     "Kind": rawValues(ItemKind.self),
     "State": rawValues(ItemState.self),
     "Group": rawValues(ItemGroup.self),
@@ -111,7 +115,7 @@ private func isBool(_ n: NSNumber) -> Bool {
 }
 
 /// Semantic JSON equality: object key sets and values, array order, bools distinct from numbers,
-/// numbers compared by Double value. Returns the path of the first difference.
+/// numbers compared without conversion to Double. Returns the path of the first difference.
 private func jsonDiff(_ a: Any, _ b: Any, path: String = "$") -> String? {
     switch (a, b) {
     case (is NSNull, is NSNull):
@@ -119,7 +123,7 @@ private func jsonDiff(_ a: Any, _ b: Any, path: String = "$") -> String? {
     case let (x as NSNumber, y as NSNumber):
         if isBool(x) != isBool(y) { return "\(path): bool/number mismatch \(x) vs \(y)" }
         if isBool(x) { return x.boolValue == y.boolValue ? nil : "\(path): \(x) vs \(y)" }
-        return x.doubleValue == y.doubleValue ? nil : "\(path): \(x) vs \(y)"
+        return x.compare(y) == .orderedSame ? nil : "\(path): \(x) vs \(y)"
     case let (x as String, y as String):
         return x == y ? nil : "\(path): \"\(x)\" vs \"\(y)\""
     case let (x as [Any], y as [Any]):
@@ -301,7 +305,7 @@ struct GoldenTests {
         #expect(settings["d"] == .string("x"))
         #expect(settings["e"] == .int(0))
         let value = try JSONDecoder().decode(JSONValue.self, from: Data(#"[true,1,0,null]"#.utf8))
-        #expect(value == .array([.bool(true), .number(1), .number(0), .null]))
+        #expect(value == .array([.bool(true), .integer(1), .integer(0), .null]))
     }
 
     @Test("required-but-nullable keys must be present; nil encodes as null")
@@ -331,4 +335,37 @@ struct GoldenTests {
         #expect(ItemState.inProgress.group == .running)
         #expect(ItemState.resolved.group == .hidden)
     }
+}
+
+@Test("invalid §6.4 payloads fail Swift decoding")
+func rejectsInvalidWireTypes() throws {
+    let fixtures = try #require(try parse(Data(contentsOf: goldenRoot.appendingPathComponent("invalid.json"))) as? [[String: Any]])
+    #expect(!fixtures.isEmpty)
+    for fixture in fixtures {
+        let base = try #require(fixture["base"] as? String)
+        let name = try #require(fixture["type"] as? String)
+        let type = try #require(typeRegistry[name])
+        var object = try #require(try parse(readGolden("types", base)) as? [String: Any])
+        if let key = fixture["remove"] as? String { object.removeValue(forKey: key) }
+        for (key, value) in fixture["set"] as? [String: Any] ?? [:] { object[key] = value }
+        let bytes = try serialize(object)
+        #expect(throws: (any Error).self) { try JSONDecoder().decode(type, from: bytes) }
+    }
+}
+
+// The app never opens the CLI's credential file. This test-only schema covers the shared §7.1 fixture.
+@Test("CLI credential golden round-trips")
+func credentialFileGolden() throws {
+    struct Entry: Codable, Sendable {
+        let kind: ClientKind
+        let token: String
+        let client_id: String
+        let credential_gen: Int
+    }
+    struct File: Codable, Sendable {
+        let version: Int
+        let instances: [String: [String: Entry]]
+    }
+    let file = try assertRoundTrip(File.self, readGolden("cli", "credentials"), "credentials")
+    #expect(file.version == 1)
 }

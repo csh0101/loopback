@@ -79,9 +79,7 @@ func (c *conn) call(token string, method protocol.Method, params any, out any) *
 	}
 	info := protocol.LookupMethod(method)
 	typed := info.NewResult()
-	dec := json.NewDecoder(bytes.NewReader(resp.Result))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(typed); err != nil {
+	if err := protocol.DecodeWire(resp.Result, typed); err != nil {
 		c.t.Fatalf("%s: result does not match frozen type: %v (%s)", method, err, resp.Result)
 	}
 	if out != nil {
@@ -153,10 +151,14 @@ func TestMinimalFlow(t *testing.T) {
 	}
 
 	// §6.1：socket 0600，目录 0700。
-	if st, err := os.Stat(os.Getenv(config.EnvSocket)); err != nil || st.Mode().Perm() != 0o600 {
+	if st, err := os.Stat(os.Getenv(config.EnvSocket)); err != nil {
+		t.Fatal(err)
+	} else if st.Mode().Perm() != 0o600 || st.Mode()&os.ModeSocket == 0 {
 		t.Errorf("socket mode: %v %v", st.Mode(), err)
 	}
-	if st, err := os.Stat(sockDir); err != nil || st.Mode().Perm() != 0o700 {
+	if st, err := os.Stat(sockDir); err != nil {
+		t.Fatal(err)
+	} else if st.Mode().Perm() != 0o700 {
 		t.Errorf("socket dir mode: %v %v", st.Mode(), err)
 	}
 	uiTokenBytes, err := os.ReadFile(filepath.Join(os.Getenv(config.EnvDataDir), config.UITokenFile))
@@ -194,8 +196,8 @@ func TestMinimalFlow(t *testing.T) {
 
 	// 1. 智能体注册 → pending。
 	var reg protocol.ClientsRegisterResult
-	c.mustOK("", protocol.MethodClientsRegister, protocol.ClientsRegisterParams{Kind: protocol.ClientAgent, Name: "cindy", DisplayName: "Cindy", Letter: "C"}, &reg)
-	if reg.State != protocol.ClientPending || reg.Token == "" || reg.ClientID == "" {
+	c.mustOK("", protocol.MethodClientsRegister, protocol.ClientsRegisterParams{Kind: protocol.ClientAgent, Name: "cindy", DisplayName: protocol.Ptr("Cindy"), Letter: protocol.Ptr("C")}, &reg)
+	if reg.CredentialGen != 1 || reg.State != protocol.ClientPending || reg.Token == "" || reg.ClientID == "" {
 		t.Fatalf("register: %+v", reg)
 	}
 	checkCursor(reg.Cursor)
@@ -229,7 +231,7 @@ func TestMinimalFlow(t *testing.T) {
 	// 4. 投递事项（第三方，指派给 cindy）；权限矩阵：智能体不能 push。
 	c.mustErr(agentTok, protocol.MethodItemsPush, protocol.ItemsPushParams{Ref: "r1", Title: "x"}, protocol.CodeForbidden)
 	push := protocol.ItemsPushParams{MutationParams: protocol.MutationParams{RequestID: "op1-1"}, Ref: "build-1234",
-		Title: "构建失败：main #1234", Assign: "cindy"}
+		Title: "构建失败：main #1234", Assign: protocol.Ptr("cindy")}
 	var pushed protocol.ItemsPushResult
 	c.mustOK(srcTok, protocol.MethodItemsPush, push, &pushed)
 	if pushed.ItemID != "task_001" || pushed.Deduplicated {
@@ -243,7 +245,7 @@ func TestMinimalFlow(t *testing.T) {
 
 	// 5. 领取（编号用非规范写法 "1"，返回规范形式）。
 	var claimed protocol.TaskLeaseResult
-	c.mustOK(agentTok, protocol.MethodTasksClaim, protocol.TasksClaimParams{TaskID: "1"}, &claimed)
+	c.mustOK(agentTok, protocol.MethodTasksClaim, protocol.TasksClaimParams{TaskID: protocol.Ptr("1")}, &claimed)
 	if claimed.Task.ID != "task_001" || claimed.Task.State != protocol.StateInProgress || !claimed.Task.HeldByMe ||
 		claimed.Lease == "" || claimed.Task.Assignee == nil || *claimed.Task.Assignee != "cindy" ||
 		claimed.Task.Origin.Trust != protocol.TrustThirdParty || len(claimed.Task.UntrustedFields) == 0 {
@@ -251,7 +253,13 @@ func TestMinimalFlow(t *testing.T) {
 	}
 	checkCursor(claimed.Cursor)
 	lease := claimed.Lease
-	c.mustErr(agentTok, protocol.MethodTasksClaim, protocol.TasksClaimParams{TaskID: "task_001"}, protocol.CodeTaskAlreadyClaimed)
+	var replay protocol.TaskLeaseResult
+	c.mustOK(agentTok, protocol.MethodTasksClaim, protocol.TasksClaimParams{TaskID: protocol.Ptr("1"), Lease: &lease}, &replay)
+	if replay.Lease != lease || replay.Cursor != claimed.Cursor {
+		t.Fatal("same holder and lease should return original lease without changing the task")
+	}
+
+	c.mustErr(agentTok, protocol.MethodTasksClaim, protocol.TasksClaimParams{TaskID: protocol.Ptr("task_001")}, protocol.CodeTaskAlreadyClaimed)
 
 	// 6. 提交：缺租约 → BAD_REQUEST(field=lease)；错租约 → TASK_NOT_HELD(unknown_lease)；正确 → awaiting_review。
 	sub := protocol.TasksSubmitParams{TaskID: "task_001", Summary: "已修复 3 个失败的测试"}
@@ -296,6 +304,15 @@ func TestMinimalFlow(t *testing.T) {
 	}
 	checkCursor(undo.Cursor)
 	c.mustOK(ui, protocol.MethodItemsGet, protocol.ItemsGetParams{ItemID: "task_1"}, &got)
+	wantTimeline := []protocol.TimelineType{protocol.TLItemCreated, protocol.TLItemQueued, protocol.TLTaskClaimed, protocol.TLTaskSubmitted, protocol.TLItemAwaitingReview, protocol.TLItemAccepted}
+	if got.Item.Timeline == nil || len(*got.Item.Timeline) != len(wantTimeline) {
+		t.Fatal("missing item history")
+	}
+	for i, event := range *got.Item.Timeline {
+		if event.Type != wantTimeline[i] || event.Seq != int64(i+1) {
+			t.Fatalf("timeline event %d: %+v", i, event)
+		}
+	}
 	if got.Item.State != protocol.StateDone || got.Item.Group != protocol.GroupDone || got.Item.CloseReason == nil ||
 		*got.Item.CloseReason != protocol.CloseAccepted || got.Item.Holder != nil || got.Item.ClosedAt == nil {
 		t.Fatalf("item after accept: %+v", got.Item)
@@ -306,5 +323,32 @@ func TestMinimalFlow(t *testing.T) {
 		if protocol.ExitCodeFor(code) == protocol.ExitOK {
 			t.Errorf("%s maps to exit 0", code)
 		}
+	}
+}
+
+// The frozen dispatcher must preserve the outbound key even though §9.7 owns its replay,
+// and it must distinguish §6.5 absent fields from legitimate false, zero and null.
+func TestDispatchParameterContract(t *testing.T) {
+	for _, test := range []struct {
+		method protocol.Method
+		raw    string
+		field  string
+	}{
+		{protocol.MethodArtifactsBegin, `{"task_id":"1","lease":"x","name":"a","size":0,"sha256":"x"}`, "exec_bit"},
+		{protocol.MethodArtifactsChunk, `{"upload_id":"u","lease":"x","data":"a"}`, "offset"},
+		{protocol.MethodItemsAssign, `{"item_id":"1","expected_version":1}`, "client_id"},
+		{protocol.MethodItemsAssign, `{"item_id":"1","expected_version":null,"client_id":null}`, "expected_version"},
+		{protocol.MethodItemsReplySource, `{"text":"x","item_id":"1"}`, "request_id"},
+		{protocol.MethodTasksList, `{"scope":null}`, "scope"},
+		{protocol.MethodStatus, `null`, "params"},
+	} {
+		_, _, err := rpc.DecodeParams(protocol.LookupMethod(test.method), []byte(test.raw))
+		if pe := rpc.ToProtocolError(err); pe == nil || pe.Code != protocol.CodeBadRequest || pe.Details["field"] != test.field {
+			t.Errorf("%s %s: expected BAD_REQUEST(%s), got %v", test.method, test.raw, test.field, pe)
+		}
+	}
+	_, rid, err := rpc.DecodeParams(protocol.LookupMethod(protocol.MethodItemsReplySource), []byte(`{"request_id":"键","REQUEST_ID":"unknown","text":"x","item_id":"1"}`))
+	if err != nil || rid != "键" {
+		t.Fatalf("outbound key = %q, err %v", rid, err)
 	}
 }

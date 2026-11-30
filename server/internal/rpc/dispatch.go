@@ -8,7 +8,6 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/csh0101/loopback/server/internal/core"
 	"github.com/csh0101/loopback/server/internal/protocol"
 	"github.com/csh0101/loopback/server/internal/store"
 )
@@ -107,8 +106,22 @@ func toValidate[P any](v []Validator[P]) ValidateFunc {
 	}
 }
 
+// Catch signature drift at registration, before the first request reaches a type assertion.
+func checkTypes[P, R any](m protocol.Method) {
+	info := protocol.LookupMethod(m)
+	if info == nil {
+		panic(fmt.Sprintf("rpc: unknown method %q", m))
+	}
+	_, paramsOK := info.NewParams().(*P)
+	_, resultOK := info.NewResult().(*R)
+	if !paramsOK || !resultOK {
+		panic(fmt.Sprintf("rpc: wrong signature for %q", m))
+	}
+}
+
 // RegisterTx 以强类型登记普通变更方法到 r；validate 可选（§5.10 第 5 级，先于幂等重放）。
 func RegisterTx[P, R any](r *Registry, m protocol.Method, fn func(ctx context.Context, env *Env, tx store.WriteTx, p *P) (*R, error), validate ...Validator[P]) {
+	checkTypes[P, R](m)
 	r.Register(m, Handler{Validate: toValidate(validate), Tx: func(ctx context.Context, env *Env, tx store.WriteTx, params any) (any, error) {
 		return fn(ctx, env, tx, params.(*P))
 	}})
@@ -116,6 +129,7 @@ func RegisterTx[P, R any](r *Registry, m protocol.Method, fn func(ctx context.Co
 
 // RegisterCall 以强类型登记只读、阻塞或自行编排的方法到 r；validate 可选。
 func RegisterCall[P, R any](r *Registry, m protocol.Method, fn func(ctx context.Context, env *Env, p *P) (*R, error), validate ...Validator[P]) {
+	checkTypes[P, R](m)
 	r.Register(m, Handler{Validate: toValidate(validate), Call: func(ctx context.Context, env *Env, params any) (any, error) {
 		return fn(ctx, env, params.(*P))
 	}})
@@ -123,6 +137,10 @@ func RegisterCall[P, R any](r *Registry, m protocol.Method, fn func(ctx context.
 
 // RegisterStream 以强类型登记 subscribe 到 r；validate 可选。
 func RegisterStream[P any](r *Registry, m protocol.Method, fn func(ctx context.Context, env *Env, p *P, sink EventSink) error, validate ...Validator[P]) {
+	if m != protocol.MethodSubscribe {
+		panic(fmt.Sprintf("rpc: %q is not a stream", m))
+	}
+	checkTypes[P, protocol.SubscribeResult](m)
 	r.Register(m, Handler{Validate: toValidate(validate), Stream: func(ctx context.Context, env *Env, params any, sink EventSink) error {
 		return fn(ctx, env, params.(*P), sink)
 	}})
@@ -131,20 +149,18 @@ func RegisterStream[P any](r *Registry, m protocol.Method, fn func(ctx context.C
 // DecodeParams 按方法解析 params（缺省视为 {}），返回 *P 形式的值与 request_id。
 // 解析失败返回 BAD_REQUEST（§5.10 第 5 级的语法部分；字段级校验由 handler 完成）。
 func DecodeParams(info *protocol.MethodInfo, raw json.RawMessage) (params any, requestID string, err error) {
-	if len(raw) == 0 || string(raw) == "null" {
+	if len(raw) == 0 {
 		raw = json.RawMessage("{}")
 	}
 	params = info.NewParams()
-	if err := json.Unmarshal(raw, params); err != nil {
-		return nil, "", protocol.BadRequest("params", "参数格式不正确")
+	if err := protocol.DecodeWire(raw, params); err != nil {
+		return nil, "", err
 	}
-	if info.Idempotent {
-		var rid protocol.MutationParams
-		_ = json.Unmarshal(raw, &rid)
-		if n := len(rid.RequestID); n > 64 {
-			return nil, "", protocol.BadRequest("request_id", "request_id 长度应为 1–64")
-		}
-		requestID = rid.RequestID
+	if p, ok := params.(interface{ RequestKey() string }); ok {
+		requestID = p.RequestKey()
+	}
+	if info.Name == protocol.MethodItemsReplySource && requestID == "" {
+		return nil, "", protocol.BadRequest("request_id", "回复来源需要 request_id")
 	}
 	return params, requestID, nil
 }
@@ -162,6 +178,7 @@ func (r *Registry) Dispatch(ctx context.Context, env *Env, params any, raw json.
 			return nil, err
 		}
 	}
+	env.RawParams = raw
 	switch {
 	case h.Tx != nil:
 		return env.Core.Mutator.Mutate(ctx, env.Principal, env.Method, env.RequestID, raw,
@@ -192,9 +209,6 @@ func ToProtocolError(err error) *protocol.Error {
 		return protocol.NewError(protocol.CodeInternal, "")
 	}
 }
-
-// 确保 core 被引用（Env 使用）。
-var _ = core.Principal{}
 
 // Owners 是方法登记表的冻结归属：每个方法由哪个包的哪个文件实现（PACKAGES.json 的 owns）。
 var Owners = map[protocol.Method]string{

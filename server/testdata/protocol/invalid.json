@@ -1,0 +1,13 @@
+[
+  {"type":"ClientRef","base":"ClientRef.removed","remove":"removed"},
+  {"type":"ClientRef","base":"ClientRef.removed","set":{"removed":null}},
+  {"type":"Origin","base":"Origin.minimal","remove":"source_id"},
+  {"type":"OriginRef","base":"OriginRef.full","set":{"key":null}},
+  {"type":"TaskOrigin","base":"TaskOrigin.full","set":{"ref":[]}},
+  {"type":"SourceView","base":"SourceView.full","set":{"type":"agent"}},
+  {"type":"ClientView","base":"ClientView.full","set":{"state":"removed"}},
+  {"type":"ItemView","base":"ItemView.empty-timeline","set":{"timeline":null}},
+  {"type":"ItemView","base":"ItemView.empty-timeline","set":{"created_at":"yesterday"}},
+  {"type":"TimelineEvent","base":"TimelineEvent.full","set":{"data":{"option":[]}}},
+  {"type":"Settings","base":"Settings.full","set":{"invalid":[]}}
+]

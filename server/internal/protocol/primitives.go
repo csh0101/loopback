@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,7 +33,7 @@ func (t Time) MarshalJSON() ([]byte, error) {
 	return []byte(`"` + t.String() + `"`), nil
 }
 
-// UnmarshalJSON 接受任意 RFC 3339 时间并规范为 UTC 毫秒（SPEC §4.2）。null 不合法。
+// UnmarshalJSON 只接受规范 RFC 3339 UTC 毫秒时间（SPEC §4.2）。null 不合法。
 func (t *Time) UnmarshalJSON(b []byte) error {
 	if bytes.Equal(b, []byte("null")) {
 		return errors.New("protocol: time must not be null")
@@ -41,8 +43,8 @@ func (t *Time) UnmarshalJSON(b []byte) error {
 		return fmt.Errorf("protocol: time must be a string: %w", err)
 	}
 	v, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		return fmt.Errorf("protocol: bad time %q: %w", s, err)
+	if err != nil || NewTime(v).String() != s {
+		return fmt.Errorf("protocol: expected UTC milliseconds, got %q", s)
 	}
 	*t = NewTime(v)
 	return nil
@@ -141,3 +143,74 @@ func NormalizeItemID(s string) (string, error) {
 	}
 	return FormatItemID(n), nil
 }
+
+// UnmarshalJSON checks the §6.4 Settings value union, retaining the exact JSON number.
+func (s *Settings) UnmarshalJSON(raw []byte) error {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	var values map[string]any
+	if err := d.Decode(&values); err != nil {
+		return err
+	}
+	if values == nil {
+		return errors.New("protocol: settings must be an object")
+	}
+	fields := Settings(values)
+	for key, v := range fields {
+		switch v.(type) {
+		case bool, string, json.Number:
+		default:
+			return BadRequest(key, "设置值必须为布尔值、字符串或数字")
+		}
+	}
+	*s = fields
+	return nil
+}
+
+// MarshalJSON serializes the flat settings object (§6.4).
+func (s Settings) MarshalJSON() ([]byte, error) {
+	raw, err := Object(s).MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	var checked Settings
+	if err = checked.UnmarshalJSON(raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+// UnmarshalJSON checks the known §6.4 timeline keys and retains all extension keys.
+func (data *TimelineData) UnmarshalJSON(raw []byte) error {
+	var fields Object
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	if err := d.Decode(&fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return errors.New("protocol: timeline data must be an object")
+	}
+	for key, v := range fields {
+		switch key {
+		case TimelineDataBy, TimelineDataReason:
+			if _, ok := v.(string); !ok {
+				return BadRequest(key, "需要字符串")
+			}
+		case TimelineDataRound:
+			if _, ok := v.(json.Number); !ok {
+				return BadRequest(key, "需要数字")
+			}
+		case TimelineDataOption:
+			option, ok := v.(string)
+			if !ok || !slices.Contains(wireEnums[reflect.TypeFor[SnoozeOption]()], option) {
+				return BadRequest(key, "无效的搁置选项")
+			}
+		}
+	}
+	*data = TimelineData(fields)
+	return nil
+}
+
+// MarshalJSON writes the §6.4 extensible timeline object (nil serializes to {}).
+func (data TimelineData) MarshalJSON() ([]byte, error) { return Object(data).MarshalJSON() }

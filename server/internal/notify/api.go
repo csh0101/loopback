@@ -40,7 +40,7 @@ func (p *Policy) Intent(ctx context.Context, tx store.WriteTx, in core.Intent) e
 	return protocol.ErrNotImplemented("notify.Intent")
 }
 
-// OnCommit 实现 core.CommitListener：把新的 pending 意图推给最新 UI 订阅，并标为 pushed（§18.10）。
+// OnCommit 实现 core.CommitListener：将待推送工作交给策略队列；消费方另起事务标记 pushed，不能在写入通道回调中再调用 Write（§18.10）。
 func (p *Policy) OnCommit(c store.Commit) {}
 
 // Ack 实现 notify.ack：意图状态改为 acked（§12.4）。

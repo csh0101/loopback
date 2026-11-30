@@ -72,6 +72,9 @@ func assertRoundTrip(t *testing.T, raw []byte, v any) {
 	if err := decodeStrict(raw, v); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
+	if err := DecodeWire(raw, v); err != nil {
+		t.Fatalf("wire decode: %v", err)
+	}
 	out, err := json.Marshal(v)
 	if err != nil {
 		t.Fatalf("encode: %v", err)
@@ -281,6 +284,12 @@ func TestGoldenEnums(t *testing.T) {
 		"SourceStatus": {SourceOK, SourcePaused, SourceDisconnected, SourceAuthFailed, SourceSecretUnavailable, SourceError,
 			SourceUnconfigured, SourceRemoved},
 	}
+	for typ, values := range wireEnums {
+		want[typ.Name()] = values
+	}
+	if len(want) != len(enums) {
+		t.Errorf("enum inventories differ: %d definitions vs %d goldens", len(want), len(enums))
+	}
 	for k, w := range want {
 		got := append([]string(nil), enums[k]...)
 		w = append([]string(nil), w...)
@@ -311,10 +320,10 @@ func TestGoldenErrors(t *testing.T) {
 		t.Fatalf("errors.json must list all %d codes", len(AllErrorCodes))
 	}
 	for _, c := range AllErrorCodes {
-		if c.Retryable() != g.Retryable[c] {
+		if r, ok := g.Retryable[c]; !ok || c.Retryable() != r {
 			t.Errorf("%s retryable: go %v golden %v", c, c.Retryable(), g.Retryable[c])
 		}
-		if ExitCodeFor(c) != g.ExitCode[c] {
+		if exit, ok := g.ExitCode[c]; !ok || ExitCodeFor(c) != exit {
 			t.Errorf("%s exit: go %d golden %d", c, ExitCodeFor(c), g.ExitCode[c])
 		}
 	}
@@ -370,5 +379,58 @@ func TestRequiredFieldsDetectable(t *testing.T) {
 	var s ServiceSetAcceptingParams
 	if err := json.Unmarshal([]byte(`{}`), &s); err != nil || s.Accepting != nil {
 		t.Fatalf("accepting absent must be nil")
+	}
+}
+
+// §6.3 role policy is an independent oracle for the registration table.
+func TestPermissionMatrix(t *testing.T) {
+	for _, m := range Methods {
+		want := RoleUI
+		switch name := string(m.Name); {
+		case name == "hello" || name == "status" || name == "clients.register":
+			want = RoleAll
+		case name == "clients.wait_approval":
+			want = RolePending | RoleAgent | RoleSource
+		case strings.HasPrefix(name, "tasks.") || strings.HasPrefix(name, "artifacts.") || name == "agents.heartbeat":
+			want = RoleAgent
+		case name == "items.push" || name == "sources.report":
+			want = RoleSource
+		}
+		if m.Roles != want {
+			t.Errorf("%s: got roles %d, want %d", m.Name, m.Roles, want)
+		}
+	}
+}
+
+// Negative fixtures are written from §6.4, independently of the Go/Swift model declarations.
+func TestInvalidWireTypes(t *testing.T) {
+	var examples []struct {
+		Type, Base, Remove string
+		Set                map[string]json.RawMessage
+	}
+	raw, err := os.ReadFile(filepath.Join(goldenDir, "invalid.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(raw, &examples); err != nil || len(examples) == 0 {
+		t.Fatalf("negative fixtures: %v", err)
+	}
+	types := readGolden(t, "types")
+	for _, e := range examples {
+		var object map[string]json.RawMessage
+		if err := json.Unmarshal(types[e.Base], &object); err != nil {
+			t.Fatalf("%s: %v", e.Base, err)
+		}
+		delete(object, e.Remove)
+		for k, v := range e.Set {
+			object[k] = v
+		}
+		raw, err := json.Marshal(object)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = DecodeWire(raw, goldenTypes[e.Type]()); err == nil {
+			t.Errorf("%s accepted invalid payload %s", e.Type, raw)
+		}
 	}
 }

@@ -7,7 +7,7 @@
 #   4. scripts/layering.sh（§3.5 分层约束）
 #   5. app/ 下 swift build
 #   6. app/ 下编译测试目标并 swift test（swift-testing；含金样例 P-10S）
-set -uo pipefail
+set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 LOG=${LOOPBACK_CHECK_LOG:-/tmp/loopback-check.log}
 export GOTOOLCHAIN=local
@@ -19,7 +19,7 @@ step() {
   if "$@" >>"$LOG" 2>&1; then
     echo "ok: $name" | tee -a "$LOG"
   else
-    echo "FAIL: $name（完整输出见 $LOG）" | tee -a "$LOG"
+    echo "FAIL: ${name}（完整输出见 ${LOG}）" | tee -a "$LOG"
     echo "---- 最后 40 行 ----"; tail -n 40 "$LOG"
     exit 1
   fi
@@ -27,7 +27,7 @@ step() {
 
 gofmt_clean() {
   local out
-  out=$(cd "$ROOT/server" && gofmt -l .)
+  out=$(cd "$ROOT/server" && gofmt -l .) || return 1
   if [ -n "$out" ]; then echo "gofmt 需要格式化：" ; echo "$out"; return 1; fi
 }
 

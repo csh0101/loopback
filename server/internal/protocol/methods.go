@@ -224,6 +224,9 @@ type MutationParams struct {
 	RequestID string `json:"request_id,omitempty"`
 }
 
+// RequestKey exposes the decoded idempotency key to dispatch (§5.6).
+func (p MutationParams) RequestKey() string { return p.RequestID }
+
 // MutationResult 是所有变更方法结果都带的字段（SPEC §6.2）：事务提交后的全局 event_cursor。
 type MutationResult struct {
 	Cursor int64 `json:"cursor"`
@@ -310,18 +313,19 @@ type StatusResult struct {
 type ClientsRegisterParams struct {
 	Kind          ClientKind `json:"kind"`
 	Name          string     `json:"name"`
-	DisplayName   string     `json:"display_name,omitempty"`
-	Letter        string     `json:"letter,omitempty"`
-	ClientVersion string     `json:"client_version,omitempty"`
-	ReissueCode   string     `json:"reissue_code,omitempty"`
+	DisplayName   *string    `json:"display_name,omitempty"`
+	Letter        *string    `json:"letter,omitempty"`
+	ClientVersion *string    `json:"client_version,omitempty"`
+	ReissueCode   *string    `json:"reissue_code,omitempty"`
 }
 
 // ClientsRegisterResult 是 clients.register 的结果（SPEC §6.3）。
 // token 只在新建记录和重新发放凭据时返回；“token 匹配、返回当前状态”的情况下缺省。
 type ClientsRegisterResult struct {
-	ClientID string      `json:"client_id"`
-	State    ClientState `json:"state"`
-	Token    string      `json:"token,omitempty"`
+	CredentialGen int         `json:"credential_gen"` // §7.1：凭据丢失后重新发放时也可保存服务端代数。
+	ClientID      string      `json:"client_id"`
+	State         ClientState `json:"state"`
+	Token         string      `json:"token,omitempty"`
 	MutationResult
 }
 
@@ -364,12 +368,12 @@ type TasksListResult struct {
 // lease 为 P00 增补：§5.6 / §18.3 的“持有者再次领取返回原租约”需要客户端出示原租约，见变更申请。
 type TasksClaimParams struct {
 	MutationParams
-	TaskID   string  `json:"task_id,omitempty"`
+	TaskID   *string `json:"task_id,omitempty"`
 	Next     *bool   `json:"next,omitempty"`
 	WaitS    *int    `json:"wait_s,omitempty"`
 	Resume   *Resume `json:"resume,omitempty"`
 	Takeover *bool   `json:"takeover,omitempty"`
-	Lease    string  `json:"lease,omitempty"`
+	Lease    *string `json:"lease,omitempty"`
 }
 
 // TaskLeaseResult 是 tasks.claim、tasks.track 的结果（SPEC §6.5.1）：lease 原文只返回这一次（§5.9）。
@@ -399,10 +403,10 @@ const (
 
 // TasksWaitParams 是 tasks.wait 的参数（SPEC §6.5.1、§18.4）。
 type TasksWaitParams struct {
-	TaskID      string `json:"task_id,omitempty"`
-	Lease       string `json:"lease,omitempty"`
-	AfterCursor *int64 `json:"after_cursor,omitempty"`
-	TimeoutS    *int   `json:"timeout_s,omitempty"`
+	TaskID      *string `json:"task_id,omitempty"`
+	Lease       *string `json:"lease,omitempty"`
+	AfterCursor *int64  `json:"after_cursor,omitempty"`
+	TimeoutS    *int    `json:"timeout_s,omitempty"`
 }
 
 // TasksWaitResult 是 tasks.wait 的结果（SPEC §6.5.1）。超时时 task 为 null，reason 为 timeout。
@@ -458,34 +462,34 @@ type TasksUpdateParams struct {
 // TasksAskParams 是 tasks.ask 的参数（SPEC §6.5.1）：choices ≤4 条。
 type TasksAskParams struct {
 	MutationParams
-	TaskID   string   `json:"task_id"`
-	Lease    string   `json:"lease"`
-	Question string   `json:"question"`
-	Choices  []string `json:"choices,omitempty"`
+	TaskID   string        `json:"task_id"`
+	Lease    string        `json:"lease"`
+	Question string        `json:"question"`
+	Choices  *List[string] `json:"choices,omitempty"`
 }
 
 // TasksSubmitParams 是 tasks.submit 的参数（SPEC §6.5.1、§18.5）。
 type TasksSubmitParams struct {
 	MutationParams
-	TaskID      string   `json:"task_id"`
-	Lease       string   `json:"lease"`
-	Summary     string   `json:"summary"`
-	ArtifactIDs []string `json:"artifact_ids,omitempty"`
+	TaskID      string        `json:"task_id"`
+	Lease       string        `json:"lease"`
+	Summary     string        `json:"summary"`
+	ArtifactIDs *List[string] `json:"artifact_ids,omitempty"`
 }
 
 // TasksReleaseParams 是 tasks.release 的参数（SPEC §6.5.1）：reason ≤200 字符。
 type TasksReleaseParams struct {
 	MutationParams
-	TaskID string `json:"task_id"`
-	Lease  string `json:"lease"`
-	Reason string `json:"reason,omitempty"`
+	TaskID string  `json:"task_id"`
+	Lease  string  `json:"lease"`
+	Reason *string `json:"reason,omitempty"`
 }
 
 // TasksTrackParams 是 tasks.track 的参数（SPEC §6.5.1、§8.4）。
 type TasksTrackParams struct {
 	MutationParams
 	Title   string  `json:"title"`
-	Summary string  `json:"summary,omitempty"`
+	Summary *string `json:"summary,omitempty"`
 	Resume  *Resume `json:"resume,omitempty"`
 }
 
@@ -547,15 +551,15 @@ type ArtifactsCommitResult struct {
 // ItemsPushParams 是 items.push 的参数（SPEC §6.5.3、§9.3）。kind 缺省为 task。
 type ItemsPushParams struct {
 	MutationParams
-	Ref          string `json:"ref"`
-	Title        string `json:"title"`
-	Summary      string `json:"summary,omitempty"`
-	Kind         Kind   `json:"kind,omitempty"`
-	ChannelLabel string `json:"channel_label,omitempty"`
-	SenderLabel  string `json:"sender_label,omitempty"`
-	URL          string `json:"url,omitempty"`
-	Assign       string `json:"assign,omitempty"`
-	WaitOnLabel  string `json:"wait_on_label,omitempty"`
+	Ref          string   `json:"ref"`
+	Title        string   `json:"title"`
+	Summary      *string  `json:"summary,omitempty"`
+	Kind         PushKind `json:"kind,omitempty"`
+	ChannelLabel *string  `json:"channel_label,omitempty"`
+	SenderLabel  *string  `json:"sender_label,omitempty"`
+	URL          *string  `json:"url,omitempty"`
+	Assign       *string  `json:"assign,omitempty"`
+	WaitOnLabel  *string  `json:"wait_on_label,omitempty"`
 }
 
 // ItemsPushResult 是 items.push 的结果（SPEC §6.5.3、§5.6 自然幂等）。
@@ -568,8 +572,8 @@ type ItemsPushResult struct {
 // SourcesReportParams 是 sources.report 的参数（SPEC §6.5.3）：status 为 ok、auth_failed 或 error。
 type SourcesReportParams struct {
 	MutationParams
-	Status  SourceStatus `json:"status"`
-	Message string       `json:"message,omitempty"`
+	Status  ReportStatus `json:"status"`
+	Message *string      `json:"message,omitempty"`
 }
 
 // ---- §6.5.4 UI ----
@@ -624,7 +628,7 @@ const (
 // AssignTo 是 items.create 的 assign_to（SPEC §6.5.4）。kind=agent 时 client_id 必填，其余缺省。
 type AssignTo struct {
 	Kind     AssignToKind `json:"kind"`
-	ClientID string       `json:"client_id,omitempty"`
+	ClientID *string      `json:"client_id,omitempty"`
 }
 
 // ItemsCreateParams 是 items.create 的参数（SPEC §6.5.4）：title 1–120。
@@ -646,14 +650,14 @@ type ItemsAssignParams struct {
 	MutationParams
 	ItemID          string                `json:"item_id"`
 	ClientID        NullableField[string] `json:"client_id"`
-	ExpectedVersion *int64                `json:"expected_version"`
+	ExpectedVersion *int64                `json:"expected_version" wire:"nonnull"`
 }
 
 // ItemActionParams 是 items.take_over/release/accept/dismiss/wake/reopen 的参数（SPEC §6.5.4）。
 type ItemActionParams struct {
 	MutationParams
 	ItemID          string `json:"item_id"`
-	ExpectedVersion *int64 `json:"expected_version"`
+	ExpectedVersion *int64 `json:"expected_version" wire:"nonnull"`
 }
 
 // ItemsAnswerParams 是 items.answer 的参数（SPEC §6.5.4、T11）：text 1–2000。
@@ -661,7 +665,7 @@ type ItemsAnswerParams struct {
 	MutationParams
 	ItemID          string `json:"item_id"`
 	Text            string `json:"text"`
-	ExpectedVersion *int64 `json:"expected_version"`
+	ExpectedVersion *int64 `json:"expected_version" wire:"nonnull"`
 }
 
 // ItemsRejectParams 是 items.reject 的参数（SPEC §6.5.4、T16）：feedback 1–1000。
@@ -669,7 +673,7 @@ type ItemsRejectParams struct {
 	MutationParams
 	ItemID          string `json:"item_id"`
 	Feedback        string `json:"feedback"`
-	ExpectedVersion *int64 `json:"expected_version"`
+	ExpectedVersion *int64 `json:"expected_version" wire:"nonnull"`
 }
 
 // ItemsSnoozeParams 是 items.snooze 的参数（SPEC §6.5.4、T17、§5.5）。
@@ -677,7 +681,7 @@ type ItemsSnoozeParams struct {
 	MutationParams
 	ItemID          string       `json:"item_id"`
 	Option          SnoozeOption `json:"option"`
-	ExpectedVersion *int64       `json:"expected_version"`
+	ExpectedVersion *int64       `json:"expected_version" wire:"nonnull"`
 }
 
 // ItemsUndoParams 是 items.undo 的参数（SPEC §6.5.4、§5.7）。
@@ -728,7 +732,7 @@ type RouteParams struct {
 // ServiceSetAcceptingParams 是 service.set_accepting 的参数（SPEC §6.5.4、§5.4）。
 type ServiceSetAcceptingParams struct {
 	MutationParams
-	Accepting *bool `json:"accepting"`
+	Accepting *bool `json:"accepting" wire:"nonnull"`
 }
 
 // SettingsResult 是 settings.get 的结果（SPEC §6.5.4）。
@@ -765,21 +769,21 @@ type FeishuTestResult struct {
 // FeishuPauseParams 是 feishu.pause 的参数（SPEC §6.5.4）。
 type FeishuPauseParams struct {
 	MutationParams
-	Paused *bool `json:"paused"`
+	Paused *bool `json:"paused" wire:"nonnull"`
 }
 
 // FeishuConfirmOwnerParams 是 feishu.confirm_owner 的参数（SPEC §6.5.4、§9.4.2）。
 type FeishuConfirmOwnerParams struct {
 	MutationParams
 	OpenID string `json:"open_id"`
-	Accept *bool  `json:"accept"`
+	Accept *bool  `json:"accept" wire:"nonnull"`
 }
 
 // SourcesPauseParams 是 sources.pause 的参数（SPEC §6.5.4、§9.3）。
 type SourcesPauseParams struct {
 	MutationParams
 	SourceID string `json:"source_id"`
-	Paused   *bool  `json:"paused"`
+	Paused   *bool  `json:"paused" wire:"nonnull"`
 }
 
 // SourceIDParams 是 sources.remove 的参数（SPEC §6.5.4）。
@@ -790,7 +794,7 @@ type SourceIDParams struct {
 
 // DataExportParams 是 data.export 的参数（SPEC §6.5.4、§13.4）。cursor 是导出分片游标，与 event_cursor 无关。
 type DataExportParams struct {
-	Cursor string `json:"cursor,omitempty"`
+	Cursor *string `json:"cursor,omitempty"`
 }
 
 // DataExportResult 是 data.export 的结果（SPEC §6.5.4）。

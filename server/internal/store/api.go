@@ -63,6 +63,7 @@ type Store interface {
 	// 磁盘满时返回包装 ErrFull 的错误（§16 F9）。降级模式下不会有 Store。
 	Write(ctx context.Context, fn func(tx WriteTx) error) (Commit, error)
 	// Read 在只读事务里执行 fn，读到的是一个一致的快照（§6.6 snapshot.begin 的 rev = tx.Cursor()）。
+	// Read 必须可在 AfterCommit 内使用独立读连接执行；不得等待写入通道（§6.6、§6.7）。
 	Read(ctx context.Context, fn func(tx ReadTx) error) error
 	// SetAfterCommit 登记提交回调（core.New 登记 Core.PublishCommit）。回调在写入通道内同步执行，MUST 快速返回、
 	// 不得再调用 Write。只能登记一次，之后的调用替换前一个。

@@ -35,3 +35,12 @@
 | P00-21 | §5.7、§6.5.2、§13.3 | 撤销 T14、T24 会让原租约恢复有效，但 T14、T24 已经删除了这一轮未挂接的成果，智能体手里已 commit 的 `artifact_id` 随之失效 | 二选一：撤销窗口（8 秒）内推迟删除，撤销时一并恢复；或明确写“撤销后需重新上传”，并在 `restored` 唤醒时说明 |
 | P00-22 | §6.2、§6.3 | 示例里 `details`、`token` 都写出来了，但没说是否可缺省 | `error.details` 为空时省略；`clients.register` 的 `token` 只在新建和重新发放凭据时返回，“token 匹配、返回当前状态”时省略（已按此实现，Swift 端按可选解码） |
 | P00-23 | §19.1、工具链 | 只有 Command Line Tools 时，`swift test` 编译测试目标偶发 “plugin for module 'TestingMacros' not found”（同一份代码约一半概率失败，`--build-system native` 则完全找不到 Testing） | `check.sh` 先 `swift build --build-tests`，只在遇到这条错误时重试（最多 6 次），再 `swift test --skip-build`；记入 `docs/IMPLEMENTATION.md` 平台结论 |
+
+## P00 骨架复核待裁决项
+
+| 关联 | 待裁决内容 | 骨架状态 |
+|---|---|---|
+| P00-02、P00-08、P00-22 | CLI 丢失本地凭据后按码重新发放，无从推导服务端 credential_gen。建议将它列为 clients.register 所有成功结果的必填字段。降级且未能打开数据库时 hello 的 instance_id 也无法从库中读取，此时不得读写以空串为实例的凭据。 | Go、Swift、slice 和金样例已补 credential_gen。 |
+| P00-03、§6.7 | 一笔事务可同时产生 item、counts、notify 事件，三者的 seq 均等于同一 cursor。建议写明事务间递增、事务内允许相等；订阅者保留快照边界 rev，逐帧应用同一 seq 的不同增量。 | 现有事件结构可表达，无需增加事件编号。 |
+| §5.6、§5.9 | claim/track 结果含明文租约，直接持久化成功 JSON 会绕过“服务只存哈希”。主控需指定可跨重启原样重放、同时满足租约存储约束的方案。 | 未选择密钥保管或协议变更方案。 |
+| P00-13、P00-14、P00-16、PACKAGES | P15 的 commands 目录尚不存在，主控需在 P15 落地时补 CLI 主程序空导入。P17 可直接在自己的 Info.plist 用 NSPrincipalClass 指定自己的应用类。P02、P04（platform 部分）、P05、P07、P08、P12、P13、P14 等包的精确 owns 没覆盖对应测试文件；P17、P20 也无独立测试路径。 | Owners 表覆盖所有 RPC；主控仍需分配日志、测试文件及跨包接线责任。 |

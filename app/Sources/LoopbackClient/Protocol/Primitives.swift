@@ -67,7 +67,11 @@ public struct Time: Codable, Hashable, Sendable, Comparable, CustomStringConvert
     }
 
     public init(from decoder: any Decoder) throws {
-        rawValue = try decoder.singleValueContainer().decode(String.self)
+        let container = try decoder.singleValueContainer()
+        rawValue = try container.decode(String.self)
+        guard rawValue.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$"#, options: .regularExpression) != nil, date != nil else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "expected RFC 3339 UTC milliseconds")
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -79,10 +83,11 @@ public struct Time: Codable, Hashable, Sendable, Comparable, CustomStringConvert
     private static let whole = Date.ISO8601FormatStyle(includingFractionalSeconds: false, timeZone: .gmt)
 }
 
-/// SPEC §6.4 arbitrary JSON value (`unknown` / free-form objects). Numbers are held as Double.
+/// SPEC §6.4 arbitrary JSON value (`unknown` / free-form objects). Integral values retain 64-bit precision.
 public enum JSONValue: Codable, Sendable, Equatable, Hashable {
     case null
     case bool(Bool)
+    case integer(Int64)
     case number(Double)
     case string(String)
     case array([JSONValue])
@@ -94,6 +99,8 @@ public enum JSONValue: Codable, Sendable, Equatable, Hashable {
             self = .null
         } else if let value = try? container.decode(Bool.self) {
             self = .bool(value)
+        } else if let value = try? container.decode(Int64.self) {
+            self = .integer(value)
         } else if let value = try? container.decode(Double.self) {
             self = .number(value)
         } else if let value = try? container.decode(String.self) {
@@ -112,6 +119,7 @@ public enum JSONValue: Codable, Sendable, Equatable, Hashable {
         switch self {
         case .null: try container.encodeNil()
         case .bool(let value): try container.encode(value)
+        case .integer(let value): try container.encode(value)
         case .number(let value): try container.encode(value)
         case .string(let value): try container.encode(value)
         case .array(let value): try container.encode(value)
@@ -120,8 +128,17 @@ public enum JSONValue: Codable, Sendable, Equatable, Hashable {
     }
 
     public var stringValue: String? { if case .string(let v) = self { v } else { nil } }
-    public var doubleValue: Double? { if case .number(let v) = self { v } else { nil } }
-    public var intValue: Int? { doubleValue.flatMap { Int(exactly: $0) } }
+    public var doubleValue: Double? {
+        switch self {
+        case .integer(let value): Double(value)
+        case .number(let value): value
+        default: nil
+        }
+    }
+    public var intValue: Int? {
+        if case .integer(let value) = self { return Int(exactly: value) }
+        return doubleValue.flatMap { Int(exactly: $0) }
+    }
     public var boolValue: Bool? { if case .bool(let v) = self { v } else { nil } }
     public var isNull: Bool { self == .null }
 }
@@ -180,5 +197,35 @@ extension ItemState {
         case .done: .done
         case .resolved: .hidden
         }
+    }
+}
+
+/// SPEC §6.4 optional, non-null field. A present key must decode as Value.
+@propertyWrapper
+public struct Omittable<Value: Codable & Sendable & Equatable>: Codable, Sendable, Equatable {
+    public var wrappedValue: Value?
+
+    public init(wrappedValue: Value?) { self.wrappedValue = wrappedValue }
+
+    public init(from decoder: any Decoder) throws {
+        wrappedValue = try decoder.singleValueContainer().decode(Value.self)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(wrappedValue)
+    }
+}
+
+extension KeyedDecodingContainer {
+    func decode<T>(_ type: Omittable<T>.Type, forKey key: Key) throws -> Omittable<T> {
+        guard contains(key) else { return Omittable(wrappedValue: nil) }
+        return Omittable(wrappedValue: try decode(T.self, forKey: key))
+    }
+}
+
+extension KeyedEncodingContainer {
+    mutating func encode<T>(_ value: Omittable<T>, forKey key: Key) throws {
+        try encodeIfPresent(value.wrappedValue, forKey: key)
     }
 }

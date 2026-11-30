@@ -243,10 +243,10 @@ type ClientRef struct {
 
 // OriginRef 是来源私有引用（SPEC §6.4 Origin.ref，§4.1.1、§9.4.4）。四个字段都可缺省。
 type OriginRef struct {
-	ChatID    string `json:"chat_id,omitempty"`
-	MessageID string `json:"message_id,omitempty"`
-	RootID    string `json:"root_id,omitempty"`
-	Key       string `json:"key,omitempty"`
+	ChatID    *string `json:"chat_id,omitempty"`
+	MessageID *string `json:"message_id,omitempty"`
+	RootID    *string `json:"root_id,omitempty"`
+	Key       *string `json:"key,omitempty"`
 }
 
 // Origin 是事项的来源信息（SPEC §6.4 Origin、§4.1.1）。
@@ -355,7 +355,7 @@ var AllTimelineTypes = []TimelineType{
 
 // TimelineData 是时间线事件的 data（SPEC §6.4 TimelineEvent.data）：必填对象，nil 序列化为 {}。
 // 已知键见 TimelineData* 常量；其余键自由（`[k: string]: unknown`）。
-type TimelineData = Object
+type TimelineData map[string]any
 
 // TimelineEvent.data 的已知键（SPEC §6.4）。
 const (
@@ -395,48 +395,48 @@ type AlertView struct {
 // ItemView 是给 App 的事项视图（SPEC §6.4 ItemView）。
 // Timeline 只在 items.get 中返回（`timeline?`），其他场合为 nil 并被省略。
 type ItemView struct {
-	ID               Id               `json:"id"`
-	Kind             Kind             `json:"kind"`
-	State            State            `json:"state"`
-	Group            Group            `json:"group"`
-	Title            string           `json:"title"`
-	Summary          string           `json:"summary"`
-	Origin           Origin           `json:"origin"`
-	Assignee         *ClientRef       `json:"assignee"`
-	Holder           *ClientRef       `json:"holder"`
-	Executor         *ClientRef       `json:"executor"`
-	Round            int              `json:"round"`
-	Plan             List[Step]       `json:"plan"`
-	ProgressText     string           `json:"progress_text"`
-	ProgressAt       *Time            `json:"progress_at"`
-	ProgressRev      int64            `json:"progress_rev"`
-	Question         *Exchange        `json:"question"`
-	ReworkFeedback   *string          `json:"rework_feedback"`
-	Submissions      List[Submission] `json:"submissions"`
-	Resume           *Resume          `json:"resume"`
-	Snooze           *SnoozeView      `json:"snooze"`
-	WaitOnLabel      *string          `json:"wait_on_label"`
-	Alert            *AlertView       `json:"alert"`
-	Tracked          bool             `json:"tracked"`
-	EligibilityLabel *string          `json:"eligibility_label"`
-	CloseReason      *CloseReason     `json:"close_reason"`
-	CreatedAt        Time             `json:"created_at"`
-	UpdatedAt        Time             `json:"updated_at"`
-	StateEnteredAt   Time             `json:"state_entered_at"`
-	GroupEnteredAt   Time             `json:"group_entered_at"`
-	ClosedAt         *Time            `json:"closed_at"`
-	Version          int64            `json:"version"`
-	Timeline         []TimelineEvent  `json:"timeline,omitempty"`
+	ID               Id                   `json:"id"`
+	Kind             Kind                 `json:"kind"`
+	State            State                `json:"state"`
+	Group            Group                `json:"group"`
+	Title            string               `json:"title"`
+	Summary          string               `json:"summary"`
+	Origin           Origin               `json:"origin"`
+	Assignee         *ClientRef           `json:"assignee"`
+	Holder           *ClientRef           `json:"holder"`
+	Executor         *ClientRef           `json:"executor"`
+	Round            int                  `json:"round"`
+	Plan             List[Step]           `json:"plan"`
+	ProgressText     string               `json:"progress_text"`
+	ProgressAt       *Time                `json:"progress_at"`
+	ProgressRev      int64                `json:"progress_rev"`
+	Question         *Exchange            `json:"question"`
+	ReworkFeedback   *string              `json:"rework_feedback"`
+	Submissions      List[Submission]     `json:"submissions"`
+	Resume           *Resume              `json:"resume"`
+	Snooze           *SnoozeView          `json:"snooze"`
+	WaitOnLabel      *string              `json:"wait_on_label"`
+	Alert            *AlertView           `json:"alert"`
+	Tracked          bool                 `json:"tracked"`
+	EligibilityLabel *string              `json:"eligibility_label"`
+	CloseReason      *CloseReason         `json:"close_reason"`
+	CreatedAt        Time                 `json:"created_at"`
+	UpdatedAt        Time                 `json:"updated_at"`
+	StateEnteredAt   Time                 `json:"state_entered_at"`
+	GroupEnteredAt   Time                 `json:"group_entered_at"`
+	ClosedAt         *Time                `json:"closed_at"`
+	Version          int64                `json:"version"`
+	Timeline         *List[TimelineEvent] `json:"timeline,omitempty"`
 }
 
 // TaskOrigin 是 TaskView.origin（SPEC §6.4）：智能体能看到的来源信息子集。
 type TaskOrigin struct {
-	SourceType   SourceType `json:"source_type"`
-	ChannelLabel string     `json:"channel_label"`
-	SenderLabel  *string    `json:"sender_label"`
-	URL          *string    `json:"url"`
-	Ref          *OriginRef `json:"ref"`
-	Trust        Trust      `json:"trust"`
+	SourceType   string  `json:"source_type"`
+	ChannelLabel string  `json:"channel_label"`
+	SenderLabel  *string `json:"sender_label"`
+	URL          *string `json:"url"`
+	Ref          *Object `json:"ref"`
+	Trust        Trust   `json:"trust"`
 }
 
 // TaskView 是给智能体的任务视图（SPEC §6.4 TaskView）。不含 self/wait/alert 类信息。
@@ -460,18 +460,18 @@ type TaskView struct {
 
 // ClientView 是客户端视图（SPEC §6.4 ClientView）。online 对命令行来源为 null。
 type ClientView struct {
-	ID               string      `json:"id"`
-	Kind             ClientKind  `json:"kind"`
-	Name             string      `json:"name"`
-	DisplayName      string      `json:"display_name"`
-	Letter           string      `json:"letter"`
-	State            ClientState `json:"state"`
-	Online           *bool       `json:"online"`
-	LastSeenAt       *Time       `json:"last_seen_at"`
-	HeldCount        int         `json:"held_count"`
-	TrackedOpenCount int         `json:"tracked_open_count"`
-	CreatedAt        Time        `json:"created_at"`
-	ApprovedAt       *Time       `json:"approved_at"`
+	ID               string          `json:"id"`
+	Kind             ClientKind      `json:"kind"`
+	Name             string          `json:"name"`
+	DisplayName      string          `json:"display_name"`
+	Letter           string          `json:"letter"`
+	State            ClientViewState `json:"state"`
+	Online           *bool           `json:"online"`
+	LastSeenAt       *Time           `json:"last_seen_at"`
+	HeldCount        int             `json:"held_count"`
+	TrackedOpenCount int             `json:"tracked_open_count"`
+	CreatedAt        Time            `json:"created_at"`
+	ApprovedAt       *Time           `json:"approved_at"`
 }
 
 // FeishuView 是 SourceView.feishu（SPEC §6.4）。只有 src_feishu 带这个字段。
@@ -486,16 +486,16 @@ type FeishuView struct {
 
 // SourceView 是来源视图（SPEC §6.4 SourceView、§4.1.9）。
 type SourceView struct {
-	ID            string       `json:"id"`
-	Type          SourceType   `json:"type"`
-	DisplayName   string       `json:"display_name"`
-	Letter        string       `json:"letter"`
-	Status        SourceStatus `json:"status"`
-	StatusMessage string       `json:"status_message"`
-	LastEventAt   *Time        `json:"last_event_at"`
-	Routable      bool         `json:"routable"`
-	Config        Object       `json:"config"`
-	Feishu        *FeishuView  `json:"feishu,omitempty"`
+	ID            string         `json:"id"`
+	Type          SourceViewType `json:"type"`
+	DisplayName   string         `json:"display_name"`
+	Letter        string         `json:"letter"`
+	Status        SourceStatus   `json:"status"`
+	StatusMessage string         `json:"status_message"`
+	LastEventAt   *Time          `json:"last_event_at"`
+	Routable      bool           `json:"routable"`
+	Config        Object         `json:"config"`
+	Feishu        *FeishuView    `json:"feishu,omitempty"`
 }
 
 // Counts 是各分组计数（SPEC §6.4 Counts、§5.2）。
@@ -516,7 +516,7 @@ type ServiceView struct {
 
 // Settings 是用户设置（SPEC §6.4 Settings、§14.2）：值只能是 bool、string 或 number。
 // 必填对象，nil 序列化为 {}。键见 Setting* 常量。
-type Settings = Object
+type Settings map[string]any
 
 // LogLine 是活动记录的一行（SPEC §6.4 LogLine、§15）。
 type LogLine struct {
@@ -587,4 +587,41 @@ const (
 	SettingFeishuFavoriteEmoji    = "feishu.favorite_emoji"
 	SettingFeishuDMFromOthers     = "feishu.dm_from_others"
 	SettingFeishuIncludeBotMsgs   = "feishu.include_bot_messages"
+)
+
+// ClientViewState restricts ClientView.State to its wire domain (§6.4–6.5).
+type ClientViewState string
+
+const (
+	ClientViewStatePending  ClientViewState = "pending"
+	ClientViewStateApproved ClientViewState = "approved"
+	ClientViewStateRejected ClientViewState = "rejected"
+	ClientViewStateExpired  ClientViewState = "expired"
+)
+
+// SourceViewType restricts SourceView.Type to its wire domain (§6.4–6.5).
+type SourceViewType string
+
+const (
+	SourceViewTypeManual SourceViewType = "manual"
+	SourceViewTypeCLI    SourceViewType = "cli"
+	SourceViewTypeFeishu SourceViewType = "feishu"
+)
+
+// ReportStatus restricts SourcesReportParams.Status to its wire domain (§6.4–6.5).
+type ReportStatus string
+
+const (
+	ReportStatusOK         ReportStatus = "ok"
+	ReportStatusAuthFailed ReportStatus = "auth_failed"
+	ReportStatusError      ReportStatus = "error"
+)
+
+// PushKind restricts ItemsPushParams.Kind to its wire domain (§6.4–6.5).
+type PushKind string
+
+const (
+	PushKindTask PushKind = "task"
+	PushKindSelf PushKind = "self"
+	PushKindWait PushKind = "wait"
 )

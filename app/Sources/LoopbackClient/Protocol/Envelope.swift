@@ -5,8 +5,8 @@ public struct RequestEnvelope<Params: Codable & Sendable & Equatable>: Codable, 
     public var v: Int
     public var id: String
     public var method: MethodName
-    public var token: String?
-    public var params: Params?
+    @Omittable public var token: String?
+    @Omittable public var params: Params?
 
     public init(v: Int = protocolVersion, id: String, method: MethodName, token: String? = nil, params: Params? = nil) {
         self.v = v
@@ -47,6 +47,18 @@ public struct ResponseEnvelope<Result: Codable & Sendable & Equatable>: Codable,
 
     enum CodingKeys: String, CodingKey {
         case v, id, ok, result, error
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        v = try fields.decode(Int.self, forKey: .v)
+        id = try fields.decode(String.self, forKey: .id)
+        ok = try fields.decode(Bool.self, forKey: .ok)
+        guard !fields.contains(ok ? .error : .result) else {
+            throw DecodingError.dataCorruptedError(forKey: .ok, in: fields, debugDescription: "result/error disagree with ok")
+        }
+        result = ok ? try fields.decode(Result.self, forKey: .result) : nil
+        error = ok ? nil : try fields.decode(ProtocolError.self, forKey: .error)
     }
 
     /// The result on success, or the protocol error thrown on failure.

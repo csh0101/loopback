@@ -36,10 +36,10 @@ public struct ClientRef: Codable, Sendable, Equatable {
 
 /// SPEC §6.4 OriginRef (Origin.ref, §4.1.1, §9.4.4)
 public struct OriginRef: Codable, Sendable, Equatable {
-    public var chatID: String?
-    public var messageID: String?
-    public var rootID: String?
-    public var key: String?
+    @Omittable public var chatID: String?
+    @Omittable public var messageID: String?
+    @Omittable public var rootID: String?
+    @Omittable public var key: String?
 
     public init(
         chatID: String? = nil,
@@ -296,6 +296,26 @@ public struct TimelineEvent: Codable, Sendable, Equatable {
         self.data = data
     }
 
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        seq = try fields.decode(Int.self, forKey: .seq)
+        at = try fields.decode(Time.self, forKey: .at)
+        actor = try fields.decode(String.self, forKey: .actor)
+        type = try fields.decode(TimelineType.self, forKey: .type)
+        text = try fields.decode(String.self, forKey: .text)
+        data = try fields.decode(JSONObject.self, forKey: .data)
+        for (key, value) in data {
+            let valid: Bool
+            switch key {
+            case "reason", "by": valid = value.stringValue != nil
+            case "round": valid = value.doubleValue != nil
+            case "option": valid = value.stringValue.flatMap(SnoozeOption.init(rawValue:)) != nil
+            default: valid = true
+            }
+            if !valid { throw DecodingError.dataCorruptedError(forKey: .data, in: fields, debugDescription: "invalid timeline field \(key)") }
+        }
+    }
+
     enum CodingKeys: String, CodingKey {
         case seq
         case at
@@ -393,7 +413,7 @@ public struct ItemView: Codable, Sendable, Equatable {
     public var groupEnteredAt: Time
     @Nullable public var closedAt: Time?
     public var version: Int
-    public var timeline: [TimelineEvent]?
+    @Omittable public var timeline: [TimelineEvent]?
 
     public init(
         id: ItemID,
@@ -501,19 +521,19 @@ public struct ItemView: Codable, Sendable, Equatable {
 
 /// SPEC §6.4 TaskOrigin (TaskView.origin)
 public struct TaskOrigin: Codable, Sendable, Equatable {
-    public var sourceType: SourceType
+    public var sourceType: String
     public var channelLabel: String
     @Nullable public var senderLabel: String?
     @Nullable public var url: String?
-    @Nullable public var ref: OriginRef?
+    @Nullable public var ref: JSONObject?
     public var trust: Trust
 
     public init(
-        sourceType: SourceType,
+        sourceType: String,
         channelLabel: String,
         senderLabel: String? = nil,
         url: String? = nil,
-        ref: OriginRef? = nil,
+        ref: JSONObject? = nil,
         trust: Trust
     ) {
         self.sourceType = sourceType
@@ -612,7 +632,7 @@ public struct ClientView: Codable, Sendable, Equatable {
     public var name: String
     public var displayName: String
     public var letter: String
-    public var state: ClientState
+    public var state: ClientViewState
     @Nullable public var online: Bool?
     @Nullable public var lastSeenAt: Time?
     public var heldCount: Int
@@ -626,7 +646,7 @@ public struct ClientView: Codable, Sendable, Equatable {
         name: String,
         displayName: String,
         letter: String,
-        state: ClientState,
+        state: ClientViewState,
         online: Bool? = nil,
         lastSeenAt: Time? = nil,
         heldCount: Int,
@@ -702,7 +722,7 @@ public struct FeishuView: Codable, Sendable, Equatable {
 /// SPEC §6.4 SourceView (§4.1.9); `status` is a plain string on the wire, see `sourceStatus`
 public struct SourceView: Codable, Sendable, Equatable {
     public var id: String
-    public var type: SourceType
+    public var type: SourceViewType
     public var displayName: String
     public var letter: String
     public var status: String
@@ -710,11 +730,11 @@ public struct SourceView: Codable, Sendable, Equatable {
     @Nullable public var lastEventAt: Time?
     public var routable: Bool
     public var config: JSONObject
-    public var feishu: FeishuView?
+    @Omittable public var feishu: FeishuView?
 
     public init(
         id: String,
-        type: SourceType,
+        type: SourceViewType,
         displayName: String,
         letter: String,
         status: String,

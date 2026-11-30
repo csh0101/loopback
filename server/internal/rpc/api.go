@@ -90,7 +90,9 @@ type Env struct {
 	// Token 是请求信封里的 token 原文（clients.register 的“token 匹配”判断需要，§6.3）。不得记日志。
 	Token     string
 	Method    *protocol.MethodInfo
-	RequestID string // params.request_id（可为空）
+	RequestID string   // params.request_id（可为空）
+	RawParams []byte   // 自行编排事务的 Call handler 交给 Mutator 计算原始参数指纹（§5.6）。
+	Server    *Options // hello/status 在降级模式也能读取版本、启动时间和原因。
 	Conn      ConnInfo
 	Config    config.Static
 	Services  *Services

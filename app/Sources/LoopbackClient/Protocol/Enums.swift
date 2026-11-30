@@ -274,3 +274,32 @@ public enum EventName: String, Codable, Sendable, Equatable, Hashable, CaseItera
     case countsChanged = "counts.changed"
     case notify = "notify"
 }
+
+/// SPEC §6.4–6.5 ClientView field domain.
+public enum ClientViewState: String, Codable, Sendable, Equatable, CaseIterable {
+    case pending = "pending"
+    case approved = "approved"
+    case rejected = "rejected"
+    case expired = "expired"
+}
+
+/// SPEC §6.4–6.5 SourceView field domain.
+public enum SourceViewType: String, Codable, Sendable, Equatable, CaseIterable {
+    case manual = "manual"
+    case cli = "cli"
+    case feishu = "feishu"
+}
+
+/// SPEC §6.4–6.5 SourcesReportParams field domain.
+public enum ReportStatus: String, Codable, Sendable, Equatable, CaseIterable {
+    case ok = "ok"
+    case authFailed = "auth_failed"
+    case error = "error"
+}
+
+/// SPEC §6.4–6.5 ItemsPushParams field domain.
+public enum PushKind: String, Codable, Sendable, Equatable, CaseIterable {
+    case task = "task"
+    case selfItem = "self"
+    case wait = "wait"
+}

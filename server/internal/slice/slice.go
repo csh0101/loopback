@@ -53,11 +53,16 @@ type Server struct {
 }
 
 type item struct {
-	row     store.Item
-	leases  map[string]*store.Lease // hash → lease
-	sub     *store.Submission
-	refKey  string
-	created time.Time
+	timeline protocol.List[protocol.TimelineEvent]
+	row      store.Item
+	leases   map[string]*store.Lease // hash → lease
+	sub      *store.Submission
+	refKey   string
+	created  time.Time
+}
+
+func (it *item) record(actor string, kind protocol.TimelineType, text string, data protocol.TimelineData) {
+	it.timeline = append(it.timeline, protocol.TimelineEvent{Seq: int64(len(it.timeline) + 1), At: protocol.NewTime(it.row.UpdatedAt), Actor: actor, Type: kind, Text: text, Data: data})
 }
 
 // Start 写入 ui.token（0600），以 0700 目录、0600 权限绑定 socket 并开始服务。
@@ -174,21 +179,12 @@ func (s *Server) handle(line []byte) protocol.Response {
 			return protocol.ErrorResponse(req.ID, protocol.NewError(protocol.CodeForbidden, ""))
 		}
 	}
-	h, ok := s.reg.Lookup(req.Method)
-	if !ok {
-		return protocol.ErrorResponse(req.ID, protocol.ErrNotImplemented(string(req.Method)))
-	}
 	params, rid, err := rpc.DecodeParams(info, req.Params)
 	if err != nil {
 		return protocol.ErrorResponse(req.ID, rpc.ToProtocolError(err))
 	}
 	env := &rpc.Env{Principal: p, Token: req.Token, Method: info, RequestID: rid}
-	if h.Validate != nil {
-		if err := h.Validate(env, params); err != nil {
-			return protocol.ErrorResponse(req.ID, rpc.ToProtocolError(err))
-		}
-	}
-	res, err := h.Call(context.Background(), env, params)
+	res, err := s.reg.Dispatch(context.Background(), env, params, req.Params)
 	if err != nil {
 		return protocol.ErrorResponse(req.ID, rpc.ToProtocolError(err))
 	}
@@ -247,6 +243,13 @@ func (s *Server) register() {
 	rpc.RegisterCall(r, protocol.MethodItemsGet, s.itemsGet)
 }
 
+func stringValue(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
 func randomToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -284,7 +287,7 @@ func (s *Server) clientsRegister(_ context.Context, env *rpc.Env, p *protocol.Cl
 			continue
 		}
 		if env.Token != "" && core.SecretEqual(c.TokenHash, core.HashSecret(env.Token)) {
-			return &protocol.ClientsRegisterResult{ClientID: c.ID, State: c.State,
+			return &protocol.ClientsRegisterResult{CredentialGen: c.CredentialGen, ClientID: c.ID, State: c.State,
 				MutationResult: protocol.MutationResult{Cursor: s.cursor}}, nil
 		}
 		return nil, protocol.NewError(protocol.CodeClientNameTaken, "").WithDetail(protocol.DetailHint, "请用户「重新发放凭据」")
@@ -293,14 +296,14 @@ func (s *Server) clientsRegister(_ context.Context, env *rpc.Env, p *protocol.Cl
 	if err != nil {
 		return nil, err
 	}
-	display := p.DisplayName
+	display := stringValue(p.DisplayName)
 	if display == "" {
 		display = p.Name
 	}
-	c := &store.Client{ID: randomID("cli_"), Kind: p.Kind, Name: p.Name, DisplayName: display, Letter: p.Letter,
+	c := &store.Client{ID: randomID("cli_"), Kind: p.Kind, Name: p.Name, DisplayName: display, Letter: stringValue(p.Letter),
 		State: protocol.ClientPending, TokenHash: core.HashSecret(tok), CredentialGen: 1, CreatedAt: time.Now().UTC()}
 	s.clients[c.ID] = c
-	return &protocol.ClientsRegisterResult{ClientID: c.ID, State: c.State, Token: tok,
+	return &protocol.ClientsRegisterResult{CredentialGen: c.CredentialGen, ClientID: c.ID, State: c.State, Token: tok,
 		MutationResult: protocol.MutationResult{Cursor: s.bump()}}, nil
 }
 
@@ -341,8 +344,8 @@ func (s *Server) itemsPush(_ context.Context, env *rpc.Env, p *protocol.ItemsPus
 			MutationResult: protocol.MutationResult{Cursor: s.bump()}}, nil
 	}
 	var assignee *string
-	if p.Assign != "" {
-		a := s.agentByName(p.Assign)
+	if p.Assign != nil {
+		a := s.agentByName(*p.Assign)
 		if a == nil {
 			return nil, protocol.NewError(protocol.CodeNotEligible, "")
 		}
@@ -350,16 +353,18 @@ func (s *Server) itemsPush(_ context.Context, env *rpc.Env, p *protocol.ItemsPus
 	}
 	now := time.Now().UTC()
 	s.nextSeq++
-	label := p.ChannelLabel
+	label := stringValue(p.ChannelLabel)
 	if label == "" {
 		label = env.Principal.Client.DisplayName
 	}
 	it := &item{refKey: key, created: now, leases: map[string]*store.Lease{}, row: store.Item{
-		Seq: s.nextSeq, Kind: protocol.KindTask, State: protocol.StatePending, Title: p.Title, Summary: p.Summary,
+		Seq: s.nextSeq, Kind: protocol.KindTask, State: protocol.StatePending, Title: p.Title, Summary: stringValue(p.Summary),
 		Origin: protocol.Origin{SourceID: &sourceID, SourceType: protocol.SourceTypeCLI, ChannelLabel: label,
-			Ref: &protocol.OriginRef{Key: p.Ref}, Trust: protocol.TrustThirdParty,
+			Ref: &protocol.OriginRef{Key: &p.Ref}, Trust: protocol.TrustThirdParty,
 			ContentTrust: protocol.ContentTrustThirdParty, ReceivedAt: protocol.NewTime(now)},
 		AssigneeClientID: assignee, Round: 1, CreatedAt: now, UpdatedAt: now, StateEnteredAt: now, GroupEnteredAt: now, Version: 1}}
+	it.record("source:"+sourceID, protocol.TLItemCreated, "收到"+label+"消息", protocol.TimelineData{"reason": "cli_push"})
+	it.record("system", protocol.TLItemQueued, "进入待领取", nil)
 	s.items[it.row.Seq] = it
 	s.refIndex[key] = it.row.Seq
 	return &protocol.ItemsPushResult{ItemID: it.row.ID(), MutationResult: protocol.MutationResult{Cursor: s.bump()}}, nil
@@ -393,13 +398,16 @@ func (s *Server) tasksClaim(_ context.Context, env *rpc.Env, p *protocol.TasksCl
 			return nil, protocol.NewError(protocol.CodeNoTaskAvailable, "")
 		}
 	default:
-		seq, err := protocol.ParseItemID(p.TaskID)
+		seq, err := protocol.ParseItemID(stringValue(p.TaskID))
 		if err != nil {
 			return nil, protocol.BadRequest("task_id", "")
 		}
 		it = s.items[seq]
 		if it == nil {
 			return nil, protocol.NewError(protocol.CodeNotFound, "")
+		}
+		if p.Lease != nil && it.row.HolderClientID != nil && *it.row.HolderClientID == agent && it.row.LeaseHash != nil && core.SecretEqual(*it.row.LeaseHash, hashLease(*p.Lease)) {
+			return &protocol.TaskLeaseResult{Task: s.taskView(it, agent), Lease: *p.Lease, MutationResult: protocol.MutationResult{Cursor: s.cursor}}, nil
 		}
 		if it.row.State != protocol.StatePending {
 			if it.row.HolderClientID != nil {
@@ -421,6 +429,8 @@ func (s *Server) tasksClaim(_ context.Context, env *rpc.Env, p *protocol.TasksCl
 	it.row.State, it.row.HolderClientID, it.row.ExecutorClientID, it.row.LeaseHash = protocol.StateInProgress, &agent, &agent, &h
 	it.row.Version++
 	it.row.UpdatedAt, it.row.StateEnteredAt, it.row.GroupEnteredAt = now, now, now
+	it.row.Resume = p.Resume
+	it.record("agent:"+agent, protocol.TLTaskClaimed, env.Principal.Client.DisplayName+" 领取任务", nil)
 	it.leases[h] = &store.Lease{ItemSeq: it.row.Seq, ClientID: agent, LeaseHash: h, ClaimGen: it.row.ClaimGen, IssuedAt: now}
 	return &protocol.TaskLeaseResult{Task: s.taskView(it, agent), Lease: lease,
 		MutationResult: protocol.MutationResult{Cursor: s.bump()}}, nil
@@ -462,6 +472,8 @@ func (s *Server) tasksSubmit(_ context.Context, env *rpc.Env, p *protocol.TasksS
 	it.row.State = protocol.StateAwaitingReview
 	it.row.Version++
 	it.row.UpdatedAt, it.row.StateEnteredAt, it.row.GroupEnteredAt = now, now, now
+	it.record("agent:"+agent, protocol.TLTaskSubmitted, env.Principal.Client.DisplayName+" 提交成果", nil)
+	it.record("system", protocol.TLItemAwaitingReview, "等待用户验收", nil)
 	it.sub = &store.Submission{ItemSeq: seq, Round: it.row.Round, Summary: p.Summary, SubmittedAt: now, SubmittedBy: agent}
 	return &protocol.TaskResult{Task: s.taskView(it, agent), MutationResult: protocol.MutationResult{Cursor: s.bump()}}, nil
 }
@@ -491,6 +503,7 @@ func (s *Server) itemsAccept(_ context.Context, _ *rpc.Env, p *protocol.ItemActi
 	it.row.State, it.row.HolderClientID, it.row.CloseReason, it.row.ClosedAt = protocol.StateDone, nil, &accepted, &now
 	it.row.Version++
 	it.row.UpdatedAt, it.row.StateEnteredAt, it.row.GroupEnteredAt = now, now, now
+	it.record("user", protocol.TLItemAccepted, "你确认完成，事项已闭环", nil)
 	cur := s.bump()
 	return &protocol.UndoResult{UndoToken: fmt.Sprintf("undo_slice_%d", cur), MutationResult: protocol.MutationResult{Cursor: cur}}, nil
 }
@@ -543,7 +556,7 @@ func (s *Server) itemView(it *item) protocol.ItemView {
 		Executor: s.ref(r.ExecutorClientID), Round: r.Round, ProgressRev: r.ProgressRev, Submissions: s.submissions(it),
 		CloseReason: r.CloseReason, CreatedAt: protocol.NewTime(r.CreatedAt), UpdatedAt: protocol.NewTime(r.UpdatedAt),
 		StateEnteredAt: protocol.NewTime(r.StateEnteredAt), GroupEnteredAt: protocol.NewTime(r.GroupEnteredAt),
-		ClosedAt: ptrTime(r.ClosedAt), Version: r.Version}
+		Timeline: protocol.Ptr(append(protocol.List[protocol.TimelineEvent]{}, it.timeline...)), Resume: r.Resume, ClosedAt: ptrTime(r.ClosedAt), Version: r.Version}
 }
 
 func (s *Server) taskView(it *item, agentID string) protocol.TaskView {
@@ -554,10 +567,17 @@ func (s *Server) taskView(it *item, agentID string) protocol.TaskView {
 			assignee = &c.Name
 		}
 	}
+	var ref *protocol.Object
+	if r.Origin.Ref != nil {
+		ref = &protocol.Object{}
+		if key := r.Origin.Ref.Key; key != nil {
+			(*ref)["key"] = *key
+		}
+	}
 	return protocol.TaskView{ID: r.ID(), State: r.State, Round: r.Round, Title: r.Title, Summary: r.Summary,
 		UntrustedFields: protocol.List[protocol.UntrustedField]{protocol.UntrustedTitle, protocol.UntrustedSummary},
-		Origin: protocol.TaskOrigin{SourceType: r.Origin.SourceType, ChannelLabel: r.Origin.ChannelLabel,
-			SenderLabel: r.Origin.SenderLabel, URL: r.Origin.URL, Ref: r.Origin.Ref, Trust: r.Origin.Trust},
+		Origin: protocol.TaskOrigin{SourceType: string(r.Origin.SourceType), ChannelLabel: r.Origin.ChannelLabel,
+			SenderLabel: r.Origin.SenderLabel, URL: r.Origin.URL, Ref: ref, Trust: r.Origin.Trust},
 		Assignee: assignee, HeldByMe: r.HolderClientID != nil && *r.HolderClientID == agentID,
 		CreatedAt: protocol.NewTime(r.CreatedAt)}
 }

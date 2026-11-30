@@ -529,7 +529,7 @@ public struct EmptyParams: Codable, Sendable, Equatable {
 
 /// SPEC §5.6 params accepted by every idempotent mutation (request_id 1–64 chars)
 public struct MutationParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
 
     public init(
         requestID: String? = nil
@@ -743,12 +743,12 @@ public struct StatusResult: Codable, Sendable, Equatable {
     @Nullable public var degradedReason: String?
     public var serverVersion: String
     public var uptimeS: Int
-    public var accepting: Bool?
-    public var socket: String?
-    public var dataDir: String?
-    public var counts: Counts?
-    public var agents: [StatusAgent]?
-    public var sources: [StatusSource]?
+    @Omittable public var accepting: Bool?
+    @Omittable public var socket: String?
+    @Omittable public var dataDir: String?
+    @Omittable public var counts: Counts?
+    @Omittable public var agents: [StatusAgent]?
+    @Omittable public var sources: [StatusSource]?
 
     public init(
         healthy: Bool,
@@ -795,10 +795,10 @@ public struct StatusResult: Codable, Sendable, Equatable {
 public struct ClientsRegisterParams: Codable, Sendable, Equatable {
     public var kind: ClientKind
     public var name: String
-    public var displayName: String?
-    public var letter: String?
-    public var clientVersion: String?
-    public var reissueCode: String?
+    @Omittable public var displayName: String?
+    @Omittable public var letter: String?
+    @Omittable public var clientVersion: String?
+    @Omittable public var reissueCode: String?
 
     public init(
         kind: ClientKind,
@@ -828,17 +828,20 @@ public struct ClientsRegisterParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.3 clients.register result; `token` only on create/reissue
 public struct ClientsRegisterResult: Codable, Sendable, Equatable {
+    public var credentialGen: Int
     public var clientID: String
     public var state: ClientState
-    public var token: String?
+    @Omittable public var token: String?
     public var cursor: Int
 
     public init(
+        credentialGen: Int,
         clientID: String,
         state: ClientState,
         token: String? = nil,
         cursor: Int
     ) {
+        self.credentialGen = credentialGen
         self.clientID = clientID
         self.state = state
         self.token = token
@@ -846,6 +849,7 @@ public struct ClientsRegisterResult: Codable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case credentialGen = "credential_gen"
         case clientID = "client_id"
         case state
         case token
@@ -885,7 +889,7 @@ public struct ClientsWaitApprovalResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.1 tasks.list params
 public struct TasksListParams: Codable, Sendable, Equatable {
-    public var scope: TaskScope?
+    @Omittable public var scope: TaskScope?
 
     public init(
         scope: TaskScope? = nil
@@ -915,13 +919,13 @@ public struct TasksListResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.1 tasks.claim params (§18.3)
 public struct TasksClaimParams: Codable, Sendable, Equatable {
-    public var requestID: String?
-    public var taskID: String?
-    public var next: Bool?
-    public var waitS: Int?
-    public var resume: Resume?
-    public var takeover: Bool?
-    public var lease: String?
+    @Omittable public var requestID: String?
+    @Omittable public var taskID: String?
+    @Omittable public var next: Bool?
+    @Omittable public var waitS: Int?
+    @Omittable public var resume: Resume?
+    @Omittable public var takeover: Bool?
+    @Omittable public var lease: String?
 
     public init(
         requestID: String? = nil,
@@ -977,10 +981,10 @@ public struct TaskLeaseResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.1 tasks.wait params (§18.4)
 public struct TasksWaitParams: Codable, Sendable, Equatable {
-    public var taskID: String?
-    public var lease: String?
-    public var afterCursor: Int?
-    public var timeoutS: Int?
+    @Omittable public var taskID: String?
+    @Omittable public var lease: String?
+    @Omittable public var afterCursor: Int?
+    @Omittable public var timeoutS: Int?
 
     public init(
         taskID: String? = nil,
@@ -1076,7 +1080,7 @@ public struct TaskResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.1 tasks.plan params (1–20 steps)
 public struct TasksPlanParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var taskID: String
     public var lease: String
     public var steps: [String]
@@ -1103,12 +1107,12 @@ public struct TasksPlanParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.1 tasks.progress params
 public struct TasksProgressParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var taskID: String
     public var lease: String
-    public var text: String?
-    public var step: Int?
-    public var done: Bool?
+    @Omittable public var text: String?
+    @Omittable public var step: Int?
+    @Omittable public var done: Bool?
 
     public init(
         requestID: String? = nil,
@@ -1138,11 +1142,11 @@ public struct TasksProgressParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.1 tasks.update params
 public struct TasksUpdateParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var taskID: String
     public var lease: String
-    public var title: String?
-    public var summary: String?
+    @Omittable public var title: String?
+    @Omittable public var summary: String?
 
     public init(
         requestID: String? = nil,
@@ -1169,11 +1173,11 @@ public struct TasksUpdateParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.1 tasks.ask params (≤ 4 choices)
 public struct TasksAskParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var taskID: String
     public var lease: String
     public var question: String
-    public var choices: [String]?
+    @Omittable public var choices: [String]?
 
     public init(
         requestID: String? = nil,
@@ -1200,11 +1204,11 @@ public struct TasksAskParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.1 tasks.submit params (§18.5)
 public struct TasksSubmitParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var taskID: String
     public var lease: String
     public var summary: String
-    public var artifactIDs: [String]?
+    @Omittable public var artifactIDs: [String]?
 
     public init(
         requestID: String? = nil,
@@ -1231,10 +1235,10 @@ public struct TasksSubmitParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.1 tasks.release params (reason ≤ 200 chars)
 public struct TasksReleaseParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var taskID: String
     public var lease: String
-    public var reason: String?
+    @Omittable public var reason: String?
 
     public init(
         requestID: String? = nil,
@@ -1258,10 +1262,10 @@ public struct TasksReleaseParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.1 tasks.track params (§8.4)
 public struct TasksTrackParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var title: String
-    public var summary: String?
-    public var resume: Resume?
+    @Omittable public var summary: String?
+    @Omittable public var resume: Resume?
 
     public init(
         requestID: String? = nil,
@@ -1300,7 +1304,7 @@ public struct AgentsHeartbeatResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.2 artifacts.begin params
 public struct ArtifactsBeginParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var taskID: String
     public var lease: String
     public var name: String
@@ -1362,7 +1366,7 @@ public struct ArtifactsBeginResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.2 artifacts.chunk params (data is base64)
 public struct ArtifactsChunkParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var uploadID: String
     public var lease: String
     public var offset: Int
@@ -1412,7 +1416,7 @@ public struct ArtifactsChunkResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.2 artifacts.commit params
 public struct ArtifactsCommitParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var uploadID: String
     public var lease: String
 
@@ -1454,23 +1458,23 @@ public struct ArtifactsCommitResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.3 items.push params (§9.3); kind defaults to task
 public struct ItemsPushParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var ref: String
     public var title: String
-    public var summary: String?
-    public var kind: ItemKind?
-    public var channelLabel: String?
-    public var senderLabel: String?
-    public var url: String?
-    public var assign: String?
-    public var waitOnLabel: String?
+    @Omittable public var summary: String?
+    @Omittable public var kind: PushKind?
+    @Omittable public var channelLabel: String?
+    @Omittable public var senderLabel: String?
+    @Omittable public var url: String?
+    @Omittable public var assign: String?
+    @Omittable public var waitOnLabel: String?
 
     public init(
         requestID: String? = nil,
         ref: String,
         title: String,
         summary: String? = nil,
-        kind: ItemKind? = nil,
+        kind: PushKind? = nil,
         channelLabel: String? = nil,
         senderLabel: String? = nil,
         url: String? = nil,
@@ -1528,13 +1532,13 @@ public struct ItemsPushResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.3 sources.report params (status: ok, auth_failed or error)
 public struct SourcesReportParams: Codable, Sendable, Equatable {
-    public var requestID: String?
-    public var status: SourceStatus
-    public var message: String?
+    @Omittable public var requestID: String?
+    public var status: ReportStatus
+    @Omittable public var message: String?
 
     public init(
         requestID: String? = nil,
-        status: SourceStatus,
+        status: ReportStatus,
         message: String? = nil
     ) {
         self.requestID = requestID
@@ -1557,7 +1561,7 @@ public struct SubscribeResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 notify.ack params (§12.4)
 public struct NotifyAckParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var ids: [String]
 
     public init(
@@ -1625,8 +1629,8 @@ public struct ArchiveCursor: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 items.archive params (limit 1–200)
 public struct ItemsArchiveParams: Codable, Sendable, Equatable {
-    public var before: ArchiveCursor?
-    public var limit: Int?
+    @Omittable public var before: ArchiveCursor?
+    @Omittable public var limit: Int?
 
     public init(
         before: ArchiveCursor? = nil,
@@ -1664,7 +1668,7 @@ public struct ItemsArchiveResult: Codable, Sendable, Equatable {
 /// SPEC §6.5.4 items.create assign_to; client_id required iff kind is agent
 public struct AssignTo: Codable, Sendable, Equatable {
     public var kind: AssignToKind
-    public var clientID: String?
+    @Omittable public var clientID: String?
 
     public init(
         kind: AssignToKind,
@@ -1682,7 +1686,7 @@ public struct AssignTo: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 items.create params (title 1–120)
 public struct ItemsCreateParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var title: String
     public var assignTo: AssignTo
 
@@ -1724,7 +1728,7 @@ public struct ItemsCreateResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 items.assign params (T4); client_id null unassigns
 public struct ItemsAssignParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var itemID: String
     @Nullable public var clientID: String?
     public var expectedVersion: Int
@@ -1751,7 +1755,7 @@ public struct ItemsAssignParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 items.take_over/release/accept/dismiss/wake/reopen params
 public struct ItemActionParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var itemID: String
     public var expectedVersion: Int
 
@@ -1774,7 +1778,7 @@ public struct ItemActionParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 items.answer params (T11, text 1–2000)
 public struct ItemsAnswerParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var itemID: String
     public var text: String
     public var expectedVersion: Int
@@ -1801,7 +1805,7 @@ public struct ItemsAnswerParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 items.reject params (T16, feedback 1–1000)
 public struct ItemsRejectParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var itemID: String
     public var feedback: String
     public var expectedVersion: Int
@@ -1828,7 +1832,7 @@ public struct ItemsRejectParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 items.snooze params (T17, §5.5)
 public struct ItemsSnoozeParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var itemID: String
     public var option: SnoozeOption
     public var expectedVersion: Int
@@ -1855,7 +1859,7 @@ public struct ItemsSnoozeParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 items.undo params (§5.7)
 public struct ItemsUndoParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var undoToken: String
 
     public init(
@@ -1874,12 +1878,12 @@ public struct ItemsUndoParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 items.reply_source params (§9.7); request_id is effectively required
 public struct ItemsReplySourceParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    public var requestID: String
     public var itemID: String
     public var text: String
 
     public init(
-        requestID: String? = nil,
+        requestID: String,
         itemID: String,
         text: String
     ) {
@@ -1954,7 +1958,7 @@ public struct ItemsArtifactPathResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 clients.approve/reject/remove/reissue params
 public struct ClientIDParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var clientID: String
 
     public init(
@@ -1973,7 +1977,7 @@ public struct ClientIDParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 routes.add/remove params (§10)
 public struct RouteParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var sourceID: String
     public var clientID: String
 
@@ -1996,7 +2000,7 @@ public struct RouteParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 service.set_accepting params (§5.4)
 public struct ServiceSetAcceptingParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var accepting: Bool
 
     public init(
@@ -2030,7 +2034,7 @@ public struct SettingsResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 settings.patch params (§14.2)
 public struct SettingsPatchParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var changes: Settings
 
     public init(
@@ -2068,9 +2072,9 @@ public struct SettingsPatchResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 feishu.configure params (§9.4.1); absent app_secret means unchanged
 public struct FeishuConfigureParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var appID: String
-    public var appSecret: String?
+    @Omittable public var appSecret: String?
 
     public init(
         requestID: String? = nil,
@@ -2092,7 +2096,7 @@ public struct FeishuConfigureParams: Codable, Sendable, Equatable {
 /// SPEC §6.5.4 feishu.test result (§9.4.3)
 public struct FeishuTestResult: Codable, Sendable, Equatable {
     public var ok: Bool
-    public var latencyMs: Int?
+    @Omittable public var latencyMs: Int?
     public var message: String
 
     public init(
@@ -2114,7 +2118,7 @@ public struct FeishuTestResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 feishu.pause params
 public struct FeishuPauseParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var paused: Bool
 
     public init(
@@ -2133,7 +2137,7 @@ public struct FeishuPauseParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 feishu.confirm_owner params (§9.4.2)
 public struct FeishuConfirmOwnerParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var openID: String
     public var accept: Bool
 
@@ -2156,7 +2160,7 @@ public struct FeishuConfirmOwnerParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 sources.pause params (§9.3)
 public struct SourcesPauseParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var sourceID: String
     public var paused: Bool
 
@@ -2179,7 +2183,7 @@ public struct SourcesPauseParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 sources.remove params
 public struct SourceIDParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var sourceID: String
 
     public init(
@@ -2198,7 +2202,7 @@ public struct SourceIDParams: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 data.export params (§13.4); cursor is an export chunk cursor
 public struct DataExportParams: Codable, Sendable, Equatable {
-    public var cursor: String?
+    @Omittable public var cursor: String?
 
     public init(
         cursor: String? = nil
@@ -2232,7 +2236,7 @@ public struct DataExportResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 data.clear params (§13.4); confirm must be `CLEAR`
 public struct DataClearParams: Codable, Sendable, Equatable {
-    public var requestID: String?
+    @Omittable public var requestID: String?
     public var confirm: String
 
     public init(
@@ -2285,7 +2289,7 @@ public struct DebugTestItemResult: Codable, Sendable, Equatable {
 
 /// SPEC §6.5.4 log.tail params (limit 1–500)
 public struct LogTailParams: Codable, Sendable, Equatable {
-    public var limit: Int?
+    @Omittable public var limit: Int?
 
     public init(
         limit: Int? = nil

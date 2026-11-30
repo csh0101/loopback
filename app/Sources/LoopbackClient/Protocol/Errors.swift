@@ -39,7 +39,7 @@ public struct ProtocolError: Codable, Sendable, Equatable, Error {
     public var code: ErrorCode
     public var message: String
     public var retryable: Bool
-    public var details: JSONObject?
+    @Omittable public var details: JSONObject?
 
     public init(code: ErrorCode, message: String, retryable: Bool? = nil, details: JSONObject? = nil) {
         self.code = code

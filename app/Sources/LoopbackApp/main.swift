@@ -12,8 +12,6 @@ if CommandLine.arguments.contains("--version") {
     exit(0)
 }
 
-MainActor.assumeIsolated {
-    let app = NSApplication.shared
-    app.setActivationPolicy(.accessory)
-    app.run()
-}
+// §3.6 / §11.1. P17 selects its NSApplication subclass through NSPrincipalClass
+// in its Info.plist. AppKit retains that principal application for the run loop.
+_ = NSApplicationMain(CommandLine.argc, CommandLine.unsafeArgv)
