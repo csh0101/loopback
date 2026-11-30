@@ -242,6 +242,7 @@ func (r *runner) wireServices(startup, ctx context.Context, opts *rpc.Options, s
 	}
 
 	tm := timers.New(c, timers.Deps{Notify: pol, Artifacts: arts, Presence: presence})
+	tm.SetLogger(r.log) // 计时器日志进入服务日志（§15、AM-013）
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
