@@ -198,3 +198,12 @@
 | P15-2 全局参数会吞掉以 `-` 开头的值 | 不改冻结的 root.go，写进规则 | §7.1 补注：以 `-` 开头的参数值 MUST 写成 `--name=value`。Skill 已改用 `--lease=<租约>`；P15 评审核对所有带值参数都支持 `--name=value`。 |
 | P15-3 带 task_id 的 tasks.wait 缺少 after_cursor | 定为必填 | 带 `task_id` 时 `after_cursor` 必填，缺少时返回 `BAD_REQUEST`（field=after_cursor）（§6.5.1 补注，P07 落实）。CLI 已在本地要求 `--task` 必须带 `--after`。 |
 | P15-4 领取后没有 cursor | 同意 | `tasks next`、`tasks claim`、`tasks track` 在 `TASK=`、`LEASE=` 之前加一行 `CURSOR=<n>`，最后两行仍固定为 `TASK=`、`LEASE=`（§7.2 补注，交给 P15 评审）。Skill 里写明领取后可直接 `tasks wait --task --after <CURSOR>`。 |
+
+## 主控裁决（AM-013，2026-12-01，P10 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P10-1 计时器日志没有进入服务日志 | 同意，由主控在合并 P10 时接线 | `server/cmd/loopbackd/run.go` 在 `timers.New(...)` 之后调用 `tm.SetLogger(r.log)`。 |
+| P10-2 摘要到期由谁判断 | 由 P11 负责 | `NotifyTicker.Tick(tx, now)` 在每个巡检周期调用；`next_digest_at` 的到期判断与推进由 P11 在 Tick 里完成，直接使用 `timers.DigestSchedule(loc, freq)` 的 Due/Advance（已处理时间回拨）。notify 可以导入 timers；timers 只通过接口依赖 notify，不构成循环。 |
+| P10-3 作废成果到期后的物理删除 | 已由 P09 实现 | P09 的 `ExpireUploads` 同时处理过期上传和到期的作废成果；StoredPath 为数据目录内的绝对路径。 |
+| 主控补充：谁来物理删除文件 | 只有一个删除方 | 待删除文件的物理删除只由成果服务的 `DeletePendingFiles` 完成，计时器在巡检事务提交后调用它（AM-011）。计时器自己不再直接删除待删除表里的文件，交给 P10 评审去掉重复的删除路径；P09 评审核对 `DeletePendingFiles` 只删除 `<data_dir>/artifacts`、`uploads` 之内的路径，判断前先解析符号链接。 |
