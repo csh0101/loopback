@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 func registerTestCommand(t *testing.T, path []string, run func(context.Context, *Context, []string) error) {
 	t.Helper()
 	Register(Command{Path: path, Summary: "test", Run: run})
+	t.Cleanup(func() { cmdMu.Lock(); defer cmdMu.Unlock(); delete(commands, fmt.Sprint(path)) })
 }
 
 // stubPaths 替换路径解析（§14.1 的实现归 P04），把 socket 与凭据目录指到临时位置。
@@ -86,11 +89,21 @@ func TestC01_ExitCodesAndErrorLine(t *testing.T) {
 		return protocol.NewError(code, "")
 	})
 
+	var golden struct {
+		Exit map[protocol.ErrorCode]protocol.ExitCode `json:"exit_code"`
+	}
+	data, err := os.ReadFile("../../testdata/protocol/errors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &golden); err != nil {
+		t.Fatal(err)
+	}
 	for _, code := range protocol.AllErrorCodes {
 		code := code
 		t.Run(string(code), func(t *testing.T) {
 			exit, stdout, stderr := runCLI(t, []string{"testc01", string(code)}, nil)
-			if want := protocol.ExitCodeFor(code); exit != want {
+			if want := golden.Exit[code]; exit != want {
 				t.Fatalf("%s 的退出码 = %d，期望 %d", code, exit, want)
 			}
 			if got, want := firstLine(stderr), "error: "+string(code); got != want {
@@ -320,5 +333,103 @@ func TestC05_IDNormalization(t *testing.T) {
 	exit, stdout, _ := runCLI(t, []string{"testc05", "task_7"}, nil)
 	if exit != protocol.ExitOK || strings.TrimSpace(stdout) != "task_007" {
 		t.Fatalf("退出码 %d、stdout %q，期望 0、task_007", exit, stdout)
+	}
+}
+
+func TestReviewOutput(t *testing.T) {
+	stubPaths(t, filepath.Join(t.TempDir(), "unused"), t.TempDir())
+	registerTestCommand(t, []string{"late-failure"}, func(_ context.Context, c *Context, _ []string) error {
+		if err := c.Emit("success", nil); err != nil {
+			return err
+		}
+		return c.Emit("again", nil)
+	})
+	for _, args := range [][]string{{"late-failure", "--json"}, {"--timeout", "NaN", "--json"}, {"--json", "--help"}, {"--json", "--version"}} {
+		_, out, _ := runCLI(t, args, nil)
+		if !json.Valid([]byte(out)) {
+			t.Errorf("%q: %q", args, out)
+		}
+	}
+	registerTestCommand(t, []string{"lease-lines"}, func(_ context.Context, c *Context, _ []string) error {
+		return c.EmitTaskLease(protocol.TaskLeaseResult{Task: protocol.TaskView{ID: "task_007"}, Lease: "lease-7"})
+	})
+	_, out, _ := runCLI(t, []string{"lease-lines"}, nil)
+	if !strings.HasSuffix(out, "TASK=task_007\nLEASE=lease-7\n") {
+		t.Fatal(out)
+	}
+}
+
+func TestNormalSocketDegraded(t *testing.T) {
+	srv := newFakeServer(t, "")
+	stubPaths(t, srv.socketPath, t.TempDir())
+	old := loadCredentials
+	loadCredentials = func(string) (*protocol.CredentialsFile, error) {
+		t.Fatal("read credentials for degraded instance")
+		return nil, nil
+	}
+	t.Cleanup(func() { loadCredentials = old })
+	registerTestCommand(t, []string{"degraded"}, func(ctx context.Context, c *Context, _ []string) error {
+		tr, err := c.Connect(ctx)
+		if tr != nil {
+			tr.Close()
+		}
+		return err
+	})
+	for _, args := range [][]string{{"degraded"}, {"degraded", "--agent", "a"}} {
+		for _, token := range []string{"", "override"} {
+			exit, _, err := runCLI(t, args, map[string]string{config.EnvToken: token})
+			if exit != 2 || firstLine(err) != "error: CLI_SERVICE_DEGRADED" {
+				t.Fatal(exit, err)
+			}
+		}
+	}
+}
+
+func TestSocketOverrideAndWaitOptions(t *testing.T) {
+	dir := shortTempDir(t)
+	socket := filepath.Join(dir, "server.sock")
+	old := resolvePaths
+	resolvePaths = func(env config.Env) (config.Paths, error) {
+		if got := env.Getenv(config.EnvSocket); got != socket {
+			t.Fatalf("resolver got %q", got)
+		}
+		return config.Paths{Socket: socket, ConfigDir: dir}, nil
+	}
+	t.Cleanup(func() { resolvePaths = old })
+	registerTestCommand(t, []string{"tasks", "wait"}, func(_ context.Context, c *Context, args []string) error {
+		if strings.Join(args, " ") != "--timeout 90" || c.Timeout != time.Second || c.Identity.Name != "override" {
+			t.Fatal(args, c.Timeout, c.Identity)
+		}
+		return nil
+	})
+	exit, _, err := runCLI(t, []string{"--socket", socket, "--timeout", "1", "tasks", "wait", "--timeout", "90", "--agent", "override"}, map[string]string{config.EnvSocket: "bad", config.EnvSource: "default"})
+	if exit != 0 {
+		t.Fatal(err)
+	}
+}
+
+func TestLocalErrorContract(t *testing.T) {
+	for _, test := range []struct {
+		err  error
+		code string
+		exit protocol.ExitCode
+	}{
+		{connectionExitError(os.ErrNotExist), "CLI_UNAVAILABLE", 2},
+		{connectionExitError(syscall.EACCES), "CLI_SOCKET_DENIED", 2},
+		{outcomeUnknownError(protocol.MethodTasksPlan), "CLI_OUTCOME_UNKNOWN", 2},
+		{ErrDegraded, "CLI_SERVICE_DEGRADED", 2},
+		{connectionExitError(errServerIdentity), "CLI_SERVER_IDENTITY", 2},
+		{&CredentialsError{Path: "credentials.json"}, "CLI_CREDENTIALS_WRITE", 8},
+	} {
+		var out, stderr bytes.Buffer
+		o := Options{Stdout: &out, Stderr: &stderr}
+		if exit := renderError(o, false, test.err); exit != test.exit || firstLine(stderr.String()) != "error: "+test.code {
+			t.Fatal(exit, stderr.String())
+		}
+		renderError(o, true, test.err)
+		var doc errorDocument
+		if err := json.Unmarshal(out.Bytes(), &doc); err != nil || string(doc.Error.Code) != test.code {
+			t.Fatal(out.String(), err)
+		}
 	}
 }

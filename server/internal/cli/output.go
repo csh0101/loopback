@@ -15,11 +15,11 @@ import (
 
 // 输出与退出码（SPEC §7.3）。--json 时 stdout 上恰好一个 JSON 文档，人类可读提示一律走 stderr。
 
-// jsonError 是 --json 模式下的失败文档（SPEC §7.1）；code 只在是协议错误码时出现。
+// jsonError 是 --json 模式下的失败文档（SPEC §7.1）；code 标识协议错误或 CLI 本地错误。
 type jsonError struct {
 	Code      protocol.ErrorCode `json:"code,omitempty"`
 	Message   string             `json:"message"`
-	Retryable bool               `json:"retryable,omitempty"`
+	Retryable bool               `json:"retryable"`
 	Details   protocol.Object    `json:"details,omitempty"`
 }
 
@@ -73,6 +73,26 @@ func classifyError(err error) (protocol.ExitCode, protocol.ErrorCode, string) {
 // --json 时 stdout 上是唯一的 `{"error":{…}}`；人类可读模式下 stderr 第一行是 `error: <CODE>`。
 func renderError(o Options, jsonMode bool, err error) protocol.ExitCode {
 	exit, code, msg := classifyError(err)
+	if code == "" {
+		switch {
+		case errors.Is(err, ErrDegraded):
+			code = "CLI_SERVICE_DEGRADED"
+		case errors.Is(err, errServerIdentity):
+			code = "CLI_SERVER_IDENTITY"
+		case errors.Is(err, errOutcomeUnknown):
+			code = "CLI_OUTCOME_UNKNOWN"
+		case errors.Is(err, errSandboxed):
+			code = "CLI_SOCKET_DENIED"
+		case exit == protocol.ExitCredentials:
+			code = "CLI_CREDENTIALS_WRITE"
+		case exit == protocol.ExitUnavailable:
+			code = "CLI_UNAVAILABLE"
+		case exit == protocol.ExitUsage:
+			code = protocol.CodeBadRequest
+		default:
+			code = protocol.CodeInternal
+		}
+	}
 
 	var protoErr *protocol.Error
 	errors.As(err, &protoErr)
@@ -114,10 +134,10 @@ func fallbackMessage(code protocol.ErrorCode) string {
 }
 
 // writeJSONDocument 把 v 作为 stdout 上唯一的一个 JSON 文档输出（SPEC §7.1）。
-func writeJSONDocument(w io.Writer, v any) {
+func writeJSONDocument(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	_ = enc.Encode(v)
+	return enc.Encode(v)
 }
 
 // emitJSON 输出成功结果（SPEC §7.1）。同一命令第二次调用会自行报错，保证 stdout 只有一个文档。
@@ -126,8 +146,7 @@ func emitJSON(w io.Writer, already *bool, v any) error {
 		return &ExitError{Exit: protocol.ExitOther, Err: errors.New("一条命令只能输出一个 JSON 文档")}
 	}
 	*already = true
-	writeJSONDocument(w, v)
-	return nil
+	return writeJSONDocument(w, v)
 }
 
 // NewOpID 生成一条命令的操作 ID（SPEC §5.6）；RPC 的 request_id 为 `<操作 ID>-<序号>`。

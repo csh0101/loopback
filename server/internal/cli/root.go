@@ -1,10 +1,15 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -52,20 +57,34 @@ func runMain(ctx context.Context, o Options) protocol.ExitCode {
 // run 执行一次 loopbackctl 调用。
 func run(ctx context.Context, o Options, g globalFlags, rest []string) error {
 	if g.help {
+		if g.json {
+			var b strings.Builder
+			printUsage(&b, o.Version)
+			return json.NewEncoder(o.Stdout).Encode(b.String())
+		}
 		printUsage(o.Stdout, o.Version)
 		return errDone
 	}
 	if g.version {
+		if g.json {
+			return json.NewEncoder(o.Stdout).Encode(o.Version)
+		}
 		fmt.Fprintln(o.Stdout, o.Version)
 		return errDone
 	}
 
-	paths, err := resolvePaths(o.Env)
-	if err != nil {
-		return &ExitError{Exit: protocol.ExitUsage, Err: err}
-	}
+	env := o.Env
 	if g.socket != "" {
-		paths.Socket = g.socket
+		env.Getenv = func(key string) string {
+			if key == config.EnvSocket {
+				return g.socket
+			}
+			return envValue(o.Env, key)
+		}
+	}
+	paths, err := resolvePaths(env)
+	if err != nil {
+		return UsageError(err.Error())
 	}
 
 	identity := Identity{}
@@ -90,6 +109,7 @@ func run(ctx context.Context, o Options, g globalFlags, rest []string) error {
 
 	envToken := envValue(o.Env, config.EnvToken)
 	var emitted bool
+	var document bytes.Buffer
 
 	cctx := &Context{
 		Options:  o,
@@ -99,12 +119,12 @@ func run(ctx context.Context, o Options, g globalFlags, rest []string) error {
 		JSON:     g.json,
 		Timeout:  g.timeout,
 		Connect: func(callCtx context.Context) (Transport, error) {
-			return connect(callCtx, o, paths, identity, envToken)
+			return connect(callCtx, o, paths, identity, envToken, g.timeout)
 		},
 		NewOpID: NewOpID,
 		Emit: func(v any, human func(w io.Writer)) error {
 			if g.json {
-				return emitJSON(o.Stdout, &emitted, v)
+				return emitJSON(&document, &emitted, v)
 			}
 			emitted = true
 			if human != nil {
@@ -113,21 +133,49 @@ func run(ctx context.Context, o Options, g globalFlags, rest []string) error {
 			return nil
 		},
 	}
-	return cmd.Run(ctx, cctx, cmdArgs)
+	if g.json {
+		cctx.Stdout = &document
+	}
+	if err := cmd.Run(ctx, cctx, cmdArgs); err != nil {
+		return err
+	}
+	if g.json {
+		if document.Len() == 0 {
+			return json.NewEncoder(o.Stdout).Encode(nil)
+		}
+		if !json.Valid(document.Bytes()) {
+			return errors.New("命令输出不是单个 JSON 文档")
+		}
+		_, err := document.WriteTo(o.Stdout)
+		return err
+	}
+	return nil
 }
 
 // connect 建立通道并补上身份（SPEC §7.1）：
 // LOOPBACK_TOKEN 优先；否则 hello 的 instance_id 下按名字取凭据文件里的 token。
 // instance_id 为 null（降级模式）时 MUST NOT 读写凭据（AM-002）。
-func connect(ctx context.Context, o Options, paths config.Paths, identity Identity, envToken string) (Transport, error) {
-	tr, err := NewTransport(TransportOptions{
+func connect(ctx context.Context, o Options, paths config.Paths, identity Identity, envToken string, timeout time.Duration) (Transport, error) {
+	if paths.SocketFallback {
+		// Only the daemon creates the fallback directory. A missing directory follows AM-003.
+		dir := filepath.Dir(paths.Socket)
+		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+			if err != nil {
+				return nil, connectionExitError(err)
+			}
+			if err := config.CheckSocketDir(dir, o.Env.UID); err != nil {
+				return nil, UsageError(err.Error())
+			}
+		}
+	}
+	tr, err := openTransport(ctx, TransportOptions{
 		SocketPath: paths.Socket,
 		Dial:       o.Dial,
 		Version:    o.Version,
-	})
+	}, timeout, retryDelays)
 	if err != nil {
 		// 正常 socket 不存在或没人监听时，再看一眼降级模式的诊断 socket（AM-003）。
-		if degraded := diagnose(ctx, o, err); degraded != nil {
+		if degraded := diagnose(ctx, o, err, timeout); degraded != nil {
 			return nil, degraded
 		}
 		return nil, err
@@ -138,12 +186,12 @@ func connect(ctx context.Context, o Options, paths config.Paths, identity Identi
 		return nil, err
 	}
 
+	if instanceID == "" {
+		_ = tr.Close()
+		return nil, ErrDegraded
+	}
 	token := envToken
 	if token == "" && identity.Name != "" {
-		if instanceID == "" {
-			_ = tr.Close()
-			return nil, ErrDegraded
-		}
 		creds, err := LoadCredentials(paths.ConfigDir)
 		if err != nil {
 			_ = tr.Close()
@@ -154,9 +202,7 @@ func connect(ctx context.Context, o Options, paths config.Paths, identity Identi
 		}
 	}
 	if token != "" {
-		if setter, ok := tr.(interface{ SetToken(string) }); ok {
-			setter.SetToken(token)
-		}
+		tr.SetToken(token)
 	}
 	return tr, nil
 }
@@ -165,7 +211,7 @@ func connect(ctx context.Context, o Options, paths config.Paths, identity Identi
 // 诊断 socket 只提供 hello 与 status；能连上就按「回环服务处于降级模式：<原因>」结束，
 // 并且不读写凭据。诊断 socket 也连不上时返回 nil，调用方按「服务未运行」处理。
 // 连接诊断 socket 同样校验服务端 uid（SPEC §6.1）。
-func diagnose(ctx context.Context, o Options, cause error) error {
+func diagnose(ctx context.Context, o Options, cause error, timeout time.Duration) error {
 	if !isSocketAbsent(cause) {
 		return nil
 	}
@@ -173,11 +219,11 @@ func diagnose(ctx context.Context, o Options, cause error) error {
 	if path == "" {
 		return nil
 	}
-	tr, err := NewTransport(TransportOptions{
+	tr, err := openTransport(ctx, TransportOptions{
 		SocketPath: path,
 		Dial:       o.Dial,
 		Version:    o.Version,
-	})
+	}, timeout, nil)
 	if err != nil {
 		if errors.Is(err, errServerIdentity) {
 			return err
@@ -188,7 +234,7 @@ func diagnose(ctx context.Context, o Options, cause error) error {
 
 	var status protocol.StatusResult
 	reason := ""
-	if err := tr.Call(ctx, protocol.MethodStatus, protocol.StatusParams{}, &status, CallOptions{Timeout: DefaultTimeout}); err == nil {
+	if err := tr.Call(ctx, protocol.MethodStatus, protocol.StatusParams{}, &status, CallOptions{Timeout: timeout}); err == nil {
 		if status.DegradedReason != nil {
 			reason = *status.DegradedReason
 		}
@@ -264,6 +310,8 @@ func parseGlobals(args []string, env config.Env) (globalFlags, []string, error) 
 		lease:   envValue(env, config.EnvLease),
 		timeout: DefaultTimeout,
 	}
+	var firstErr error
+	var agentSet, sourceSet bool
 	rest := make([]string, 0, len(args))
 
 	for i := 0; i < len(args); i++ {
@@ -275,56 +323,50 @@ func parseGlobals(args []string, env config.Env) (globalFlags, []string, error) 
 		name, inline, hasInline := strings.Cut(arg, "=")
 		takeValue := func() (string, error) {
 			if hasInline {
+				if inline == "" {
+					return "", UsageErrorf("%s 需要一个值", name)
+				}
 				return inline, nil
 			}
-			if i+1 >= len(args) {
+			if i+1 >= len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "--") {
 				return "", UsageErrorf("%s 需要一个值", name)
 			}
 			i++
 			return args[i], nil
 		}
 
+		var parseErr error
 		switch name {
-		case "--socket":
+		case "--socket", "--agent", "--source", "--lease", "--timeout":
+			if name == "--timeout" && len(rest) >= 2 && rest[0] == "tasks" && rest[1] == "wait" {
+				rest = append(rest, arg)
+				if !hasInline && i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+					i++
+					rest = append(rest, args[i])
+				}
+				continue
+			}
 			v, err := takeValue()
 			if err != nil {
-				return g, nil, err
+				parseErr = err
+				break
 			}
-			g.socket = v
-		case "--agent":
-			v, err := takeValue()
-			if err != nil {
-				return g, nil, err
+			switch name {
+			case "--socket":
+				g.socket = v
+			case "--agent":
+				agentSet = true
+				g.agent = v
+			case "--source":
+				sourceSet = true
+				g.source = v
+			case "--lease":
+				g.lease = v
+			case "--timeout":
+				g.timeout, parseErr = parseTimeout(v)
 			}
-			g.agent = v
-		case "--source":
-			v, err := takeValue()
-			if err != nil {
-				return g, nil, err
-			}
-			g.source = v
-		case "--lease":
-			v, err := takeValue()
-			if err != nil {
-				return g, nil, err
-			}
-			g.lease = v
-		case "--timeout":
-			v, err := takeValue()
-			if err != nil {
-				return g, nil, err
-			}
-			timeout, err := parseTimeout(v)
-			if err != nil {
-				return g, nil, err
-			}
-			g.timeout = timeout
 		case "--json":
-			value, err := takeBoolFlag(name, inline, hasInline)
-			if err != nil {
-				return g, nil, err
-			}
-			g.json = value
+			g.json, parseErr = takeBoolFlag(name, inline, hasInline)
 		case "-h", "--help":
 			g.help = true
 		case "--version":
@@ -332,8 +374,20 @@ func parseGlobals(args []string, env config.Env) (globalFlags, []string, error) 
 		default:
 			rest = append(rest, arg)
 		}
+		if firstErr == nil {
+			firstErr = parseErr
+		}
 	}
 
+	if firstErr != nil {
+		return g, nil, firstErr
+	}
+	if agentSet && !sourceSet {
+		g.source = ""
+	}
+	if sourceSet && !agentSet {
+		g.agent = ""
+	}
 	if g.agent != "" && g.source != "" {
 		return g, nil, UsageError("不能同时使用 --agent 和 --source")
 	}
@@ -352,10 +406,10 @@ func takeBoolFlag(name, inline string, hasInline bool) (bool, error) {
 	return value, nil
 }
 
-// parseTimeout 解析 `--timeout SECONDS`（SPEC §7.1）：正数，最多一天。
+// parseTimeout 解析 `--timeout SECONDS`（SPEC §7.1）：可表示为 time.Duration 的正数。
 func parseTimeout(s string) (time.Duration, error) {
 	seconds, err := strconv.ParseFloat(s, 64)
-	if err != nil || seconds <= 0 || seconds > 86400 {
+	if err != nil || math.IsNaN(seconds) || seconds*float64(time.Second) >= float64(math.MaxInt64) || seconds*float64(time.Second) < 1 {
 		return 0, UsageErrorf("--timeout 需要大于 0 的秒数：%q", s)
 	}
 	return time.Duration(seconds * float64(time.Second)), nil

@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 
@@ -31,7 +33,14 @@ var retryDelays = append([]time.Duration(nil), RetryDelays...)
 // peerUID 读取已连接 socket 的对端 uid（SPEC §6.1）。测试注入它来模拟服务端 uid 不符。
 var peerUID = systemPeerUID
 
-// errServerIdentity 表示服务端 uid 与自身不一致（SPEC §6.1、§7.3）。
+var errOutcomeUnknown = errors.New(MsgOutcomeUnknown)
+var errSandboxed = errors.New(MsgSandboxed)
+var errDisconnected = errors.New(MsgServiceDown)
+
+// IsDisconnected identifies connection loss for P15 wait loops (§7.1).
+func IsDisconnected(err error) bool { return errors.Is(err, errDisconnected) }
+
+// errServerIdentity 表示服务端 uid 无法核实或与自身不一致（SPEC §6.1、§7.3）。
 var errServerIdentity = errors.New(MsgServerIdentity)
 
 // methodIndex 是 protocol.Methods 的索引，用于判断幂等与变更属性（SPEC §5.6、AM-002）。
@@ -45,7 +54,9 @@ var methodIndex = func() map[protocol.Method]protocol.MethodInfo {
 
 // transport 是到服务的 NDJSON RPC 通道（SPEC §6.1）。一个连接上的请求按顺序执行，调用方串行使用它。
 type transport struct {
-	opt TransportOptions
+	opt     TransportOptions
+	timeout time.Duration
+	delays  []time.Duration
 
 	mu         sync.Mutex
 	conn       net.Conn
@@ -58,11 +69,19 @@ type transport struct {
 
 // newTransportImpl 实现 Transport 的构造（SPEC §6.1）：连上后校验服务端 uid，再用 hello 取 instance_id。
 func newTransportImpl(o TransportOptions) (Transport, error) {
+	tr, err := openTransport(context.Background(), o, DefaultTimeout, retryDelays)
+	if err != nil {
+		return nil, err
+	}
+	return tr, nil
+}
+
+func openTransport(ctx context.Context, o TransportOptions, timeout time.Duration, delays []time.Duration) (*transport, error) {
 	if o.SocketPath == "" {
 		return nil, &ExitError{Exit: protocol.ExitUsage, Err: errors.New("未指定 socket 路径")}
 	}
-	t := &transport{opt: o, token: o.Token}
-	if err := t.handshake(context.Background()); err != nil {
+	t := &transport{opt: o, token: o.Token, timeout: timeout, delays: delays}
+	if err := t.handshake(ctx); err != nil {
 		t.Close()
 		return nil, err
 	}
@@ -102,26 +121,47 @@ func (t *transport) handshake(ctx context.Context) error {
 	return t.handshakeLocked(ctx)
 }
 
-func (t *transport) handshakeLocked(ctx context.Context) error {
+func (t *transport) helloParams() protocol.HelloParams {
 	version := t.opt.Version
 	if version == "" {
 		version = "dev"
 	}
+	return protocol.HelloParams{Client: protocol.HelloClient{Kind: "cli", Version: version}}
+}
+
+func (t *transport) handshakeLocked(ctx context.Context) error {
 	var res protocol.HelloResult
-	params := protocol.HelloParams{Client: protocol.HelloClient{Kind: "cli", Version: version}}
-	if err := t.callLocked(ctx, protocol.MethodHello, params, &res, CallOptions{Timeout: DefaultTimeout}); err != nil {
+	params := t.helloParams()
+	if err := t.callLocked(ctx, protocol.MethodHello, params, &res, CallOptions{Timeout: t.timeout}); err != nil {
 		return err
 	}
-	if res.Protocol.Min != 0 || res.Protocol.Max != 0 {
-		if res.Protocol.Min > protocol.Version || res.Protocol.Max < protocol.Version {
-			return protocol.NewError(protocol.CodeUnsupportedVersion,
-				fmt.Sprintf("服务端支持协议 %d..%d，CLI 使用 %d", res.Protocol.Min, res.Protocol.Max, protocol.Version))
-		}
+	if err := checkProtocol(res.Protocol); err != nil {
+		return err
 	}
 	t.instanceID = res.InstanceID
 	t.helloDone = true
 	return nil
 }
+
+func checkProtocol(r protocol.ProtocolRange) error {
+	if r.Min > protocol.Version || r.Max < protocol.Version {
+		return protocol.NewError(protocol.CodeUnsupportedVersion, fmt.Sprintf("服务端支持协议 %d..%d，CLI 使用 %d", r.Min, r.Max, protocol.Version))
+	}
+	return nil
+}
+
+// SetTransportToken installs a newly issued registration token before wait_approval (§6.3).
+func SetTransportToken(tr Transport, token string) error {
+	setter, ok := tr.(interface{ SetToken(string) })
+	if !ok {
+		return errors.New("通道不支持更新凭据")
+	}
+	setter.SetToken(token)
+	return nil
+}
+
+// IsOutcomeUnknown identifies a mutation whose reply was lost (§7.1).
+func IsOutcomeUnknown(err error) bool { return errors.Is(err, errOutcomeUnknown) }
 
 // Call 发一次 RPC（SPEC §7.1 的重试与“结果未知”）。
 // 只有没把请求发出去的失败才按 0.5、1、2 秒退避重试 3 次；请求已发出但没收到响应时，用同一个 request_id 重发一次。
@@ -138,11 +178,13 @@ func (t *transport) callLocked(ctx context.Context, method protocol.Method, para
 	}
 	timeout := opt.Timeout
 	if timeout <= 0 {
-		timeout = DefaultTimeout
+		timeout = t.timeout
 	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	line, reqID, err := t.encodeLocked(method, params, opt.RequestID)
 	if err != nil {
-		return &ExitError{Exit: protocol.ExitOther, Err: err}
+		return err
 	}
 	payload := append(line, '\n')
 
@@ -153,6 +195,9 @@ func (t *transport) callLocked(ctx context.Context, method protocol.Method, para
 	for {
 		if t.conn == nil {
 			if derr := t.dialLocked(ctx); derr != nil {
+				if errors.Is(derr, errServerIdentity) {
+					return connectionExitError(derr)
+				}
 				if written {
 					// 重发时连不上：请求确实已经发出过，按结果未知结束（§7.1）。
 					return outcomeUnknownError(method)
@@ -162,51 +207,103 @@ func (t *transport) callLocked(ctx context.Context, method protocol.Method, para
 				}
 				continue
 			}
-		}
-
-		deadline := time.Now().Add(timeout)
-		if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-			deadline = d
-		}
-		_ = t.conn.SetDeadline(deadline)
-
-		n, werr := t.conn.Write(payload)
-		if werr != nil {
-			_ = t.dropLocked()
-			if n == 0 && !written {
-				// 一个字节都没写出去：属于“没把请求发出去”，可以退避重试（§7.1）。
-				if serr := t.retryAfter(ctx, &attempt, werr); serr != nil {
-					return serr
+			if t.helloDone {
+				if err := t.verifyInstance(ctx); err != nil {
+					_ = t.dropLocked()
+					if written {
+						return outcomeUnknownError(method)
+					}
+					if IsDisconnected(err) {
+						if serr := t.retryAfter(ctx, &attempt, err); serr != nil {
+							return serr
+						}
+						continue
+					}
+					return err
 				}
-				continue
 			}
-			written = true
-		} else {
-			written = true
 		}
 
-		if werr == nil {
-			resp, rerr := t.readResponseLocked(deadline)
-			if rerr == nil {
-				return decodeResponse(reqID, resp, result)
-			}
-			_ = t.dropLocked()
+		resp, n, err := t.exchange(ctx, payload)
+		if err == nil {
+			return decodeResponse(reqID, resp, result)
 		}
-
-		// 请求已发出、没收到响应：用同一个 request_id 重发一次，由服务端的幂等记录给出原结果（§7.1）。
-		if resent {
+		_ = t.dropLocked()
+		if n == 0 && !written {
+			if serr := t.retryAfter(ctx, &attempt, err); serr != nil {
+				return serr
+			}
+			continue
+		}
+		// A partial write cannot prove that the peer discarded the request.
+		written = true
+		if !methodIndex[method].Mutation {
+			return connectionExitError(err)
+		}
+		if resent || method == protocol.MethodClientsRegister || ctx.Err() != nil {
 			return outcomeUnknownError(method)
 		}
 		resent = true
 	}
 }
 
+// verifyInstance checks the new connection before sending credentials or replaying a mutation (§7.1).
+func (t *transport) verifyInstance(ctx context.Context) error {
+	line, id, err := t.encodeLocked(protocol.MethodHello, t.helloParams(), "")
+	if err != nil {
+		return err
+	}
+	resp, _, err := t.exchange(ctx, append(line, '\n'))
+	if err != nil {
+		return connectionExitError(err)
+	}
+	var res protocol.HelloResult
+	if err := decodeResponse(id, resp, &res); err != nil {
+		return err
+	}
+	if err := checkProtocol(res.Protocol); err != nil {
+		return err
+	}
+	if res.InstanceID == "" {
+		return ErrDegraded
+	}
+	if res.InstanceID != t.instanceID {
+		return &ExitError{Exit: protocol.ExitUnavailable, Err: errors.New("回环服务实例已更换")}
+	}
+	return nil
+}
+
+// exchange bounds both I/O directions by the caller's deadline and cancellation.
+func (t *transport) exchange(ctx context.Context, payload []byte) (*protocol.Response, int, error) {
+	conn := t.conn
+	deadline, _ := ctx.Deadline()
+	if err := conn.SetDeadline(deadline); err != nil {
+		return nil, 0, err
+	}
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()); close(done) })
+	defer func() {
+		if !stop() {
+			<-done
+		}
+	}()
+	n, err := conn.Write(payload)
+	if err != nil {
+		return nil, n, err
+	}
+	if n != len(payload) {
+		return nil, n, io.ErrShortWrite
+	}
+	resp, err := t.readResponseLocked()
+	return resp, n, err
+}
+
 // retryAfter 在还有配额时等待下一个退避间隔；配额用完时返回连接错误（退出码 2）。
 func (t *transport) retryAfter(ctx context.Context, attempt *int, cause error) error {
-	if *attempt >= len(retryDelays) {
+	if *attempt >= len(t.delays) {
 		return connectionExitError(cause)
 	}
-	delay := retryDelays[*attempt]
+	delay := t.delays[*attempt]
 	*attempt++
 	return sleepCtx(ctx, delay)
 }
@@ -223,6 +320,9 @@ func (t *transport) encodeLocked(method protocol.Method, params any, requestID s
 		return nil, "", err
 	}
 	req := protocol.Request{V: protocol.Version, ID: id, Method: method, Token: t.token, Params: raw}
+	if method == protocol.MethodHello {
+		req.Token = ""
+	}
 	line, err := json.Marshal(req)
 	if err != nil {
 		return nil, "", err
@@ -243,8 +343,11 @@ func encodeParams(method protocol.Method, params any, requestID string) (json.Ra
 		return nil, err
 	}
 	info, known := methodIndex[method]
-	if requestID == "" || !known || !info.Idempotent {
+	if !known || !info.Mutation || method == protocol.MethodClientsRegister {
 		return raw, nil
+	}
+	if len(requestID) == 0 || utf8.RuneCountInString(requestID) > 64 {
+		return nil, UsageError("request_id 长度必须为 1–64")
 	}
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
@@ -253,13 +356,14 @@ func encodeParams(method protocol.Method, params any, requestID string) (json.Ra
 	if obj == nil {
 		obj = map[string]json.RawMessage{}
 	}
-	if _, ok := obj["request_id"]; !ok {
-		encoded, err := json.Marshal(requestID)
-		if err != nil {
-			return nil, err
-		}
-		obj["request_id"] = encoded
+	encoded, err := json.Marshal(requestID)
+	if err != nil {
+		return nil, err
 	}
+	if prev, ok := obj["request_id"]; ok && string(prev) != string(encoded) {
+		return nil, UsageError("request_id 与 CallOptions 不一致")
+	}
+	obj["request_id"] = encoded
 	return json.Marshal(obj)
 }
 
@@ -268,14 +372,17 @@ func decodeResponse(reqID string, resp *protocol.Response, result any) error {
 	if resp == nil {
 		return &ExitError{Exit: protocol.ExitOther, Err: errors.New("空响应")}
 	}
+	if resp.V != protocol.Version {
+		return protocol.NewError(protocol.CodeUnsupportedVersion, "响应协议版本不匹配")
+	}
+	if resp.ID != reqID {
+		return protocol.NewError(protocol.CodeInternal, fmt.Sprintf("响应 id %q 与请求 id %q 不一致", resp.ID, reqID))
+	}
 	if !resp.OK || resp.Error != nil {
 		if resp.Error == nil {
 			return protocol.NewError(protocol.CodeInternal, "服务端返回了失败信封但没有 error")
 		}
 		return resp.Error
-	}
-	if resp.ID != "" && reqID != "" && resp.ID != reqID {
-		return protocol.NewError(protocol.CodeInternal, fmt.Sprintf("响应 id %q 与请求 id %q 不一致", resp.ID, reqID))
 	}
 	if result == nil || len(resp.Result) == 0 {
 		return nil
@@ -311,18 +418,25 @@ func (t *transport) dialLocked(ctx context.Context) error {
 }
 
 // readResponseLocked 读一行响应（SPEC §6.1）。
-func (t *transport) readResponseLocked(deadline time.Time) (*protocol.Response, error) {
+func (t *transport) readResponseLocked() (*protocol.Response, error) {
 	if t.br == nil {
 		return nil, errors.New("未连接")
 	}
-	_ = t.conn.SetReadDeadline(deadline)
-	line, err := t.br.ReadBytes('\n')
-	if err != nil {
-		return nil, err
+	var line []byte
+	for {
+		part, err := t.br.ReadSlice('\n')
+		if len(line)+len(part) > cliMaxLineBytes+1 {
+			return nil, errors.New("响应超过单行上限")
+		}
+		line = append(line, part...)
+		if err == nil {
+			break
+		}
+		if err != bufio.ErrBufferFull {
+			return nil, err
+		}
 	}
-	if len(line) > cliMaxLineBytes {
-		return nil, errors.New("响应超过单行上限")
-	}
+
 	var resp protocol.Response
 	if err := json.Unmarshal(line, &resp); err != nil {
 		return nil, fmt.Errorf("解析响应失败: %w", err)
@@ -379,8 +493,11 @@ func systemPeerUID(c net.Conn) (int, error) {
 // 拨号返回 EPERM、EACCES 时给出沙箱提示；服务端 uid 不符时给出身份异常提示。
 // 其余失败保留底层原因（%w），AM-003 的诊断 socket 回退据此判断 ENOENT、ECONNREFUSED。
 func connectionExitError(cause error) error {
+	if IsDisconnected(cause) {
+		return cause
+	}
 	if cause != nil && (errors.Is(cause, syscall.EPERM) || errors.Is(cause, syscall.EACCES)) {
-		return &ExitError{Exit: protocol.ExitUnavailable, Err: errors.New(MsgSandboxed)}
+		return &ExitError{Exit: protocol.ExitUnavailable, Err: errSandboxed}
 	}
 	if cause != nil && errors.Is(cause, errServerIdentity) {
 		return &ExitError{Exit: protocol.ExitUnavailable, Err: cause}
@@ -388,7 +505,7 @@ func connectionExitError(cause error) error {
 	if cause == nil {
 		return &ExitError{Exit: protocol.ExitUnavailable, Err: errors.New(MsgServiceDown)}
 	}
-	return &ExitError{Exit: protocol.ExitUnavailable, Err: fmt.Errorf("%s：%w", MsgServiceDown, cause)}
+	return &ExitError{Exit: protocol.ExitUnavailable, Err: fmt.Errorf("%w：%w", errDisconnected, cause)}
 }
 
 // defaultDiagSocketPath 返回降级模式诊断 socket 的默认路径（AM-003）。
@@ -409,13 +526,13 @@ func isSocketAbsent(err error) bool {
 func outcomeUnknownError(method protocol.Method) error {
 	return &ExitError{
 		Exit: protocol.ExitUnavailable,
-		Err:  fmt.Errorf("%s：%s 可能已经执行，请核对后再重试", MsgOutcomeUnknown, method),
+		Err:  fmt.Errorf("%w：%s 可能已经执行，请核对后再重试", errOutcomeUnknown, method),
 	}
 }
 
 // contextExitError 把 context 取消折算成本地错误。
 func contextExitError(err error) error {
-	return &ExitError{Exit: protocol.ExitUnavailable, Err: fmt.Errorf("已取消：%v", err)}
+	return &ExitError{Exit: protocol.ExitUnavailable, Err: fmt.Errorf("已取消：%w", err)}
 }
 
 // sleepCtx 等待 d，期间响应 context 取消。

@@ -105,14 +105,20 @@ func (s *fakeServer) serve(conn net.Conn) {
 		if len(req.Params) > 0 {
 			_ = json.Unmarshal(req.Params, &params)
 		}
-		s.record(fakeRequest{req: req, params: params})
+		if req.Method != protocol.MethodHello {
+			s.record(fakeRequest{req: req, params: params})
+		}
 
 		if req.Method == protocol.MethodHello {
-			resp, err := protocol.OKResponse(req.ID, protocol.HelloResult{
-				ServerVersion: "test",
-				Protocol:      protocol.ProtocolRange{Min: protocol.ProtocolMin, Max: protocol.ProtocolMax},
-				Service:       protocol.HelloService{Accepting: true},
-				InstanceID:    s.instanceID,
+			var instance any
+			if s.instanceID != "" {
+				instance = s.instanceID
+			}
+			resp, err := protocol.OKResponse(req.ID, map[string]any{
+				"server_version": "test",
+				"protocol":       protocol.ProtocolRange{Min: protocol.ProtocolMin, Max: protocol.ProtocolMax},
+				"service":        protocol.HelloService{Accepting: true},
+				"instance_id":    instance,
 			})
 			if err != nil {
 				return
@@ -318,7 +324,7 @@ type flakyConn struct {
 
 // Write 实现 net.Conn；前 fails 次一字节都不写。
 func (c *flakyConn) Write(b []byte) (int, error) {
-	if c.fails > 0 {
+	if c.fails > 0 && !strings.Contains(string(b), `"method":"hello"`) {
 		c.fails--
 		return 0, syscall.EPIPE
 	}
@@ -410,4 +416,146 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+func TestReviewReplayPolicy(t *testing.T) {
+	srv := newFakeServer(t, "inst")
+	srv.setHandler(func(protocol.Request) handlerResult { return handlerResult{closeNow: true} })
+	tr, err := NewTransport(TransportOptions{SocketPath: srv.socketPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	for _, method := range []protocol.Method{protocol.MethodStatus, protocol.MethodTasksWait, protocol.MethodClientsRegister} {
+		srv.reset()
+		err := tr.Call(context.Background(), method, nil, nil, CallOptions{})
+		if len(srv.captured()) != 1 || (method == protocol.MethodClientsRegister) != IsOutcomeUnknown(err) || (method != protocol.MethodClientsRegister) != IsDisconnected(err) {
+			t.Fatalf("%s: %v requests=%d", method, err, len(srv.captured()))
+		}
+	}
+	srv.reset()
+	err = tr.Call(context.Background(), protocol.MethodArtifactsChunk, nil, nil, CallOptions{})
+	if err == nil || len(srv.captured()) != 0 {
+		t.Fatal("mutation sent without id")
+	}
+}
+
+// Send a real prefix on the Unix stream, then report the disconnect to the caller.
+type partialWrite struct{ net.Conn }
+
+func (c partialWrite) Write(b []byte) (int, error) {
+	if strings.Contains(string(b), `"method":"hello"`) {
+		return c.Conn.Write(b)
+	}
+	n, err := c.Conn.Write(b[:len(b)/2])
+	if err != nil {
+		return n, err
+	}
+	return n, syscall.EPIPE
+}
+
+func TestPartialMutationWrite(t *testing.T) {
+	srv := newFakeServer(t, "inst")
+	old := peerUID
+	peerUID = func(c net.Conn) (int, error) {
+		if partial, ok := c.(partialWrite); ok {
+			c = partial.Conn
+		}
+		return systemPeerUID(c)
+	}
+	t.Cleanup(func() { peerUID = old })
+	dials := 0
+	tr, err := NewTransport(TransportOptions{SocketPath: srv.socketPath, Dial: func(ctx context.Context, path string) (net.Conn, error) {
+		conn, err := defaultDial(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		dials++
+		return partialWrite{conn}, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	err = tr.Call(context.Background(), protocol.MethodTasksPlan, nil, nil, CallOptions{RequestID: "op-1"})
+	if !IsOutcomeUnknown(err) || dials != 2 {
+		t.Fatal(err, dials)
+	}
+}
+
+func TestReconnectChecksInstance(t *testing.T) {
+	a := newFakeServer(t, "a")
+	b := newFakeServer(t, "b")
+	path := a.socketPath
+	tr, err := NewTransport(TransportOptions{SocketPath: path, Token: "instance-a-token", Dial: func(ctx context.Context, _ string) (net.Conn, error) {
+		return defaultDial(ctx, path)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.Close()
+	path = b.socketPath
+	err = tr.Call(context.Background(), protocol.MethodStatus, nil, nil, CallOptions{})
+	tr.Close()
+	if err == nil || len(b.captured()) != 0 {
+		t.Fatalf("changed instance accepted: %v, %v", err, b.captured())
+	}
+}
+
+func TestCancelledHandshake(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	path := filepath.Join(shortTempDir(t), "s.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, err = bufio.NewReader(conn).ReadBytes('\n')
+		if err == nil {
+			cancel()
+		}
+		var b [1]byte
+		_, _ = conn.Read(b[:])
+	}()
+	result := make(chan error, 1)
+	go func() {
+		tr, err := openTransport(ctx, TransportOptions{SocketPath: path}, DefaultTimeout, nil)
+		if tr != nil {
+			tr.Close()
+		}
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("cancelled hello succeeded")
+		}
+	case <-time.After(time.Second * 3):
+		t.Fatal("cancel ignored during hello")
+	}
+}
+
+func TestRegisterUsesIssuedToken(t *testing.T) {
+	srv := newFakeServer(t, "a")
+	tr, err := NewTransport(TransportOptions{SocketPath: srv.socketPath, Token: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	if err := SetTransportToken(tr, "issued"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Call(context.Background(), protocol.MethodClientsWaitApproval, nil, nil, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.captured()[0].req.Token; got != "issued" {
+		t.Fatal(got)
+	}
 }

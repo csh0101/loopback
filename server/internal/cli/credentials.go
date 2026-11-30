@@ -93,8 +93,8 @@ func loadCredentialsImpl(configDir string) (*protocol.CredentialsFile, error) {
 	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, fmt.Errorf("凭据文件格式无效：%w", err)
 	}
-	if file.Version == 0 {
-		file.Version = protocol.CredentialsFileVersion
+	if file.Version != protocol.CredentialsFileVersion {
+		return nil, fmt.Errorf("不支持的凭据文件版本 %d", file.Version)
 	}
 	if file.Instances == nil {
 		file.Instances = map[string]map[string]protocol.Credential{}
