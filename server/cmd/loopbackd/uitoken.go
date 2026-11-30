@@ -42,22 +42,8 @@ func ensureUIToken(path string, uid int) *config.ConfigError {
 	case err != nil:
 		return bad("无法访问：" + unwrapPath(err).Error())
 	}
-	mode := fi.Mode()
-	if mode&fs.ModeSymlink != 0 {
-		return bad("是符号链接")
-	}
-	if !mode.IsRegular() {
-		return bad("不是普通文件")
-	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok {
-		return bad("无法读取属主")
-	}
-	if int64(st.Uid) != int64(uid) {
-		return bad(fmt.Sprintf("属主是 uid %d，不是当前用户 %d", st.Uid, uid))
-	}
-	if perm := mode & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky); perm != 0o600 {
-		return bad("权限是 " + strconv.FormatUint(uint64(mode.Perm()), 8) + "，必须是 600")
+	if reason := tokenFileProblem(fi, uid); reason != "" {
+		return bad(reason)
 	}
 	if fi.Size() == 0 {
 		if err := publishUIToken(path, true); err != nil {
@@ -65,6 +51,30 @@ func ensureUIToken(path string, uid int) *config.ConfigError {
 		}
 	}
 	return nil
+}
+
+func tokenFileProblem(fi os.FileInfo, uid int) string {
+	mode := fi.Mode()
+	if mode&fs.ModeSymlink != 0 {
+		return "是符号链接"
+	}
+	if !mode.IsRegular() {
+		return "不是普通文件"
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return "无法读取属主"
+	}
+	if int64(st.Uid) != int64(uid) {
+		return fmt.Sprintf("属主是 uid %d，不是当前用户 %d", st.Uid, uid)
+	}
+	if perm := mode & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky); perm != 0o600 {
+		return "权限是 " + strconv.FormatUint(uint64(mode.Perm()), 8) + "，必须是 600"
+	}
+	if fi.Size() > uiTokenMaxBytes {
+		return "文件过大"
+	}
+	return ""
 }
 
 // publishUIToken 生成新 token 并原子发布到 path。replace=false 时用 link（目标已存在则失败），
@@ -122,9 +132,12 @@ func readUIToken(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("%s 不是普通文件", path)
+	if reason := tokenFileProblem(fi, os.Getuid()); reason != "" {
+		return "", fmt.Errorf("%s：%s", keyUIToken, reason)
 	}
-	b, err := io.ReadAll(io.LimitReader(f, uiTokenMaxBytes))
+	b, err := io.ReadAll(io.LimitReader(f, uiTokenMaxBytes+1))
+	if len(b) == 0 || len(b) > uiTokenMaxBytes {
+		return "", errors.New("ui.token 长度无效")
+	}
 	return string(b), err
 }

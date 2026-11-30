@@ -62,6 +62,15 @@ func TestEnsureUIToken(t *testing.T) {
 	if got, err := readUIToken(path); err != nil || got != string(tok) {
 		t.Fatalf("readUIToken = %q, %v", got, err)
 	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readUIToken(path); err == nil {
+		t.Fatal("读取了权限不合规的 token")
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// 内容为空：重新生成。
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -197,6 +206,9 @@ func TestAppendStderrLog(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "x.stderr.log")
 	appendStderrLog(p, "a\n")
+	if err := os.Chmod(p, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	appendStderrLog(p, "b\n")
 	if b, _ := os.ReadFile(p); string(b) != "a\nb\n" {
 		t.Fatalf("content = %q", b)

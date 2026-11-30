@@ -1117,8 +1117,8 @@ func TestAM003_DiagChannel(t *testing.T) {
 		t.Fatalf("diag lock not held")
 	}
 	// 第二个实例拿不到锁，也不会删掉正在用的 socket。
-	if _, err := BindDiag(dir, uid); err == nil {
-		t.Fatalf("second BindDiag succeeded")
+	if _, err := BindDiag(dir, uid); !errors.Is(err, ErrDiagBusy) {
+		t.Fatalf("second BindDiag = %v, want ErrDiagBusy", err)
 	}
 	if _, err := os.Lstat(b.Path()); err != nil {
 		t.Fatalf("socket removed by loser: %v", err)

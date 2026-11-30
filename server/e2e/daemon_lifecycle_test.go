@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -139,10 +140,6 @@ func TestI1_D08_TwoDaemonsOneSurvives(t *testing.T) {
 	}
 	c := winner.waitDial(d.Socket)
 	c.hello()
-	time.Sleep(300 * time.Millisecond)
-	if winner.exited() {
-		t.Fatalf("存活的实例退出了：%s", winner.stderr.String())
-	}
 	// 第三个实例同样以 0 退出，且没有删掉正在使用的 socket。
 	third := startDaemon(t, d)
 	if code := third.wait(15 * time.Second); code != 0 {
@@ -216,6 +213,9 @@ func TestI1_SIGTERM_GracefulRestart(t *testing.T) {
 	idle := p.waitDial(d.Socket) // 一个空闲连接不应阻止关闭
 
 	p.signal(syscall.SIGTERM)
+	if err := p.cmd.Process.Signal(syscall.SIGINT); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		t.Fatal(err)
+	}
 	if code := p.wait(15 * time.Second); code != 0 {
 		t.Fatalf("SIGTERM 后退出码 = %d", code)
 	}

@@ -657,6 +657,9 @@ var diagTryLock = platform.TryLock
 // DiagExitCode 是诊断目录本身也不安全时 loopbackd 的退出码（AM-003）。
 const DiagExitCode = 78
 
+// ErrDiagBusy 表示另一个实例持有诊断锁。
+var ErrDiagBusy = errors.New("rpc: 诊断通道已被其他实例占用")
+
 // ErrDiagUnsafe 表示诊断目录没通过校验（AM-003）：调用方把原因写到 stderr，并以 DiagExitCode 退出。
 var ErrDiagUnsafe = errors.New("rpc: 诊断目录不安全")
 
@@ -745,7 +748,7 @@ func BindDiag(dir string, uid int) (*BoundSocket, error) {
 		return nil, fmt.Errorf("rpc: 无法对诊断锁加锁: %w", err)
 	}
 	if !acquired {
-		return nil, fmt.Errorf("rpc: 诊断通道已被其他实例占用")
+		return nil, ErrDiagBusy
 	}
 	ln, err := bindSocket(paths.Socket)
 	if err != nil {

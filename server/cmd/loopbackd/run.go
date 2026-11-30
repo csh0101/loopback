@@ -137,11 +137,11 @@ func run(ctx context.Context, o options) int {
 		InstanceID: instanceID, StartedAt: time.Now()}
 
 	// 后台任务用独立的 ctx：关闭时先停止接受连接，再停后台任务，最后关闭数据库、释放锁。
-	bg, stopBG := context.WithCancel(ctx)
+	bg, stopBG := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopBG()
 	var wg sync.WaitGroup
 	if reason == "" {
-		r.wireServices(bg, &opts, st, &wg)
+		r.wireServices(ctx, bg, &opts, st, &wg)
 	} else {
 		r.log.Warn("降级模式：只响应 hello 与 status", "reason", reason)
 	}
@@ -198,7 +198,7 @@ func (r *runner) closeServiceLog() {
 
 // wireServices 构造 core 与各服务，执行启动对账，启动计时器和飞书适配器（§18.1 reconcile 之后的步骤）。
 // 业务包尚未实现的步骤只记日志，不影响服务。
-func (r *runner) wireServices(ctx context.Context, opts *rpc.Options, st store.Store, wg *sync.WaitGroup) {
+func (r *runner) wireServices(startup, ctx context.Context, opts *rpc.Options, st store.Store, wg *sync.WaitGroup) {
 	cfg := r.cfg
 	clock := core.NewSystemClock(nil)
 	presence := timers.NewPresence(clock, time.Duration(cfg.AgentOfflineAfterSeconds)*time.Second)
@@ -233,7 +233,7 @@ func (r *runner) wireServices(ctx context.Context, opts *rpc.Options, st store.S
 		{"outbound.MarkPendingUnknown", ob.MarkPendingUnknown},
 	}
 	for _, s := range steps {
-		if err := s.fn(ctx); err != nil {
+		if err := s.fn(startup); err != nil {
 			r.log.Warn("启动对账未完成", "step", s.name, "err", err)
 		}
 	}
@@ -246,12 +246,12 @@ func (r *runner) wireServices(ctx context.Context, opts *rpc.Options, st store.S
 			r.log.Warn("计时器未运行", "err", err)
 		}
 	}()
-	if err := fs.Start(ctx); err != nil {
-		r.log.Warn("飞书适配器未启动", "err", err)
-	}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		if err := fs.Start(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			r.log.Warn("飞书适配器未启动", "err", err)
+		}
 		<-ctx.Done()
 		if err := fs.Stop(); err != nil {
 			r.log.Warn("飞书适配器停止失败", "err", err)

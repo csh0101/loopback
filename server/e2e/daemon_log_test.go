@@ -29,6 +29,7 @@ func TestI1_Log_FileAndRedaction(t *testing.T) {
 		"I1SECRET正文：请不要写进日志",
 		"I1SECRETbadjson0123456789",
 		ui,
+		"I1SECRETfeishu-app-secret",
 	}
 	c.call(secrets[0], protocol.MethodStatus, protocol.StatusParams{}, nil)
 	c.call(ui, protocol.MethodStatus, protocol.StatusParams{}, nil)
@@ -37,6 +38,7 @@ func TestI1_Log_FileAndRedaction(t *testing.T) {
 		"token": secrets[0], "request_id": "rq-I1-1"}, nil)
 	c.call(secrets[0], protocol.MethodTasksSubmit, map[string]any{"task_id": "task_001", "lease": secrets[1],
 		"summary": secrets[2], "request_id": "rq-I1-2"}, nil)
+	c.call(ui, protocol.MethodFeishuConfigure, map[string]any{"app_secret": secrets[5]}, nil)
 	c.raw([]byte(`{"v":1,"id":"bad","method":"status","token":"` + secrets[3] + `",`)) // 信封不合法
 	p.stop()
 

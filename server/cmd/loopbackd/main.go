@@ -19,11 +19,6 @@ var Version = "0.1.0-dev"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	go func() {
-		// 第一次信号开始有序关闭；之后恢复默认行为，再收到信号就直接结束进程。
-		<-ctx.Done()
-		stop()
-	}()
 	home, _ := os.UserHomeDir()
 	code := run(ctx, options{
 		Args:   os.Args[1:],

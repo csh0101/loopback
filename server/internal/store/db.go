@@ -144,7 +144,10 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 		if !fresh {
 			// §13.2：迁移前用 VACUUM INTO 生成一致备份（包括 WAL 中尚未 checkpoint 的事务）。
 			if _, err := backupConsistent(ctx, wconn, opts.BackupDir, version, opts.Now()); err != nil {
-				return fail(fmt.Errorf("%w: backup before migration: %v", ErrMigration, err))
+				if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+					err = fmt.Errorf("%w: %w", ErrFull, err)
+				}
+				return fail(fmt.Errorf("%w: backup before migration: %w", ErrMigration, err))
 			}
 		}
 		if err := migrate(ctx, wconn, migs, version); err != nil {

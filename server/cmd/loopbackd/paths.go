@@ -42,10 +42,14 @@ func diagDirFrom(getenv func(string) string, uid int) diagDirChoice {
 func ensureDataDir(dir string, uid int) error {
 	created := false
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 			return fmt.Errorf("无法创建：%v", unwrapPath(err))
 		}
-		created = true
+		err := os.Mkdir(dir, 0o700)
+		if err != nil && !errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("无法创建：%v", unwrapPath(err))
+		}
+		created = err == nil
 	}
 	fi, err := os.Stat(dir)
 	if err != nil {
@@ -101,7 +105,7 @@ func storeReason(err error, dbPath, backupDir string) string {
 	case errors.Is(err, store.ErrTooNew):
 		return rpc.DiagReason("数据由更新版本的回环创建，请升级", dbPath)
 	case errors.Is(err, store.ErrMigration):
-		return rpc.DiagReason("迁移失败，数据文件未改动，迁移前的备份在 backups 目录", dbPath, backupDir)
+		return rpc.DiagReason("迁移失败，数据文件未改动，请检查备份目录", dbPath, backupDir)
 	case errors.Is(err, store.ErrUnavailable):
 		return rpc.DiagReason("无法访问数据目录", dbPath)
 	default:
