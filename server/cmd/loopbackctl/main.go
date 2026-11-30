@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/csh0101/loopback/server/internal/cli"
+	_ "github.com/csh0101/loopback/server/internal/cli/commands" // 登记全部子命令（AM-002 P00-14）
 	"github.com/csh0101/loopback/server/internal/config"
 )
 

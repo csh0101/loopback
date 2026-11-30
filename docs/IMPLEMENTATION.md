@@ -40,6 +40,19 @@
 | AM-003 数据目录 | 已存在、但权限不是 0700 的数据目录不会被自动收紧，直接走诊断通道，由用户手动修正（安全优先） | I1，主控确认 |
 | §3.6 ui.token | 已存在的 `ui.token` 必须是本用户所有、权限恰为 0600 的普通文件，否则进入降级；不修正也不覆盖。文件为空时，原子地重新生成 | I1 |
 | §16 F5 有序关闭 | SIGTERM/SIGINT：停止接受连接 → 等进行中的请求返回（写事务完整提交或回滚）→ 停止计时器和来源（最多等 10 秒）→ 关闭数据库 → 释放锁 → 以 0 退出 | I1 |
+| §6.5.2 artifacts.chunk | `offset` 不等于已接收字节数时返回 `BAD_REQUEST`（field=offset，details.received）；超出声明大小返回 `ARTIFACT_INVALID` | P09 |
+| §6.5.2 编号 | `upload_id` 为 `upl_<ULID>`，`artifact_id` 为 `art_<同一个 ULID>`；commit 改名后事务回滚时，重试 commit 会校验已落盘的文件并补写记录 | P09 |
+| §13.3 存储路径 | `StoredPath` 存绝对路径；启动对账时按当前数据目录改写，数据目录移动后不会误删 | P09 |
+| §13.3 路径安全 | 以数据目录为锚逐级打开目录，按文件描述符读写、加隔离属性、改名与删除；拒绝非普通文件和有多个硬链接的文件；只删除 `artifacts/`、`uploads/` 之内的路径 | P09 评审 |
+| §13.3 清理 | 提交后没有被引用的成果（事项已无有效租约，或 claim_gen 已变），在下一次巡检时作废，按作废成果的规则到期删除；待删除的文件只在事务里登记，由成果服务的 `DeletePendingFiles` 在登记它的事务提交成功后物理删除，计时器巡检与清除数据都在提交后调用它（AM-011、AM-013） | P09 |
+| §6.5.4 items.artifact_path | 成果未挂接或文件缺失时返回 `NOT_FOUND` | P09 |
+| §17.5 打开策略 | 静态 UTI 表按扩展名判断；带执行位的文件，以及脚本、SVG、HTML，一律只提供「在访达中显示」 | P09，AM-011 |
+| §7.1 等待命令的时长 | `tasks wait`、`tasks next --wait` 的总时长在命令层计算；transport 在一次 Call 内部的发送前退避与重放共用该 Call 的截止时间（每次 Call 的超时为剩余时长加 10 秒） | P15，AM-014 |
+| §6.5.5 debug.test_item | 手动记录来源按 owner 计算，命令行来源与飞书按 third_party 计算；来源不存在或已移除时返回 `NOT_FOUND` | P07 |
+| §6.5.1 tasks.wait | 不带 task_id 时，指派给本智能体且 round>1 的事项 reason 为 `rework`，其余为 `claimable`；`timeout_s` 缺省为 `rpc.wait_max_seconds`，且不超过它 | P07 |
+| §6.5.1 tasks.list | scope 缺省为 `claimable`；`mine` 按 seq 升序，`all` 按 seq 降序；最多 200 条 | P07 |
+| §6.3 阻塞中的请求 | 阻塞中的 claim 或 wait，在调用方客户端被移除或拒绝后返回 `UNAUTHENTICATED` | P07 |
+| §18.3 已提交待验收 | `awaiting_review` 的事项仍有 holder（I-2），对它 claim 返回 `TASK_ALREADY_CLAIMED`；`done` 才返回 `TASK_NOT_CLAIMABLE` | P07 |
 
 ## 3. 真机联调记录
 

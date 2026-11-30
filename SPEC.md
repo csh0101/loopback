@@ -1,6 +1,6 @@
 # 回环（Loopback）规格说明
 
-Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-008）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
+Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-016）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
 
 Purpose: 定义「回环」：一个 macOS 菜单栏应用加一个本机常驻任务服务，专门管理“还没闭环的事”。它把消息来源里的事情变成事项，供外部智能体通过命令行领取、执行、提问和提交成果；只有用户验收后，事项才算闭环。
 
@@ -739,7 +739,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 |---|---|---|
 | `tasks.list({scope?: "claimable"\|"mine"\|"all"}) → {tasks: TaskView[]}` | `claimable` 按 §5.8 排序；`mine` 为我持有的；最多 200 条 | — |
 | `tasks.claim({task_id?: Id, next?: true, wait_s?: 0..300, resume?: Resume, takeover?: boolean, lease?: string}) → {task: TaskView, lease: string}` | `next` 加 `wait_s>0` 表示“等到有可领的就领”，原子完成，不存在惊群 | `NO_TASK_AVAILABLE`、`TASK_ALREADY_CLAIMED`、`TASK_NOT_CLAIMABLE`、`NOT_ELIGIBLE`、`SERVICE_PAUSED`、`NOT_FOUND` |
-| `tasks.wait({task_id?: Id, lease?: string, after_cursor?: number, timeout_s?: 1..300}) → {task: TaskView \| null, reason, cursor}` | 不带 `task_id`：等到出现可领事项（`reason`：`claimable`、`rework`），只通知不领取。带 `task_id`：需要 `lease`（有效的，或以 `submitted` 结束的），等到 `after_cursor` 之后该事项出现与我有关的事件（`reason`：`answered`、`rejected`、`accepted`、`user_released`、`dismissed`、`taken_over`、`client_removed`、`restored`）。如果 `after_cursor` 之后已经有相关事件，立即返回。超时：`{task:null, reason:"timeout"}` | `SERVICE_PAUSED`（仅不带 `task_id` 时）、`TASK_NOT_HELD` |
+| `tasks.wait({task_id?: Id, lease?: string, after_cursor?: number, timeout_s?: 1..300}) → {task: TaskView \| null, reason, cursor}` | 不带 `task_id`：等到出现可领事项（`reason`：`claimable`、`rework`），只通知不领取。带 `task_id`：需要 `lease`（有效的，或以 `submitted` 结束的）和 `after_cursor`（缺少时返回 `BAD_REQUEST`，field=after_cursor，AM-012），等到 `after_cursor` 之后该事项出现与我有关的事件（`reason`：`answered`、`rejected`、`accepted`、`user_released`、`dismissed`、`taken_over`、`client_removed`、`restored`）。如果 `after_cursor` 之后已经有相关事件，立即返回。超时：`{task:null, reason:"timeout"}` | `SERVICE_PAUSED`（仅不带 `task_id` 时）、`TASK_NOT_HELD` |
 | `tasks.get({task_id}) → {task: TaskView}` | | `NOT_FOUND` |
 | `tasks.plan({task_id, lease, steps: string[1..20]})` → `{task}` | | `TASK_NOT_HELD`、`INVALID_STATE` |
 | `tasks.progress({task_id, lease, text?: string, step?: number, done?: boolean}) → {task}` | `step=N` 表示第 N 步正在进行，比 N 小的都已完成（`step` 取 `Step.index`，从 0 开始，AM-008）；`done=true` 表示全部完成。`step` 越界返回 `BAD_REQUEST` | 同上 |
@@ -756,7 +756,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 |---|---|
 | `artifacts.begin({task_id, lease, name, size, sha256, exec_bit}) → {upload_id, chunk_bytes}` | 预占配额：每个客户端还没挂到提交上的成果，总量不超过 `artifacts.max_pending_bytes_per_client`，超出返回 `QUOTA_EXCEEDED` |
 | `artifacts.chunk({upload_id, lease, offset, data /*base64*/}) → {received}` | `offset` 必须等于已经收到的字节数 |
-| `artifacts.commit({upload_id, lease}) → {artifact_id}` | 校验大小和 sha256；绑定当前的 `claim_gen` |
+| `artifacts.commit({upload_id, lease}) → {artifact_id}` | 校验大小和 sha256；绑定当前的 `claim_gen`。校验失败返回 `ARTIFACT_INVALID`，该上传在过期前仍占配额；CLI 收到后用新的 `artifacts.begin` 重新上传，最多重试一次（AM-011） |
 
 上传、chunk、commit 都校验 `lease` 和 `claim_gen`。领取代数变化后（被收回、接手、释放），这一轮还没挂接的成果作废，并被清理。
 
@@ -813,8 +813,8 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 `subscribe` 先发一组快照事件，再发增量事件：
 
 1. `snapshot.begin {rev, counts: Counts}`：`rev` 等于开始读取时的 `event_cursor`。快照内容在一个只读事务里读出，读取时刻对应 `rev`。
-2. 若干条 `snapshot.items {items: ItemView[]}`：包含所有未闭环事项，以及最近 50 条已闭环事项。每片不超过 200 条，且序列化后不超过 512 KiB。
-3. `snapshot.meta {clients: ClientView[], sources: SourceView[], routes: [{source_id, client_id}], settings: Settings, service: ServiceView, log: LogLine[] /*最近 100 条*/}`。
+2. 若干条 `snapshot.items {items: ItemView[]}`：包含所有未闭环事项，以及最近 50 条已闭环事项。已解决（resolved）的提醒不在快照里（AM-015）。每片不超过 200 条，且序列化后不超过 512 KiB。
+3. `snapshot.meta {clients: ClientView[], sources: SourceView[], routes: [{source_id, client_id}], settings: Settings, service: ServiceView, log: LogLine[] /*最近 100 条*/}`。`clients` 包含全部 `pending`、`approved`，以及最近更新的 50 条 `rejected`、`expired`；`sources` 包含 `status=removed` 的来源，由 App 自行隐藏。整行超出上限时，先从最旧的 `log` 开始裁剪（AM-015）。
 4. `snapshot.end {rev}`。
 5. 之后是增量事件，`seq > rev`。同一个事务产生的多条增量共享同一个 `seq`：事务之间严格递增，事务之内相等，按推送顺序依次应用。客户端只能丢弃 `seq ≤ rev` 的事件，MUST NOT 按“`seq` 不大于上一条”来丢弃（AM-002）。`subscribe` 本身先回一个 `{ok:true,result:{}}` 的成功信封，再推事件；快照事件的 `seq` 等于 `rev`。快照读取期间产生的增量先由服务缓冲，`snapshot.end` 之后再发。
 
@@ -835,6 +835,8 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 
 - 每个订阅连接的发送缓冲上限为 `rpc.subscriber_buffer`（默认 1000 条）。溢出时服务断开该连接，App 重连后重新获取快照。
 - 同时存在多个 UI 订阅时，`notify` 只推给最近建立的那一个（App 本来也是单实例，见 §3.6）。
+- `notify` 事件的 `seq` 取 max(意图的 seq, 该订阅已发出的最大 seq, rev+1)，所以重连后补推的离开期间通知不会被客户端当作旧事件丢弃。`notify` 不属于读模型，不受“事务内相等”的约束（AM-015）。
+- `data.clear` 成功后，服务断开全部订阅，App 重新订阅取得新快照（AM-015）。
 
 ### 6.7 Event Cursor
 
@@ -899,6 +901,9 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
   - 请求已经发出、但没收到响应就断开，属于“结果未知”：对变更方法，用同一个 `request_id` 重发一次，由服务端的幂等记录给出原结果；再失败就以退出码 2 结束，并提示「结果未知」。
   - 收到 `ok:false` 时 MUST NOT 自动重试。
   - `tasks wait` 和 `claim --next --wait` 在等待期间断线时，自动重连并继续等待，直到总时长用完。
+    - `tasks wait` 不是变更方法：重连后用剩余时长作 `timeout_s`、同一个 `after_cursor` 继续等。
+    - `tasks next --wait` 是变更方法：整条命令只用一个 `request_id`；断线或结果未知时，重连后在总时长内用同一个 `request_id`、逐字节相同的参数反复重发，每次的客户端超时为剩余时长加 10 秒。总时长用完仍没有确定结果、且请求曾经发出过时，报 `CLI_OUTCOME_UNKNOWN`，用户用 `tasks list --scope mine` 和 `claim --takeover` 恢复。服务端处理带 `wait_s` 的 claim 时，等待循环每一轮都 MUST 在写事务里重新查幂等记录，保证原请求和它的重发不会用同一个 key 领走两件事项（AM-012）。
+- **以 `-` 开头的参数值**：MUST 写成 `--name=value`（例如 `--lease=<租约>`、`--question=-h`）。分开写时，值可能被当成全局参数或被拒绝（AM-012）。
 
 ### 7.2 Commands
 
@@ -907,8 +912,8 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 | `loopbackctl status` | `status` |
 | `loopbackctl register --agent NAME [--display-name S] [--wait S] [--code C]` / `--source NAME` | `clients.register`；带 `--wait` 时再调用 `clients.wait_approval` |
 | `loopbackctl tasks list [--scope claimable\|mine\|all]` | `tasks.list` |
-| `loopbackctl tasks next [--wait S] [--resume-template T --session-id ID [--cwd D]]` | `tasks.claim next=true wait_s=S`；成功时打印编号和租约 |
-| `loopbackctl tasks claim ID [--takeover] [--resume-…]` | `tasks.claim` |
+| `loopbackctl tasks next [--wait S] [--resume-template T --session-id ID [--cwd D]]` | `tasks.claim next=true wait_s=S`；成功时依次打印 `CURSOR=`、`TASK=`、`LEASE=`，最后两行固定是 `TASK=` 和 `LEASE=`（AM-012） |
+| `loopbackctl tasks claim ID [--takeover] [--resume-…]` | `tasks.claim`；输出同 `tasks next`（`CURSOR=`、`TASK=`、`LEASE=`，AM-012） |
 | `loopbackctl tasks wait [--timeout S] [--task ID --lease L --after CURSOR]` | `tasks.wait` |
 | `loopbackctl tasks get ID` | `tasks.get` |
 | `loopbackctl tasks plan ID --lease L --step S [--step S]…` | `tasks.plan` |
@@ -917,7 +922,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 | `loopbackctl tasks ask ID --lease L --question S [--choice S]…` | `tasks.ask`；打印 cursor |
 | `loopbackctl tasks submit ID --lease L --summary S [--artifact PATH]…` | 对每个文件依次调用 `artifacts.begin/chunk/commit`，再调用 `tasks.submit` |
 | `loopbackctl tasks release ID --lease L [--reason S]` | `tasks.release` |
-| `loopbackctl tasks track --title S [--summary S] [--resume-…]` | `tasks.track`；打印编号和租约 |
+| `loopbackctl tasks track --title S [--summary S] [--resume-…]` | `tasks.track`；输出同 `tasks next`（`CURSOR=`、`TASK=`、`LEASE=`，AM-012） |
 | `loopbackctl heartbeat` | `agents.heartbeat` |
 | `loopbackctl items push --source NAME --ref K --title S [--summary S] [--kind …] [--url U] [--channel-label S] [--sender S] [--assign AGENT] [--wait-on S]` | `items.push` |
 | `loopbackctl sources report --source NAME --status ok\|auth_failed\|error [--message S]` | `sources.report` |
@@ -1636,7 +1641,7 @@ App、服务、CLI 三端 MUST 使用同一份路径解析代码（Go 端实现�
   - 字段：`ts`、`level`、`msg`，以及 `method`、`client`、`request_id`、`item_id`、`code`、`duration_ms`。
   - MUST NOT 记录 token、租约、App Secret、配对码、重新发放凭据的码、消息正文、回答、打回意见、回复正文（CR-3，以及 L-01 测试）。可以记录事项标题。
   - 第三方 SDK 的日志经脱敏适配器输出。
-- **活动记录**（EventLog）：给人看的中文短句，例如「codex 领取 task_004」「task_001 已创建（飞书）」「路由：飞书 → cindy」「cindy 已离线，任务已保留」「本地任务服务已暂停领取」。最多保留 500 条，通过 `log.tail`（UI）和 snapshot 提供，匿名调用不可见。
+- **活动记录**（EventLog）：给人看的中文短句，例如「codex 领取 task_004」「task_001 已创建（飞书）」「路由：飞书 → cindy」「cindy 已离线，任务已保留」「本地任务服务已暂停领取」。最多保留 500 条（写入新记录的同一事务里删除更早的记录，AM-015），通过 `log.tail`（UI）和 snapshot 提供，匿名调用不可见。
 - **`loopbackctl status`**：匿名调用只显示健康状态（运行中或降级、版本、运行时长）。用已注册身份调用时，另外显示：是否接受新任务、socket、数据目录、各分组计数、智能体在线情况、来源状态，降级时给出原因。
 - **App 的连接状态**：已连接；连接中（指数退避 0.5 秒到 10 秒）；未运行（横幅）；后台服务被禁用（§3.6）；版本不匹配（§6.9）。
 
@@ -1713,6 +1718,7 @@ App、服务、CLI 三端 MUST 使用同一份路径解析代码（Go 端实现�
 - 文件权限 0400，并加 quarantine 属性。
 - 只有 UTI 白名单内、且不带执行位的文件，才提供 Quick Look 预览和「用默认应用打开」。其余（包括 `.terminal`、`.command`、`.webloc`、`.inetloc`、`.fileloc`、`.workflow`、`.app`、`.pkg`、`.dmg`、`.mobileconfig`、`.jar`、`.zip`、`.html`）只提供「在访达中显示」。
 - HTML 一律只显示源码。回环永远不执行成果文件。
+- 即使属于白名单类型的子类型，脚本类（`public.script` 及其子类型）、SVG（`public.svg-image`）、HTML（`public.html`）也只提供「在访达中显示」。服务端用静态 UTI 表按扩展名判断，不调用系统 UTType（AM-011）。
 
 ### 17.6 Untrusted Content
 
@@ -1788,6 +1794,8 @@ function handle(conn, line):
 ```
 
 ### 18.3 Claim
+
+带 `task_id` 时，先查可见性、再查暂停：目标看不到时返回 `NOT_FOUND`，即使服务已暂停（§5.10 第 7 级先于第 8 级），这样暂停时也不会泄露事项是否存在。下面的伪代码只表达步骤，错误优先级以 §5.10 为准（AM-016）。
 
 ```
 function claim(tx, A, params):
