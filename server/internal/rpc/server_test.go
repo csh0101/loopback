@@ -920,3 +920,51 @@ func TestDegraded_OnlyHelloAndStatus(t *testing.T) {
 	mustCode(t, c.call(agentToken, protocol.MethodTasksList, `{}`), protocol.CodeStorageUnavailable)
 	mustCode(t, c.call("", protocol.MethodClientsRegister, `{"kind":"agent","name":"x"}`), protocol.CodeStorageUnavailable)
 }
+
+// ---- L-01 服务日志不含敏感字段（经真实 socket） ----
+
+func TestL01_ServerLogRedaction(t *testing.T) {
+	const (
+		lease  = "lease-Zq81LmPx0vN3sR6tY9wB2cE5fH7jK4aD1gU0xx"
+		answer = "回答：用方案 B，今晚上线"
+		text   = "回复正文：收到，马上处理"
+	)
+	reg := NewRegistry()
+	RegisterCommon(reg)
+	RegisterCall(reg, protocol.MethodItemsAnswer, func(context.Context, *Env, *protocol.ItemsAnswerParams) (*protocol.MutationResult, error) {
+		return nil, fmt.Errorf(`db: insert failed answer=%q lease=%s`, answer, lease)
+	})
+	RegisterCall(reg, protocol.MethodTasksSubmit, func(context.Context, *Env, *protocol.TasksSubmitParams) (*protocol.TaskResult, error) {
+		return nil, protocol.NewError(protocol.CodeTaskNotHeld, "").WithDetail(protocol.DetailReason, "unknown_lease")
+	})
+	h := newHarness(t, harnessOpt{reg: reg})
+	c := h.dial()
+	mustCode(t, c.call(uiToken, protocol.MethodItemsAnswer, map[string]any{"item_id": "task_004", "text": answer, "expected_version": 3, "request_id": "rq-1"}),
+		protocol.CodeInternal)
+	mustCode(t, c.call(agentToken, protocol.MethodTasksSubmit, map[string]any{"task_id": "task_004", "lease": lease, "summary": text, "request_id": "rq-2"}),
+		protocol.CodeTaskNotHeld)
+	mustCode(t, c.call(pendingToken, protocol.MethodItemsReplySource, map[string]any{"item_id": "task_004", "text": text, "request_id": "rq-3"}),
+		protocol.CodeClientPendingApproval)
+	c.call(agentToken, protocol.MethodHello, helloParams)
+	c.send(`{"v":1,"id":"bad","method":"items.answer","token":"` + uiToken + `","params":{"item_id":"task_004","text":"` + answer + `"`)
+	c.readResp()
+	if err := h.srv.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(h.logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{uiToken, agentToken, pendingToken, lease, answer, text} {
+		if strings.Contains(string(raw), secret) {
+			t.Errorf("service log contains %q:\n%s", secret, raw)
+		}
+	}
+	// 规定的字段都在（§15）。
+	for _, want := range []string{`"method":"tasks.submit"`, `"client":"codex"`, `"request_id":"rq-2"`, `"item_id":"task_004"`,
+		`"code":"TASK_NOT_HELD"`, `"duration_ms":`, `"level":"error"`, `"msg":"request"`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("log lacks %s:\n%s", want, raw)
+		}
+	}
+}

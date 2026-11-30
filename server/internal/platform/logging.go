@@ -145,8 +145,8 @@ var (
 // ScrubText 把自由文本里可能夹带的秘密替换为 Redacted（SPEC §15 SDK 日志脱敏）：
 // 敏感键的值、Bearer 凭据、32 字符以上的随机串。
 func ScrubText(s string) string {
-	s = reKV.ReplaceAllString(s, `${1}`+Redacted)
 	s = reBearer.ReplaceAllString(s, `${1} `+Redacted)
+	s = reKV.ReplaceAllString(s, `${1}`+Redacted)
 	s = reOpaque.ReplaceAllString(s, Redacted)
 	return s
 }
@@ -271,7 +271,7 @@ func (s *SDKLogger) log(ctx context.Context, level slog.Level, args []interface{
 	if !s.l.Enabled(ctx, level) {
 		return
 	}
-	text := ScrubText(fmt.Sprint(args...))
+	text := ScrubText(strings.TrimSuffix(fmt.Sprintln(args...), "\n"))
 	if utf8.RuneCountInString(text) > SDKLogMaxLen {
 		r := []rune(text)
 		text = string(r[:SDKLogMaxLen]) + "…"
