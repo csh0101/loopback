@@ -180,8 +180,9 @@ func handleHeartbeat(_ context.Context, env *Env, _ *protocol.EmptyParams) (*pro
 
 // handleTasksClaim 实现 tasks.claim：每次尝试都经 Mutator 在一个写事务里调用 Claims.ClaimOnce（同事务幂等，§5.6）。
 // next 且 wait_s>0 时：NO_TASK_AVAILABLE 以 Uncached 回滚、不缓存，随后 Waits.WaitClaimable 挂起到“可能有可领事项”，
-// 再重试；到达截止时间后做最后一次尝试，其结果（包括 NO_TASK_AVAILABLE）照常返回。领取在写事务里原子完成，
-// 两个智能体不会领到同一件（E-05）。
+// 再重试；到达截止时间后做最后一次尝试，其结果（包括 NO_TASK_AVAILABLE）按 §5.6 照常返回。领取在写事务里原子完成，
+// 两个智能体不会领到同一件（E-05）。等待在写事务之外进行，每次尝试单独 Mutate（同一 request_id、同样的原始参数）：
+// 原请求与断线重发同时在等时，后到的那次在事务内查到幂等记录，拿到同一件事项（AM-012）。
 func handleTasksClaim(ctx context.Context, env *Env, params any) (any, error) {
 	p := params.(*protocol.TasksClaimParams)
 	c := env.Core

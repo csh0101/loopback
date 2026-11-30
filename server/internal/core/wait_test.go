@@ -60,6 +60,24 @@ func taskWait(seq int64, lease string, after *int64) *protocol.TasksWaitParams {
 	return &protocol.TasksWaitParams{TaskID: &s, Lease: &lease, AfterCursor: after, TimeoutS: ip(10)}
 }
 
+// now 返回当前的 event_cursor（只等此后的新事件）。
+func (e *p3Env) now() *int64 {
+	e.t.Helper()
+	var c int64
+	e.read(func(tx store.ReadTx) error { c = tx.Cursor(); return nil })
+	return &c
+}
+
+func fieldOf(err error) string {
+	var pe *protocol.Error
+	if errors.As(err, &pe) {
+		if f, ok := pe.Details[protocol.DetailField].(string); ok {
+			return f
+		}
+	}
+	return ""
+}
+
 // cursorOf 在独立写事务里执行 fn，返回提交的 cursor。
 func (e *p3Env) cursorOf(fn func(tx store.WriteTx) error) int64 {
 	e.t.Helper()
@@ -196,18 +214,17 @@ func TestW02_TaskWaitReasons(t *testing.T) {
 	if r, err := e.c.Waits.Wait(e.ctx, e.agent("alpha"), in); err != nil || r.Reason != protocol.WaitTimeout || r.Task != nil {
 		t.Fatalf("after answered: %+v %v", r, err)
 	}
-	// 不带 after_cursor：只等新事件，旧的 answered 不会再返回。
-	in = taskWait(seq, l, nil)
-	in.TimeoutS = ip(1)
-	if r, err := e.c.Waits.Wait(e.ctx, e.agent("alpha"), in); err != nil || r.Reason != protocol.WaitTimeout {
-		t.Fatalf("no cursor: %+v %v", r, err)
+	// 带 task_id 时 after_cursor 必填（AM-012）。
+	_, err = e.c.Waits.Wait(e.ctx, e.agent("alpha"), taskWait(seq, l, nil))
+	if codeOf(err) != protocol.CodeBadRequest || fieldOf(err) != "after_cursor" {
+		t.Fatalf("no cursor: %v", err)
 	}
 
 	// rejected：用以 submitted 结束的租约等验收结果。
 	if err := e.submit(seq, "alpha", l); err != nil {
 		t.Fatal(err)
 	}
-	ch := e.waitAsync("alpha", taskWait(seq, l, nil), 1)
+	ch := e.waitAsync("alpha", taskWait(seq, l, e.now()), 1)
 	if err := e.reject(seq, "再改"); err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +235,7 @@ func TestW02_TaskWaitReasons(t *testing.T) {
 	// accepted。
 	l = e.claim(seq, "alpha")
 	_ = e.submit(seq, "alpha", l)
-	ch = e.waitAsync("alpha", taskWait(seq, l, nil), 1)
+	ch = e.waitAsync("alpha", taskWait(seq, l, e.now()), 1)
 	if err := e.uiAct(seq, e.c.Transitions.Accept); err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +246,7 @@ func TestW02_TaskWaitReasons(t *testing.T) {
 	// user_released。
 	s2 := e.pushOwner(t)
 	l2 := e.claim(s2, "beta")
-	ch = e.waitAsync("beta", taskWait(s2, l2, nil), 1)
+	ch = e.waitAsync("beta", taskWait(s2, l2, e.now()), 1)
 	if err := e.uiAct(s2, e.c.Transitions.UserRelease); err != nil {
 		t.Fatal(err)
 	}
@@ -237,14 +254,14 @@ func TestW02_TaskWaitReasons(t *testing.T) {
 		t.Fatalf("user_released: %+v %v", o.res, o.err)
 	}
 	// 收回之后，旧租约再等 → TASK_NOT_HELD（reason=user_released）。
-	_, err = e.c.Waits.Wait(e.ctx, e.agent("beta"), taskWait(s2, l2, nil))
+	_, err = e.c.Waits.Wait(e.ctx, e.agent("beta"), taskWait(s2, l2, e.now()))
 	if codeOf(err) != protocol.CodeTaskNotHeld || reasonOf(err) != string(protocol.LeaseUserReleased) {
 		t.Fatalf("after release: %v", err)
 	}
 
 	// dismissed。
 	l2 = e.claim(s2, "beta")
-	ch = e.waitAsync("beta", taskWait(s2, l2, nil), 1)
+	ch = e.waitAsync("beta", taskWait(s2, l2, e.now()), 1)
 	if err := e.uiAct(s2, e.c.Transitions.Dismiss); err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +272,7 @@ func TestW02_TaskWaitReasons(t *testing.T) {
 	// taken_over：原会话在等，同名的新会话接手。
 	s3 := e.pushOwner(t)
 	l3 := e.claim(s3, "gamma")
-	ch = e.waitAsync("gamma", taskWait(s3, l3, nil), 1)
+	ch = e.waitAsync("gamma", taskWait(s3, l3, e.now()), 1)
 	if _, err := e.takeover(s3, "gamma"); err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +283,7 @@ func TestW02_TaskWaitReasons(t *testing.T) {
 	// restored：撤销（P08）以 restored 唤醒原智能体；这里直接写 agent_event 作为 P08 的替身。
 	s4 := e.pushOwner(t)
 	l4 := e.claim(s4, "alpha")
-	ch = e.waitAsync("alpha", taskWait(s4, l4, nil), 1)
+	ch = e.waitAsync("alpha", taskWait(s4, l4, e.now()), 1)
 	restoredCur := e.cursorOf(func(tx store.WriteTx) error {
 		return tx.AppendAgentEvent(&store.AgentEvent{ItemSeq: s4, ClientID: e.ids["alpha"], Reason: protocol.WaitRestored, At: e.clk.Now()})
 	})
@@ -297,15 +314,15 @@ func TestW02_TaskWaitReasons(t *testing.T) {
 	// 参数与持有错误：缺 lease → BAD_REQUEST；陌生 lease → 看不到 NOT_FOUND 或 TASK_NOT_HELD。
 	s5 := e.pushOwner(t)
 	l5 := e.claim(s5, "beta")
-	in = taskWait(s5, l5, nil)
+	in = taskWait(s5, l5, e.now())
 	in.Lease = nil
 	_, err = e.c.Waits.Wait(e.ctx, e.agent("beta"), in)
 	wantCode(t, err, protocol.CodeBadRequest)
-	_, err = e.c.Waits.Wait(e.ctx, e.agent("beta"), taskWait(s5, "bogus", nil))
+	_, err = e.c.Waits.Wait(e.ctx, e.agent("beta"), taskWait(s5, "bogus", e.now()))
 	if codeOf(err) != protocol.CodeTaskNotHeld || reasonOf(err) != string(protocol.LeaseUnknown) {
 		t.Fatalf("bogus lease: %v", err)
 	}
-	_, err = e.c.Waits.Wait(e.ctx, e.agent("gamma"), taskWait(s5, "bogus", nil))
+	_, err = e.c.Waits.Wait(e.ctx, e.agent("gamma"), taskWait(s5, "bogus", e.now()))
 	wantCode(t, err, protocol.CodeNotFound)
 	if e.hub().waiterCount() != 0 {
 		t.Fatalf("waiters leaked: %d", e.hub().waiterCount())
@@ -319,7 +336,7 @@ func TestW03_PauseSemantics(t *testing.T) {
 	l := e.claim(seq, "alpha")
 	// 等待途中暂停：不带 task_id 的 wait 返回 SERVICE_PAUSED。
 	ch := e.waitAsync("beta", &protocol.TasksWaitParams{TimeoutS: ip(10)}, 1)
-	chTask := e.waitAsync("alpha", taskWait(seq, l, nil), 2)
+	chTask := e.waitAsync("alpha", taskWait(seq, l, e.now()), 2)
 	e.setSetting(protocol.SettingServiceAccepting, false)
 	if o := recv(t, ch); codeOf(o.err) != protocol.CodeServicePaused {
 		t.Fatalf("paused while waiting: %+v %v", o.res, o.err)
@@ -352,7 +369,7 @@ func TestW03_PauseSemantics(t *testing.T) {
 	if err := e.submit(seq, "alpha", l); err != nil {
 		t.Fatalf("submit paused: %v", err)
 	}
-	r, err := e.c.Waits.Wait(e.ctx, e.agent("alpha"), &protocol.TasksWaitParams{TaskID: sp(id(seq)), Lease: &l, TimeoutS: ip(1)})
+	r, err := e.c.Waits.Wait(e.ctx, e.agent("alpha"), &protocol.TasksWaitParams{TaskID: sp(id(seq)), Lease: &l, AfterCursor: e.now(), TimeoutS: ip(1)})
 	if err != nil || r.Reason != protocol.WaitTimeout {
 		t.Fatalf("task wait (submitted lease) paused: %+v %v", r, err)
 	}
@@ -370,7 +387,8 @@ func TestW_ValidateWait(t *testing.T) {
 	bad := []*protocol.TasksWaitParams{
 		{TaskID: sp("task_x"), Lease: sp("l")},
 		{TaskID: sp("task_001")},
-		{TaskID: sp("task_001"), Lease: sp("")},
+		{TaskID: sp("task_001"), Lease: sp(""), AfterCursor: i64(0)},
+		{TaskID: sp("task_001"), Lease: sp("l")}, // AM-012：after_cursor 必填
 		{AfterCursor: i64(-1)},
 		{TimeoutS: ip(0)},
 		{TimeoutS: ip(301)},

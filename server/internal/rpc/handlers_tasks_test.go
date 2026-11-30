@@ -565,6 +565,7 @@ func TestP07_ValidateBeforeReplay(t *testing.T) {
 		{protocol.MethodTasksList, map[string]any{"scope": "everything"}, "scope"},
 		{protocol.MethodTasksGet, map[string]any{"task_id": "abc"}, "task_id"},
 		{protocol.MethodTasksWait, map[string]any{"task_id": "task_001"}, "lease"},
+		{protocol.MethodTasksWait, map[string]any{"task_id": "task_001", "lease": "l"}, "after_cursor"}, // AM-012
 		{protocol.MethodTasksWait, map[string]any{"timeout_s": 0}, "timeout_s"},
 		{protocol.MethodTasksWait, map[string]any{"timeout_s": 301}, "timeout_s"},
 	} {
@@ -639,7 +640,7 @@ func TestP07_ListGetHeartbeatWait(t *testing.T) {
 	if w := decodeInto[protocol.TasksWaitResult](t, raw, err); w.Reason != protocol.WaitClaimable || w.Task == nil || w.Task.ID != ids[0] {
 		t.Fatalf("wait claimable: %s", raw)
 	}
-	raw, err = e.call(e.ctx, a, protocol.MethodTasksWait, map[string]any{"task_id": ids[1], "lease": cl.Lease, "timeout_s": 1})
+	raw, err = e.call(e.ctx, a, protocol.MethodTasksWait, map[string]any{"task_id": ids[1], "lease": cl.Lease, "after_cursor": cl.Cursor, "timeout_s": 1})
 	if w := decodeInto[protocol.TasksWaitResult](t, raw, err); w.Reason != protocol.WaitTimeout || w.Task != nil {
 		t.Fatalf("wait task: %s", raw)
 	}
@@ -661,5 +662,108 @@ func TestP07_RegisteredOwners(t *testing.T) {
 		if _, ok := Default.Lookup(m); !ok {
 			t.Errorf("%s not registered", m)
 		}
+	}
+}
+
+// idemMutator 是 P08 的替身：在写事务里先按 (client, request_id) 查幂等记录，命中则原样返回已存结果；
+// Uncached 错误回滚且不记录；成功结果写入记录（§5.6、§18.2、AM-012）。
+type idemMutator struct {
+	c    *core.Core
+	mu   sync.Mutex
+	recs map[string]json.RawMessage
+}
+
+var errReplayed = errors.New("replayed")
+
+func (m *idemMutator) Mutate(ctx context.Context, p core.Principal, _ *protocol.MethodInfo, rid string, _ json.RawMessage, fn core.MutationFunc) (json.RawMessage, error) {
+	var out json.RawMessage
+	key := p.IdemKey() + "|" + rid
+	_, err := m.c.Store.Write(ctx, func(tx store.WriteTx) error {
+		if rid != "" {
+			m.mu.Lock()
+			rec, ok := m.recs[key]
+			m.mu.Unlock()
+			if ok {
+				out = rec
+				return errReplayed
+			}
+		}
+		res, err := fn(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if cs, ok := res.(protocol.CursorSetter); ok {
+			cs.SetCursor(tx.Cursor())
+		}
+		if out, err = json.Marshal(res); err != nil {
+			return err
+		}
+		if rid != "" {
+			m.mu.Lock()
+			m.recs[key] = out
+			m.mu.Unlock()
+		}
+		return nil
+	})
+	if errors.Is(err, errReplayed) {
+		return out, nil
+	}
+	return out, err
+}
+
+// AM-012：CLI 断线后用同一个 request_id 重发，原请求和重发同时在 next --wait。每次尝试单独 Mutate（写事务内先查记录），
+// 所以随后出现两件可领事项时，最多领走一件，两个请求拿到同一件。
+func TestE05_SameRequestIDNextWait(t *testing.T) {
+	e := newP7(t, 1)
+	e.c.Mutator = &idemMutator{c: e.c, recs: map[string]json.RawMessage{}}
+	a := e.agent(0)
+	type out struct {
+		task, lease string
+		err         error
+	}
+	results := make(chan out, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			raw, err := e.call(e.ctx, a, protocol.MethodTasksClaim, map[string]any{"next": true, "wait_s": 30, "request_id": "op-1"})
+			if err != nil {
+				results <- out{err: err}
+				return
+			}
+			var r protocol.TaskLeaseResult
+			err = json.Unmarshal(raw, &r)
+			results <- out{task: r.Task.ID, lease: r.Lease, err: err}
+		}()
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for core.WaiterCount(e.c.Waits) < 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("waiters = %d", core.WaiterCount(e.c.Waits))
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	ids := e.createPool(2)
+	var got []out
+	for i := 0; i < 2; i++ {
+		select {
+		case o := <-results:
+			if o.err != nil {
+				t.Fatalf("claim: %v", o.err)
+			}
+			got = append(got, o)
+		case <-time.After(10 * time.Second):
+			t.Fatal("waiter did not return")
+		}
+	}
+	if got[0].task != got[1].task || got[0].task != ids[0] {
+		t.Fatalf("results differ: %+v (items %v)", got, ids)
+	}
+	var held int
+	_ = e.st.Read(e.ctx, func(tx store.ReadTx) error {
+		items, err := tx.ListItems(store.ItemQuery{States: []protocol.State{protocol.StateInProgress}})
+		held = len(items)
+		return err
+	})
+	if held != 1 {
+		t.Fatalf("in_progress items = %d, want 1", held)
 	}
 }

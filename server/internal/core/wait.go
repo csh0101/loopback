@@ -170,8 +170,8 @@ func (h *waitHub) waitTimeout(timeoutS *int) time.Duration {
 	return time.Duration(s) * time.Second
 }
 
-// ValidateWait 是 tasks.wait 的第 5 级字段校验（SPEC §6.5.1、§5.10）：task_id 写法；带 task_id 时必须带 lease；
-// after_cursor ≥ 0；timeout_s 在 1..300。供 rpc 的 Validate 与 Wait 复用。
+// ValidateWait 是 tasks.wait 的第 5 级字段校验（SPEC §6.5.1、§5.10）：task_id 写法；带 task_id 时必须带 lease 和
+// after_cursor（AM-012）；after_cursor ≥ 0；timeout_s 在 1..300。供 rpc 的 Validate 与 Wait 复用。
 func ValidateWait(in *protocol.TasksWaitParams) error {
 	if in.TaskID != nil {
 		if err := validateTaskID(*in.TaskID); err != nil {
@@ -179,6 +179,9 @@ func ValidateWait(in *protocol.TasksWaitParams) error {
 		}
 		if in.Lease == nil || *in.Lease == "" {
 			return protocol.BadRequest("lease", "缺少 lease")
+		}
+		if in.AfterCursor == nil {
+			return protocol.BadRequest("after_cursor", "缺少 after_cursor") // AM-012
 		}
 	}
 	if in.AfterCursor != nil && *in.AfterCursor < 0 {
@@ -203,8 +206,8 @@ func ClaimableReason(item *store.Item, agentID string) protocol.WaitReason {
 //   - 不带 task_id：服务暂停时 SERVICE_PAUSED（等待途中暂停也一样）；有可领事项时立即返回第一件
 //     （reason 为 claimable 或 rework），只通知不领取；否则挂起直到出现。
 //   - 带 task_id：NOT_FOUND（第 7 级）→ lease 必须是有效的或以 submitted 结束的（TASK_NOT_HELD，第 10 级）；
-//     after_cursor 之后已有与我有关的事件时立即返回第一条（reason、cursor 取该事件），否则挂起。
-//     after_cursor 缺省时取调用时刻的 cursor（只等新事件）。不受暂停影响（§5.4）。
+//     after_cursor（必填，AM-012）之后已有与我有关的事件时立即返回第一条（reason、cursor 取该事件），否则挂起。
+//     不受暂停影响（§5.4）。
 //
 // 超时返回 {task:null, reason:"timeout", cursor: 当前}。挂起期间保持在线（Presence.BeginWait）。
 func (h *waitHub) Wait(ctx context.Context, p Principal, in *protocol.TasksWaitParams) (*protocol.TasksWaitResult, error) {
@@ -258,10 +261,7 @@ func (h *waitHub) Wait(ctx context.Context, p Principal, in *protocol.TasksWaitP
 			if err := h.c.Leases.Check(ctx, tx, item, cur, lease, true); err != nil {
 				return err
 			}
-			seq, after = item.Seq, tx.Cursor()
-			if in.AfterCursor != nil {
-				after = *in.AfterCursor
-			}
+			seq, after = item.Seq, *in.AfterCursor
 			return nil
 		}); err != nil {
 			return nil, err
