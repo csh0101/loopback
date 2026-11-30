@@ -53,96 +53,6 @@ func TestP13_JSONStringLenMatchesEncoder(t *testing.T) {
 	}
 }
 
-func TestP13_NextRetentionAt(t *testing.T) {
-	sh, _ := time.LoadLocation("Asia/Shanghai")
-	cases := []struct{ now, want string }{
-		{"2026-11-02T02:00:00Z", "2026-11-02T19:30:00Z"}, // 10:00 本地 → 当天 03:30 已过，次日 03:30（UTC 前一天 19:30）
-		{"2026-11-01T19:29:59Z", "2026-11-01T19:30:00Z"}, // 03:29:59 本地 → 当天 03:30
-		{"2026-11-01T19:30:00Z", "2026-11-02T19:30:00Z"}, // 恰好 03:30 → 下一天
-	}
-	for _, c := range cases {
-		now, _ := time.Parse(time.RFC3339, c.now)
-		if got := NextRetentionAt(now, sh).Format(time.RFC3339); got != c.want {
-			t.Fatalf("NextRetentionAt(%s) = %s, want %s", c.now, got, c.want)
-		}
-	}
-}
-
-// TestP13_RetentionPurgesClosedOnly：保留期清理删除到期的 done 事项，不删未闭环事项；forever 不删；
-// 时钟回拨不会重复执行（SPEC §13.4，D-03 的服务端部分）。
-func TestP13_RetentionPurgesClosedOnly(t *testing.T) {
-	e := newP3(t)
-	old := e.create(protocol.AssignToSelf, "")
-	e.must(func(tx store.WriteTx) (*store.Item, error) {
-		it, _ := tx.Item(old)
-		return e.c.Transitions.Accept(e.ctx, tx, e.ui(), &protocol.ItemActionParams{ItemID: id(old), ExpectedVersion: &it.Version})
-	})
-	openSeq := e.create(protocol.AssignToSelf, "")
-	e.clk.Advance(31 * 24 * time.Hour)
-
-	run := func(force bool) bool {
-		var ran bool
-		e.write(func(tx store.WriteTx) error {
-			var err error
-			ran, _, err = RunRetentionIfDue(e.ctx, e.c, tx, force)
-			return err
-		})
-		return ran
-	}
-	// forever：不删。
-	e.write(func(tx store.WriteTx) error {
-		return tx.PutSettings(protocol.Settings{protocol.SettingPrivacyRetention: "forever"})
-	})
-	if !run(true) {
-		t.Fatal("forced run should run")
-	}
-	if e.item(old) == nil {
-		t.Fatal("forever must keep done items")
-	}
-	e.write(func(tx store.WriteTx) error {
-		return tx.PutSettings(protocol.Settings{protocol.SettingPrivacyRetention: "30d"})
-	})
-	// next_retention_at 在未来：不执行。
-	if run(false) {
-		t.Fatal("retention ran before next_retention_at")
-	}
-	e.clk.Advance(24 * time.Hour)
-	if !run(false) {
-		t.Fatal("retention did not run when due")
-	}
-	e.read(func(tx store.ReadTx) error {
-		if _, err := tx.Item(old); err != store.ErrNotFound {
-			t.Fatalf("expired done item kept: %v", err)
-		}
-		if _, err := tx.Item(openSeq); err != nil {
-			t.Fatalf("open item deleted: %v", err)
-		}
-		return nil
-	})
-	// 时钟回拨一天：next_retention_at 仍在未来，不重复执行。
-	e.clk.SetWall(e.clk.Now().Add(-24 * time.Hour))
-	if run(false) {
-		t.Fatal("retention re-ran after clock went backwards")
-	}
-	if err := SweepFileDeletions(e.ctx, e.c); err != nil {
-		t.Fatal(err)
-	}
-	// 时钟向前跳 10 天时执行过一次，之后被校正回来：只把下次时间改回下一个 03:30，不立即重复执行。
-	e.clk.SetWall(e.clk.Now().Add(10 * 24 * time.Hour))
-	if !run(false) {
-		t.Fatal("retention should run after the forward jump")
-	}
-	e.clk.SetWall(e.clk.Now().Add(-10 * 24 * time.Hour))
-	if run(false) {
-		t.Fatal("retention re-ran right after the clock was corrected")
-	}
-	var next string
-	e.read(func(tx store.ReadTx) error { next, _, _ = tx.Meta(store.MetaNextRetentionAt); return nil })
-	if want := NextRetentionAt(e.clk.Now(), e.clk.Location()).Format(time.RFC3339Nano); next != want {
-		t.Fatalf("next_retention_at %s, want %s", next, want)
-	}
-}
-
 // TestP13_ArchiveTruncatesAtLineLimit：一页超出发出行上限时提前截断并给出 next（§6.1、§6.5.4）。
 func TestP13_ArchiveTruncatesAtLineLimit(t *testing.T) {
 	e := newP3(t)
@@ -306,7 +216,7 @@ func TestAM011_ClearDeletesFilesAfterCommit(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return PostClear(e.ctx, e.c, time.Now(), nil)
+		return PostClear(e.ctx, e.c, nil)
 	}
 	// 提交失败：回滚，不删除任何文件。
 	fail.Store(true)
@@ -332,44 +242,33 @@ func TestAM011_ClearDeletesFilesAfterCommit(t *testing.T) {
 	}
 }
 
-func TestAM011_RetentionDeletesFilesAfterCommit(t *testing.T) {
-	e, arts, fail := newAM011(t)
-	seq := e.create(protocol.AssignToSelf, "")
-	e.must(func(tx store.WriteTx) (*store.Item, error) {
-		it, _ := tx.Item(seq)
-		return e.c.Transitions.Accept(e.ctx, tx, e.ui(), &protocol.ItemActionParams{ItemID: id(seq), ExpectedVersion: &it.Version})
-	})
-	e.clk.Advance(40 * 24 * time.Hour)
-	fail.Store(true)
-	if _, err := RetentionPass(e.ctx, e.c, true); err == nil {
-		t.Fatal("injected commit failure was ignored")
-	}
-	fail.Store(false)
-	if arts.calls != 0 {
-		t.Fatalf("DeletePendingFiles called after a failed commit")
-	}
-	ran, err := RetentionPass(e.ctx, e.c, false)
-	if err != nil || !ran {
-		t.Fatalf("retention: ran=%v err=%v", ran, err)
-	}
-	if arts.calls != 1 || arts.itemsAt[0] != 0 {
-		t.Fatalf("calls=%d items=%v", arts.calls, arts.itemsAt)
-	}
-	// 没到期：不开写事务，不推进 cursor，也不调用。
-	before := e.cursorNow()
-	if ran, err := RetentionPass(e.ctx, e.c, false); err != nil || ran {
-		t.Fatalf("not due: ran=%v err=%v", ran, err)
-	}
-	if e.cursorNow() != before || arts.calls != 1 {
-		t.Fatalf("idle retention check wrote or deleted: cursor %d→%d calls %d", before, e.cursorNow(), arts.calls)
-	}
-	// 成果服务没有实现可选接口时跳过。
-	e.c.Artifacts = nopArtifacts{}
-	DeletePendingArtifactFiles(e.ctx, e.c)
-}
-
 func (e *p3Env) cursorNow() int64 {
 	var c int64
 	e.read(func(tx store.ReadTx) error { c = tx.Cursor(); return nil })
 	return c
+}
+
+func TestP13ClearInvalidatesExportCursor(t *testing.T) {
+	e, _, _ := newAM011(t)
+	e.c.Config.RPCMaxLineBytes = ResponseReserve + 256
+	e.create(protocol.AssignToSelf, "")
+	var cursor *string
+	e.read(func(tx store.ReadTx) error {
+		part, err := e.c.DataLife.Export(e.ctx, tx, &protocol.DataExportParams{})
+		if err == nil {
+			cursor = part.Next
+		}
+		return err
+	})
+	if cursor == nil {
+		t.Fatal("expected multiple export chunks")
+	}
+	e.write(func(tx store.WriteTx) error {
+		return e.c.DataLife.Clear(e.ctx, tx, e.ui(), &protocol.DataClearParams{Confirm: protocol.DataClearConfirm})
+	})
+	e.read(func(tx store.ReadTx) error {
+		_, err := e.c.DataLife.Export(e.ctx, tx, &protocol.DataExportParams{Cursor: cursor})
+		wantCode(t, err, protocol.CodeBadRequest)
+		return nil
+	})
 }

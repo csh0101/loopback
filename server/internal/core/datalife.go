@@ -45,18 +45,6 @@ const (
 	ExportVersion = 2
 )
 
-// 保留期清理的固定期限（SPEC §13.4）。
-const (
-	RetentionResolvedAge   = 7 * 24 * time.Hour  // resolved 提醒
-	RetentionEventLogAge   = 30 * 24 * time.Hour // 活动记录
-	RetentionIdempotentAge = 24 * time.Hour      // 幂等记录
-	RetentionAgentEventAge = 24 * time.Hour      // agent_events
-	RetentionNotifyAge     = 7 * 24 * time.Hour  // 通知意图
-	RetentionNotifyKeep    = 1000                // 通知意图最多保留条数（§12.4）
-	RetentionHour          = 3                   // 每天本地时间 03:30
-	RetentionMinute        = 30
-)
-
 // OutLineLimit 返回服务端发出的单行上限 min(rpc.max_line_bytes, 1 MiB)（SPEC §6.1、AM-006 P06-4）。
 func OutLineLimit(cfg config.Static) int {
 	n := cfg.RPCMaxLineBytes
@@ -88,9 +76,12 @@ type dataLife struct {
 	exports map[string]*exportEntry
 }
 
+const clearGenerationKey = "data_clear_generation"
+
 type exportEntry struct {
-	text    string
-	expires time.Time
+	generation string
+	text       string
+	expires    time.Time
 }
 
 func errBadField(field, msg string) error { return protocol.BadRequest(field, msg) }
@@ -211,12 +202,26 @@ func exportConfig(o protocol.Object) protocol.Object {
 		if exportSecretKey(k) {
 			continue
 		}
-		if m, ok := v.(map[string]any); ok {
-			v = map[string]any(exportConfig(m))
-		}
-		out[k] = v
+		out[k] = exportValue(v)
 	}
 	return out
+}
+
+func exportValue(v any) any {
+	switch x := v.(type) {
+	case protocol.Object:
+		return exportConfig(x)
+	case map[string]any:
+		return exportConfig(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, value := range x {
+			out[i] = exportValue(value)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 // BuildExport 在一个只读事务里生成完整的导出文档（SPEC §13.4）。不含成果文件本身、token、密钥、配对码。
@@ -383,6 +388,10 @@ func splitChunk(s string, off, budget int) int {
 // 之后的分片按游标从暂存的文本里截取，因此拼接结果对应同一个一致的快照。每片序列化后不超过发出行上限。
 // 游标未知、过期或格式不对时返回 BAD_REQUEST(field=cursor)。
 func (d *dataLife) Export(ctx context.Context, tx store.ReadTx, in *protocol.DataExportParams) (*protocol.DataExportResult, error) {
+	generation, _, err := tx.Meta(clearGenerationKey)
+	if err != nil {
+		return nil, err
+	}
 	now := d.c.Clock.Now()
 	var (
 		token string
@@ -408,7 +417,7 @@ func (d *dataLife) Export(ctx context.Context, tx store.ReadTx, in *protocol.Dat
 		}
 		d.mu.Lock()
 		e := d.exports[tok]
-		if e == nil || now.After(e.expires) || o > len(e.text) {
+		if e == nil || e.generation != generation || now.After(e.expires) || o >= len(e.text) || !utf8.RuneStart(e.text[o]) {
 			d.mu.Unlock()
 			return nil, errBadField("cursor", "导出游标已失效，请重新导出")
 		}
@@ -429,7 +438,7 @@ func (d *dataLife) Export(ctx context.Context, tx store.ReadTx, in *protocol.Dat
 	}
 	e := d.exports[token]
 	if e == nil {
-		e = &exportEntry{text: text}
+		e = &exportEntry{text: text, generation: generation}
 		d.exports[token] = e
 	}
 	// 先续期再淘汰：新导出不能因为到期时间为零而被自己挤掉。
@@ -476,7 +485,30 @@ func (d *dataLife) Clear(ctx context.Context, tx store.WriteTx, p Principal, in 
 	if in.Confirm != protocol.DataClearConfirm {
 		return errBadField("confirm", "confirm 应为 CLEAR")
 	}
+	if dir := d.c.Config.Paths.DataDir; dir != "" {
+		for _, name := range []string{"artifacts", "uploads"} {
+			root := filepath.Join(dir, name)
+			err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+				if errors.Is(err, fs.ErrNotExist) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				if entry.IsDir() || path == root {
+					return nil
+				}
+				return tx.QueueFileDeletion(path)
+			})
+			if err != nil {
+				return err
+			}
+		}
+	}
 	if err := tx.ClearAll(); err != nil {
+		return err
+	}
+	if err := tx.SetMeta(clearGenerationKey, strconv.FormatInt(tx.Cursor()+1, 10)); err != nil {
 		return err
 	}
 	if err := ReraiseAlerts(ctx, d.c, tx); err != nil {
@@ -528,17 +560,11 @@ func ReraiseAlerts(ctx context.Context, c *Core, tx store.WriteTx) error {
 	return nil
 }
 
-// ClearDirs 返回「清除全部数据」在提交后要清空的目录（SPEC §13.4）：成果、上传残留。
-func ClearDirs(dataDir string) []string {
-	return []string{filepath.Join(dataDir, "artifacts"), filepath.Join(dataDir, "uploads")}
-}
-
-// PostClear 执行「清除全部数据」提交后的文件部分（SPEC §13.4、AM-011）：成果服务的 DeletePendingFiles、待删除表里的文件、
-// 成果与上传目录里早于 clearedAt 的残留、全部备份、调用 purgeLogs 截断日志，最后 wal_checkpoint(TRUNCATE) 与 VACUUM。
-// clearedAt 取清除事务开始之前的真实时间：清除之后新写入的成果与上传文件修改时间更晚，不会被误删。
+// PostClear 执行「清除全部数据」提交后的文件部分（SPEC §13.4、AM-011）：成果服务的 DeletePendingFiles、
+// 全部备份、调用 purgeLogs 截断日志，最后 wal_checkpoint(TRUNCATE) 与 VACUUM。
 // 只能在清除事务成功提交之后调用（幂等重放不调用）。任一步失败不影响后续步骤，返回第一个错误；
 // 待删除表里没删掉的文件留给下次保留期清理重试。
-func PostClear(ctx context.Context, c *Core, clearedAt time.Time, purgeLogs func() error) error {
+func PostClear(ctx context.Context, c *Core, purgeLogs func() error) error {
 	var first error
 	keep := func(err error) {
 		if err != nil && first == nil {
@@ -546,176 +572,16 @@ func PostClear(ctx context.Context, c *Core, clearedAt time.Time, purgeLogs func
 		}
 	}
 	DeletePendingArtifactFiles(ctx, c)
-	keep(SweepFileDeletions(ctx, c))
+
 	dataDir := c.Config.Paths.DataDir
 	if dataDir != "" {
-		for _, dir := range ClearDirs(dataDir) {
-			keep(removeStaleContents(dir, clearedAt))
-		}
-		backups := filepath.Join(dataDir, "backups")
-		keep(store.RemoveBackups(backups))
-		keep(removeContents(backups)) // 备份目录里不属于命名规则的残留（例如中断的备份）也一并删除
+		// RemoveAll 不跟随备份目录或其子项的符号链接。
+		keep(os.RemoveAll(filepath.Join(dataDir, "backups")))
 	}
 	if purgeLogs != nil {
 		keep(purgeLogs())
 	}
 	keep(c.Store.Checkpoint(ctx))
-	return first
-}
-
-// removeContents 删除 dir 下的全部内容，保留 dir 本身；dir 不存在时视为成功。
-func removeContents(dir string) error {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var first error
-	for _, e := range entries {
-		p := filepath.Join(dir, e.Name())
-		// 成果文件是 0400，目录可能也被收紧；先放宽再删。
-		_ = os.Chmod(p, 0o700)
-		if err := os.RemoveAll(p); err != nil {
-			if chmodTree(p) == nil {
-				err = os.RemoveAll(p)
-			}
-			if err != nil && first == nil {
-				first = err
-			}
-		}
-	}
-	return first
-}
-
-// removeStaleContents 删除 dir 下修改时间早于 cutoff 的文件，以及删空后、原本就早于 cutoff 的子目录；保留 dir 本身。
-// 清除事务删除了全部成果与上传记录，所以早于 cutoff 的文件都不再被引用；之后新写入的文件修改时间更晚，保持不动。
-func removeStaleContents(dir string, cutoff time.Time) error {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var first error
-	for _, e := range entries {
-		if _, err := removeStale(filepath.Join(dir, e.Name()), cutoff); err != nil && first == nil {
-			first = err
-		}
-	}
-	return first
-}
-
-func removeStale(p string, cutoff time.Time) (bool, error) {
-	st, err := os.Lstat(p)
-	if errors.Is(err, fs.ErrNotExist) {
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if !st.IsDir() {
-		if !st.ModTime().Before(cutoff) {
-			return false, nil
-		}
-		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return false, err
-		}
-		return true, nil
-	}
-	old := st.ModTime().Before(cutoff)
-	_ = os.Chmod(p, 0o700)
-	entries, err := os.ReadDir(p)
-	if err != nil {
-		return false, err
-	}
-	all := true
-	var first error
-	for _, e := range entries {
-		ok, err := removeStale(filepath.Join(p, e.Name()), cutoff)
-		if err != nil && first == nil {
-			first = err
-		}
-		all = all && ok
-	}
-	if all && old {
-		// 期间有新文件写入时目录非空，Remove 失败，保留即可。
-		if err := os.Remove(p); err == nil || errors.Is(err, fs.ErrNotExist) {
-			return true, first
-		}
-	}
-	return false, first
-}
-
-func chmodTree(root string) error {
-	return walkDirs(root, func(p string) { _ = os.Chmod(p, 0o700) })
-}
-
-func walkDirs(root string, fn func(string)) error {
-	st, err := os.Lstat(root)
-	if err != nil {
-		return err
-	}
-	if !st.IsDir() {
-		return nil
-	}
-	fn(root)
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if e.IsDir() {
-			if err := walkDirs(filepath.Join(root, e.Name()), fn); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// SweepFileDeletions 删除待删除表里的文件并移除对应条目（SPEC §13.4 删除顺序：先在事务里删记录，提交后再删文件）。
-// 文件已不存在视为成功；删除失败的条目保留，下次清理重试。
-func SweepFileDeletions(ctx context.Context, c *Core) error {
-	var paths []string
-	if err := c.Store.Read(ctx, func(tx store.ReadTx) error {
-		var err error
-		paths, err = tx.PendingFileDeletions()
-		return err
-	}); err != nil {
-		return err
-	}
-	if len(paths) == 0 {
-		return nil
-	}
-	var done []string
-	var first error
-	for _, p := range paths {
-		err := os.Remove(p)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			_ = os.Chmod(p, 0o600)
-			err = os.Remove(p)
-		}
-		if err == nil || errors.Is(err, fs.ErrNotExist) {
-			done = append(done, p)
-		} else if first == nil {
-			first = err
-		}
-	}
-	if len(done) > 0 {
-		if _, err := c.Store.Write(ctx, func(tx store.WriteTx) error {
-			for _, p := range done {
-				if err := tx.ClearFileDeletion(p); err != nil {
-					return err
-				}
-			}
-			return nil
-		}); err != nil && first == nil {
-			first = err
-		}
-	}
 	return first
 }
 
@@ -736,139 +602,4 @@ func DeletePendingArtifactFiles(ctx context.Context, c *Core) {
 	if err := d.DeletePendingFiles(ctx); err != nil {
 		slog.Default().Warn("提交后删除成果文件失败，留待下次清理", "err", err.Error())
 	}
-}
-
-// ---- 保留期清理（SPEC §13.4、§18.1、§18.7） ----
-
-// NextRetentionAt 返回 now 之后（严格晚于）的下一个本地 03:30（SPEC §13.4）。
-func NextRetentionAt(now time.Time, loc *time.Location) time.Time {
-	if loc == nil {
-		loc = time.UTC
-	}
-	l := now.In(loc)
-	t := time.Date(l.Year(), l.Month(), l.Day(), RetentionHour, RetentionMinute, 0, 0, loc)
-	if !t.After(now) {
-		t = time.Date(l.Year(), l.Month(), l.Day()+1, RetentionHour, RetentionMinute, 0, 0, loc)
-	}
-	return t.UTC()
-}
-
-// RetentionDays 把 privacy.retention 换算为保留时长；forever 返回 0（不删）（SPEC §14.2）。
-func RetentionDays(v string) time.Duration {
-	switch v {
-	case "7d":
-		return 7 * 24 * time.Hour
-	case "90d":
-		return 90 * 24 * time.Hour
-	case "forever":
-		return 0
-	default:
-		return 30 * 24 * time.Hour
-	}
-}
-
-// RetentionSpec 按当前设置计算 now 时刻的清理截止时间（SPEC §13.4）。
-func RetentionSpec(tx store.ReadTx, now time.Time) (store.PurgeSpec, error) {
-	settings, err := EffectiveSettings(tx)
-	if err != nil {
-		return store.PurgeSpec{}, err
-	}
-	spec := store.PurgeSpec{
-		ResolvedBefore:        now.Add(-RetentionResolvedAge),
-		EventLogBefore:        now.Add(-RetentionEventLogAge),
-		IdempotencyBefore:     now.Add(-RetentionIdempotentAge),
-		AgentEventsBefore:     now.Add(-RetentionAgentEventAge),
-		UndoExpiredBefore:     now,
-		NotifyIntentsBefore:   now.Add(-RetentionNotifyAge),
-		NotifyIntentsKeepLast: RetentionNotifyKeep,
-	}
-	r, _ := settings[protocol.SettingPrivacyRetention].(string)
-	if keep := RetentionDays(r); keep > 0 {
-		spec.DoneClosedBefore = now.Add(-keep)
-	}
-	return spec, nil
-}
-
-// RetentionDue 报告 now 时刻保留期清理是否到期（SPEC §13.4）：持久化的 next_retention_at 缺失、无法解析或不晚于 now 时到期。
-func RetentionDue(tx store.ReadTx, now time.Time) (bool, error) {
-	due, _, err := retentionCheck(tx, now, nil)
-	return due, err
-}
-
-// retentionCheck 返回是否到期，以及持久化的下次时间是否晚于“按 now 计算的下一个 03:30”（stale）：
-// 时钟曾向前跳又被校正时会出现这种情况，此时只把下次时间改回来，不立即执行，以免重复清理。
-func retentionCheck(tx store.ReadTx, now time.Time, loc *time.Location) (due, stale bool, err error) {
-	v, ok, err := tx.Meta(store.MetaNextRetentionAt)
-	if err != nil || !ok {
-		return err == nil, false, err
-	}
-	next, perr := time.Parse(time.RFC3339Nano, v)
-	if perr != nil || !now.Before(next) {
-		return true, false, nil
-	}
-	return false, next.After(NextRetentionAt(now, loc)), nil
-}
-
-// RunRetentionIfDue 在调用方的写事务里执行保留期清理（SPEC §13.4、§18.7）：force 为 true（服务启动时）或
-// 持久化的 next_retention_at 已到（缺失视为已到）时，按 RetentionSpec 清理并把 next_retention_at 设为下一个 03:30。
-// 时钟回拨时 next_retention_at 仍在未来，因此不会重复执行。成果文件路径进入待删除表，
-// 调用方在提交后调用 SweepFileDeletions 删除文件。ran 表示本次是否执行了清理。
-func RunRetentionIfDue(ctx context.Context, c *Core, tx store.WriteTx, force bool) (ran bool, res store.PurgeResult, err error) {
-	now := c.Clock.Now()
-	if !force {
-		due, stale, err := retentionCheck(tx, now, c.Clock.Location())
-		if err != nil {
-			return false, res, err
-		}
-		if stale {
-			return false, res, tx.SetMeta(store.MetaNextRetentionAt, NextRetentionAt(now, c.Clock.Location()).Format(time.RFC3339Nano))
-		}
-		if !due {
-			return false, res, nil
-		}
-	}
-	spec, err := RetentionSpec(tx, now)
-	if err != nil {
-		return false, res, err
-	}
-	if res, err = tx.Purge(spec); err != nil {
-		return false, res, err
-	}
-	next := NextRetentionAt(now, c.Clock.Location())
-	if err := tx.SetMeta(store.MetaNextRetentionAt, next.Format(time.RFC3339Nano)); err != nil {
-		return false, res, err
-	}
-	return true, res, nil
-}
-
-// RetentionPass 执行一轮完整的保留期清理（SPEC §13.4、§18.1、§18.7、AM-011）：在独立写事务里调用 RunRetentionIfDue；
-// 只有提交成功且确实执行了清理时，才在提交之后调用 DeletePendingArtifactFiles 与 SweepFileDeletions 删除文件。
-// 写事务失败或回滚时直接返回错误，不删除任何文件。服务启动时传 force=true，计时器巡检传 false。
-func RetentionPass(ctx context.Context, c *Core, force bool) (ran bool, err error) {
-	if !force {
-		// 先只读判断，没到期时不开写事务（空提交也会推进 event_cursor，§6.7）。
-		need := false
-		if err := c.Store.Read(ctx, func(tx store.ReadTx) error {
-			due, stale, err := retentionCheck(tx, c.Clock.Now(), c.Clock.Location())
-			need = due || stale
-			return err
-		}); err != nil || !need {
-			return false, err
-		}
-	}
-	if _, err := c.Store.Write(ctx, func(tx store.WriteTx) error {
-		var err error
-		ran, _, err = RunRetentionIfDue(ctx, c, tx, force)
-		return err
-	}); err != nil {
-		return false, err
-	}
-	if !ran {
-		return false, nil
-	}
-	DeletePendingArtifactFiles(ctx, c)
-	if err := SweepFileDeletions(ctx, c); err != nil {
-		slog.Default().Warn("保留期清理后删除文件失败，留待下次清理", "err", err.Error())
-	}
-	return true, nil
 }

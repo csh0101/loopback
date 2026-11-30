@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/csh0101/loopback/server/internal/artifacts"
 	"github.com/csh0101/loopback/server/internal/config"
 	"github.com/csh0101/loopback/server/internal/core"
 	"github.com/csh0101/loopback/server/internal/platform"
@@ -66,8 +68,9 @@ func (u *p13Undo) Apply(_ context.Context, _ store.WriteTx, _ core.Principal, to
 
 // p13Arts 是成果服务（P09）的替身：实现 core.ArtifactHooks 与 AM-011 的可选接口 DeletePendingFiles。
 type p13Arts struct {
-	mu    sync.Mutex
-	calls int
+	mu      sync.Mutex
+	calls   int
+	service *artifacts.Service
 }
 
 func (a *p13Arts) Attach(context.Context, store.WriteTx, *store.Item, string, []string) ([]*store.Artifact, error) {
@@ -79,11 +82,11 @@ func (a *p13Arts) DropUnattached(context.Context, store.WriteTx, *store.Item, in
 func (a *p13Arts) RestoreOrphaned(context.Context, store.WriteTx, *store.Item, int64) error {
 	return nil
 }
-func (a *p13Arts) DeletePendingFiles(context.Context) error {
+func (a *p13Arts) DeletePendingFiles(ctx context.Context) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.calls++
-	return nil
+	return a.service.DeletePendingFiles(ctx)
 }
 
 // replayMutator 在基本执行器外加一层按 request_id 的结果缓存，模拟 P08 的幂等重放（§5.6）。
@@ -227,7 +230,9 @@ func (e *p13Env) dial() *client {
 // ui 在新连接上以 UI 身份调用一个方法。
 func (e *p13Env) ui(m protocol.Method, params any) protocol.Response {
 	e.t.Helper()
-	return e.dial().call(uiToken, m, params)
+	conn := e.dial()
+	defer conn.c.Close()
+	return conn.call(uiToken, m, params)
 }
 
 func (e *p13Env) mustOK(m protocol.Method, params any, out any) {
@@ -453,8 +458,12 @@ func TestP13_RoutesServiceSettings(t *testing.T) {
 
 	// service.set_accepting：写入设置，撤销描述带原值。
 	e.mustOK(protocol.MethodServiceSetAccepting, map[string]any{"accepting": false}, &res)
-	if res.UndoToken == "" || e.undo.inverses[len(e.undo.inverses)-1]["accepting"] != true {
+	if res.UndoToken == "" || !reflect.DeepEqual(e.undo.inverses[len(e.undo.inverses)-1], protocol.Object{"accepting": true, "applied": false}) {
 		t.Fatalf("set_accepting: %+v %v", res, e.undo.inverses)
+	}
+	e.mustOK(protocol.MethodServiceSetAccepting, map[string]any{"accepting": false}, &res)
+	if got := e.undo.inverses[len(e.undo.inverses)-1]; !reflect.DeepEqual(got, protocol.Object{"accepting": false, "applied": false, "noop": true}) {
+		t.Fatalf("noop inverse %v", got)
 	}
 	mustCode(t, e.ui(protocol.MethodServiceSetAccepting, map[string]any{}), protocol.CodeBadRequest)
 
@@ -652,7 +661,7 @@ func TestD05_ClearAllData(t *testing.T) {
 		_ = os.Chtimes(p, hourAgo, hourAgo)
 	}
 
-	arts := &p13Arts{}
+	arts := &p13Arts{service: artifacts.New(e.c, e.dataDir)}
 	e.c.Artifacts = arts
 	// confirm 不对：BAD_REQUEST(field=confirm)，什么都不删，也不调用成果服务的提交后删除（AM-011）。
 	r := e.ui(protocol.MethodDataClear, map[string]any{"confirm": "clear"})
@@ -747,4 +756,29 @@ func TestD05_ClearAllData(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func TestP13ClearLogBoundaries(t *testing.T) {
+	dir := t.TempDir()
+	logs := platform.LogDir(dir)
+	if err := os.MkdirAll(logs, 0700); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "keep")
+	for _, p := range []string{other, filepath.Join(logs, platform.LogFileName+".notes")} {
+		if err := os.WriteFile(p, []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(other, filepath.Join(logs, platform.LogFileName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := truncateLogs(dir); err == nil {
+		t.Fatal("expected a symlink error")
+	}
+	for _, p := range []string{other, filepath.Join(logs, platform.LogFileName+".notes")} {
+		if b, err := os.ReadFile(p); err != nil || string(b) != "keep" {
+			t.Fatalf("modified %s: %q, %v", p, b, err)
+		}
+	}
 }

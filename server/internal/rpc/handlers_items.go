@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
-	"path/filepath"
+	"strconv"
 	"strings"
-	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/csh0101/loopback/server/internal/config"
 	"github.com/csh0101/loopback/server/internal/core"
@@ -352,7 +354,7 @@ func validateSetAccepting(_ *Env, p *protocol.ServiceSetAcceptingParams) error {
 }
 
 // handleSetAccepting 实现 service.set_accepting（SPEC §5.4、§6.5.4）：写入 service.accepting，
-// 返回反向操作的撤销 token（inverse 为 {"accepting": 原值}，§5.7）。
+// 返回反向操作的撤销 token（inverse 含动作前后值，未改变时带 noop，AM-018）。
 func handleSetAccepting(ctx context.Context, env *Env, tx store.WriteTx, p *protocol.ServiceSetAcceptingParams) (*protocol.UndoResult, error) {
 	prev, err := core.Accepting(tx)
 	if err != nil {
@@ -371,7 +373,11 @@ func handleSetAccepting(ctx context.Context, env *Env, tx store.WriteTx, p *prot
 			return nil, err
 		}
 	}
-	token, err := env.Core.Undo.RecordInverse(ctx, tx, core.UndoSetAccepting, protocol.Object{"accepting": prev})
+	inverse := protocol.Object{"accepting": prev, "applied": *p.Accepting}
+	if prev == *p.Accepting {
+		inverse["noop"] = true
+	}
+	token, err := env.Core.Undo.RecordInverse(ctx, tx, core.UndoSetAccepting, inverse)
 	if err != nil {
 		return nil, err
 	}
@@ -494,7 +500,6 @@ func handleDataClear(ctx context.Context, env *Env, p *protocol.DataClearParams)
 	if err := needCore(env); err != nil {
 		return nil, err
 	}
-	clearedAt := time.Now()
 	executed := false
 	raw, err := env.Core.Mutator.Mutate(ctx, env.Principal, env.Method, env.RequestID, env.RawParams,
 		func(ctx context.Context, tx store.WriteTx) (any, error) {
@@ -519,7 +524,9 @@ func handleDataClear(ctx context.Context, env *Env, p *protocol.DataClearParams)
 	if purge == nil {
 		purge = func() error { return truncateLogs(env.Config.Paths.DataDir) }
 	}
-	_ = core.PostClear(context.WithoutCancel(ctx), env.Core, clearedAt, purge)
+	if err := core.PostClear(context.WithoutCancel(ctx), env.Core, purge); err != nil {
+		slog.Warn("清除提交后清理失败", "err", err)
+	}
 	hubFor(env.Core).resetAll()
 	return res, nil
 }
@@ -531,23 +538,39 @@ func truncateLogs(dataDir string) error {
 		return nil
 	}
 	dir := platform.LogDir(dataDir)
-	entries, err := os.ReadDir(dir)
+	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	d := os.NewFile(uintptr(fd), dir)
+	defer d.Close()
+	entries, err := d.ReadDir(-1)
+	if err != nil {
+		return err
+	}
 	var first error
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasPrefix(e.Name(), platform.LogFileName) {
+		name := e.Name()
+		if e.IsDir() {
 			continue
 		}
-		p := filepath.Join(dir, e.Name())
-		if e.Name() == platform.LogFileName {
-			err = os.Truncate(p, 0)
+		if name == platform.LogFileName {
+			var logFD int
+			logFD, err = unix.Openat(fd, name, unix.O_WRONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+			if err == nil {
+				err = unix.Ftruncate(logFD, 0)
+				unix.Close(logFD)
+			}
 		} else {
-			err = os.Remove(p)
+			suffix, ok := strings.CutPrefix(name, platform.LogFileName+".")
+			n, parseErr := strconv.Atoi(suffix)
+			if !ok || parseErr != nil || n < 1 || strconv.Itoa(n) != suffix {
+				continue
+			}
+			err = unix.Unlinkat(fd, name, 0)
 		}
 		if err != nil && first == nil {
 			first = err

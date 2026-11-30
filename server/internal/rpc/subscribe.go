@@ -8,6 +8,7 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/csh0101/loopback/server/internal/core"
 	"github.com/csh0101/loopback/server/internal/notify"
@@ -78,12 +79,38 @@ type hub struct {
 	countsCache protocol.Counts
 }
 
-func (h *hub) add(s *subscription) {
+func (h *hub) add(ctx context.Context, s *subscription) error {
+	h.procMu.Lock()
+	defer h.procMu.Unlock()
 	h.mu.Lock()
+	first := len(h.subs) == 0
+	h.mu.Unlock()
+	// Seed membership before the first snapshot so that the very next commit
+	// can evict an inactive client that was visible in that snapshot.
+	if first {
+		ids := map[string]string{}
+		if err := h.c.Store.Read(ctx, func(tx store.ReadTx) error {
+			clients, err := visibleClients(tx)
+			if err != nil {
+				return err
+			}
+			for _, cl := range clients {
+				ids[cl.ID] = ""
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		h.clientCache = ids
+	}
+	h.mu.Lock()
+	h.counter++
+	s.order = h.counter
 	h.subs[s] = struct{}{}
 	h.mu.Unlock()
 	// 新订阅的快照可能读到与缓存不同的在线状态：下一次提交时全量重发客户端视图。
 	h.invalidate.Store(true)
+	return nil
 }
 
 func (h *hub) remove(s *subscription) {
@@ -103,9 +130,7 @@ func (h *hub) remove(s *subscription) {
 func (h *hub) setLatest(s *subscription) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.counter++
-	s.order = h.counter
-	if _, ok := h.subs[s]; ok {
+	if _, ok := h.subs[s]; ok && (h.latest == nil || s.order > h.latest.order) {
 		h.latest = s
 	}
 }
@@ -316,13 +341,53 @@ func (h *hub) buildDeltas(ctx context.Context, c store.Commit) ([]protocol.Event
 	return evs, nil
 }
 
+// visibleClients uses the latest persisted activity and approval-alert transition
+// available for each inactive client. Older databases do not store client.updated_at.
+func visibleClients(tx store.ReadTx) ([]*store.Client, error) {
+	clients, err := tx.ListClients(store.ClientQuery{})
+	if err != nil {
+		return nil, err
+	}
+	var active, inactive []*store.Client
+	recent := map[string]time.Time{}
+	for _, cl := range clients {
+		switch cl.State {
+		case protocol.ClientApproved, protocol.ClientPending:
+			active = append(active, cl)
+		case protocol.ClientExpired, protocol.ClientRejected:
+			inactive = append(inactive, cl)
+			at := cl.CreatedAt
+			for _, d := range []*time.Time{cl.ApprovedAt, cl.LastSeenAt, cl.OfflineSince} {
+				if d != nil && d.After(at) {
+					at = *d
+				}
+			}
+			recent[cl.ID] = at
+		}
+	}
+	if len(inactive) > 50 {
+		alerts, err := tx.ListItems(store.ItemQuery{States: []protocol.State{protocol.StateResolved}, Kinds: []protocol.Kind{protocol.KindAlert}})
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range alerts {
+			if item.Alert != nil && item.Alert.Code == protocol.AlertClientApproval && item.StateEnteredAt.After(recent[item.Alert.SubjectID]) {
+				recent[item.Alert.SubjectID] = item.StateEnteredAt
+			}
+		}
+		sort.SliceStable(inactive, func(i, j int) bool { return recent[inactive[i].ID].After(recent[inactive[j].ID]) })
+		inactive = inactive[:50]
+	}
+	return append(active, inactive...), nil
+}
+
 // clientDeltas 发出与缓存不同的 client.upserted，以及从列表中消失的客户端的 client.removed（SPEC §6.6）。
 func (h *hub) clientDeltas(ctx context.Context, tx store.ReadTx, ch store.ChangeSet, add func(protocol.EventName, any) error) error {
-	clients, err := tx.ListClients(store.ClientQuery{})
+	clients, err := visibleClients(tx)
 	if err != nil {
 		return err
 	}
-	if !h.cacheValid || h.clientCache == nil {
+	if h.clientCache == nil {
 		h.clientCache = map[string]string{}
 	}
 	seen := map[string]bool{}
@@ -512,7 +577,9 @@ func handleSubscribe(ctx context.Context, env *Env, _ *protocol.EmptyParams, sin
 	}
 	h := hubFor(env.Core)
 	sub := &subscription{sink: sink, cancel: cancel, bufMax: bufMax}
-	h.add(sub)
+	if err := h.add(ctx, sub); err != nil {
+		return err
+	}
 	defer h.remove(sub)
 
 	snap, err := BuildSnapshot(ctx, env.Core, core.OutLineLimit(env.Config))
@@ -522,6 +589,9 @@ func handleSubscribe(ctx context.Context, env *Env, _ *protocol.EmptyParams, sin
 	// 快照读到的在线状态可能晚于缓存：快照之后的第一次提交重新全量比较客户端视图。
 	h.invalidate.Store(true)
 	for _, ev := range snap.Events {
+		if ctx.Err() != nil {
+			return quietEnd(ctx.Err())
+		}
 		if err := sink.Send(ev); err != nil {
 			return err
 		}
@@ -591,7 +661,7 @@ func BuildSnapshot(ctx context.Context, c *core.Core, maxLine int) (*Snapshot, e
 			}
 			items = append(items, b)
 		}
-		clients, err := tx.ListClients(store.ClientQuery{})
+		clients, err := visibleClients(tx)
 		if err != nil {
 			return err
 		}
@@ -738,7 +808,18 @@ func fitMeta(rev int64, meta protocol.SnapshotMetaData, maxLine int) (protocol.E
 		if len(meta.Log) == 0 {
 			return protocol.Event{}, ErrSnapshotTooLarge
 		}
-		drop := max(1, len(meta.Log)/4)
-		meta.Log = meta.Log[drop:]
+		// Keep the longest suffix that fits. Each dropped element also
+		// removes one comma unless it was the only element.
+		for n > maxLine && len(meta.Log) > 0 {
+			entry, err := json.Marshal(meta.Log[0])
+			if err != nil {
+				return protocol.Event{}, err
+			}
+			n -= len(entry)
+			if len(meta.Log) > 1 {
+				n--
+			}
+			meta.Log = meta.Log[1:]
+		}
 	}
 }

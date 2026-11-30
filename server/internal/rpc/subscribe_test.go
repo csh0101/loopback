@@ -517,7 +517,9 @@ func TestP14_BufferedDeltasAroundSnapshotRead(t *testing.T) {
 	_, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sub := &subscription{sink: sink, cancel: cancel, bufMax: 10000}
-	h.add(sub)
+	if err := h.add(e.ctx, sub); err != nil {
+		t.Fatal(err)
+	}
 	defer h.remove(sub)
 	if err := e.churn(10, base); err != nil { // 窗口一
 		t.Fatal(err)
@@ -735,5 +737,55 @@ func TestP13Line_SnapshotUnderSmallLineLimit(t *testing.T) {
 	r := c.call(uiToken, protocol.MethodItemsArchive, map[string]any{"limit": 200})
 	if !r.OK {
 		t.Fatalf("archive: %+v", r.Error)
+	}
+}
+
+func TestP14SnapshotClientWindow(t *testing.T) {
+	e := newP13(t, nil)
+	e.write(func(tx store.WriteTx) error {
+		for i := range 54 {
+			name := fmt.Sprintf("window-%02d", i)
+			state := protocol.ClientExpired
+			if i%2 == 0 {
+				state = protocol.ClientRejected
+			}
+			if i == 53 {
+				state = protocol.ClientPending
+			}
+			seen := p13T0.Add(time.Duration(60-i) * time.Hour)
+			if err := tx.InsertClient(&store.Client{ID: name, Kind: protocol.ClientAgent, Name: name, DisplayName: name, Letter: "W", State: state, TokenHash: name, CreatedAt: p13T0, LastSeenAt: &seen}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	snap, err := BuildSnapshot(e.ctx, e.c, core.MaxOutLineBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clients := applySnapshot(t, snap.Events, core.MaxOutLineBytes).clients
+	if len(clients) != 53 || clients["window-53"] == "" || clients["window-00"] == "" || clients["window-50"] != "" {
+		t.Fatalf("unexpected client window: %v", clients)
+	}
+}
+
+func TestP13LineFitMetaKeepsNewestLogThatFits(t *testing.T) {
+	meta := protocol.SnapshotMetaData{Clients: protocol.List[protocol.ClientView]{{ID: "client"}}}
+	for i := range 40 {
+		meta.Log = append(meta.Log, protocol.LogLine{At: protocol.NewTime(p13T0), Text: fmt.Sprintf("entry %d", i)})
+	}
+	want := meta
+	want.Log = want.Log[1:]
+	ev, err := protocol.NewEvent(protocol.EventSnapshotMeta, 1, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget, err := eventLineLen(ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := fitMeta(1, meta, budget)
+	if err != nil || string(got.Data) != string(ev.Data) {
+		t.Fatalf("unexpected trimmed metadata: %v %s", err, got.Data)
 	}
 }
