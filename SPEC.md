@@ -1,6 +1,6 @@
 # 回环（Loopback）规格说明
 
-Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-012）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
+Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-014）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
 
 Purpose: 定义「回环」：一个 macOS 菜单栏应用加一个本机常驻任务服务，专门管理“还没闭环的事”。它把消息来源里的事情变成事项，供外部智能体通过命令行领取、执行、提问和提交成果；只有用户验收后，事项才算闭环。
 
@@ -911,7 +911,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 | `loopbackctl register --agent NAME [--display-name S] [--wait S] [--code C]` / `--source NAME` | `clients.register`；带 `--wait` 时再调用 `clients.wait_approval` |
 | `loopbackctl tasks list [--scope claimable\|mine\|all]` | `tasks.list` |
 | `loopbackctl tasks next [--wait S] [--resume-template T --session-id ID [--cwd D]]` | `tasks.claim next=true wait_s=S`；成功时依次打印 `CURSOR=`、`TASK=`、`LEASE=`，最后两行固定是 `TASK=` 和 `LEASE=`（AM-012） |
-| `loopbackctl tasks claim ID [--takeover] [--resume-…]` | `tasks.claim` |
+| `loopbackctl tasks claim ID [--takeover] [--resume-…]` | `tasks.claim`；输出同 `tasks next`（`CURSOR=`、`TASK=`、`LEASE=`，AM-012） |
 | `loopbackctl tasks wait [--timeout S] [--task ID --lease L --after CURSOR]` | `tasks.wait` |
 | `loopbackctl tasks get ID` | `tasks.get` |
 | `loopbackctl tasks plan ID --lease L --step S [--step S]…` | `tasks.plan` |
@@ -920,7 +920,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 | `loopbackctl tasks ask ID --lease L --question S [--choice S]…` | `tasks.ask`；打印 cursor |
 | `loopbackctl tasks submit ID --lease L --summary S [--artifact PATH]…` | 对每个文件依次调用 `artifacts.begin/chunk/commit`，再调用 `tasks.submit` |
 | `loopbackctl tasks release ID --lease L [--reason S]` | `tasks.release` |
-| `loopbackctl tasks track --title S [--summary S] [--resume-…]` | `tasks.track`；打印编号和租约 |
+| `loopbackctl tasks track --title S [--summary S] [--resume-…]` | `tasks.track`；输出同 `tasks next`（`CURSOR=`、`TASK=`、`LEASE=`，AM-012） |
 | `loopbackctl heartbeat` | `agents.heartbeat` |
 | `loopbackctl items push --source NAME --ref K --title S [--summary S] [--kind …] [--url U] [--channel-label S] [--sender S] [--assign AGENT] [--wait-on S]` | `items.push` |
 | `loopbackctl sources report --source NAME --status ok\|auth_failed\|error [--message S]` | `sources.report` |

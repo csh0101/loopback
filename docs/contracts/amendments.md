@@ -207,3 +207,12 @@
 | P10-2 摘要到期由谁判断 | 由 P11 负责 | `NotifyTicker.Tick(tx, now)` 在每个巡检周期调用；`next_digest_at` 的到期判断与推进由 P11 在 Tick 里完成，直接使用 `timers.DigestSchedule(loc, freq)` 的 Due/Advance（已处理时间回拨）。notify 可以导入 timers；timers 只通过接口依赖 notify，不构成循环。 |
 | P10-3 作废成果到期后的物理删除 | 已由 P09 实现 | P09 的 `ExpireUploads` 同时处理过期上传和到期的作废成果；StoredPath 为数据目录内的绝对路径。 |
 | 主控补充：谁来物理删除文件 | 只有一个删除方 | 待删除文件的物理删除只由成果服务的 `DeletePendingFiles` 完成，计时器在巡检事务提交后调用它（AM-011）。计时器自己不再直接删除待删除表里的文件，交给 P10 评审去掉重复的删除路径；P09 评审核对 `DeletePendingFiles` 只删除 `<data_dir>/artifacts`、`uploads` 之内的路径，判断前先解析符号链接。 |
+
+## 主控裁决（AM-014，2026-12-01，合并 P15 时）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P15 评审：§7.2 只有 tasks next 写了 CURSOR= | 同意 | §7.2 的 `tasks claim`、`tasks track` 行补注：输出同 `tasks next`。方法结果带 `cursor` 已由“所有变更方法结果带 cursor”（AM P00-05）覆盖，方法表不另改。 |
+| P15 评审：冻结的 `cli.EmitTask`、`EmitTaskLease` 不转义 | 由主控标为弃用 | 两个方法加 `Deprecated` 注释，指向 commands 包的安全输出；它们只剩 cli 自身的测试在用，基础层下次开放变更时删除。 |
+| P15 评审：transport 内部重试与命令层重连的时长计算 | 保持现状 | `next --wait`、`tasks wait` 的总时长在命令层计算；transport 在一次 Call 内部的发送前退避和重放共用这次 Call 的截止时间。已登记到 IMPLEMENTATION.md。 |
+| 主控：CLI 主程序空导入 | 已处理 | `cmd/loopbackctl/main.go` 已补 `_ ".../internal/cli/commands"`（AM-002 P00-14）。 |
