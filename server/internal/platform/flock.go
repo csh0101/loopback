@@ -31,8 +31,16 @@ func (l *fileLock) Release() error {
 // flockTryLock 打开（必要时以 0600 创建）path，不跟随符号链接，再加非阻塞排他 flock（§16 F7）。
 // 已被其他打开实例持有时返回 acquired=false 和 nil 错误，调用方据此以退出码 0 退出（§3.6）。
 func flockTryLock(path string) (Lock, bool, error) {
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
+		return nil, false, err
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = f.Close()
+		if err == nil {
+			err = &os.PathError{Op: "flock", Path: path, Err: syscall.EINVAL}
+		}
 		return nil, false, err
 	}
 	if err := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
@@ -41,6 +49,15 @@ func flockTryLock(path string) (Lock, bool, error) {
 			return nil, false, nil
 		}
 		return nil, false, &os.PathError{Op: "flock", Path: path, Err: err}
+	}
+	// 对已打开的 inode 加锁后，确认路径仍指向它。持锁期间调用方须保留锁文件。
+	named, err := os.Lstat(path)
+	if err != nil || !os.SameFile(info, named) {
+		_ = f.Close()
+		if err == nil {
+			err = &os.PathError{Op: "flock", Path: path, Err: syscall.ESTALE}
+		}
+		return nil, false, err
 	}
 	return &fileLock{f: f}, true, nil
 }

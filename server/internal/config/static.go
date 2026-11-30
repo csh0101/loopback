@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
@@ -58,8 +60,8 @@ var staticIntKeys = []intKey{
 	{"undo.window_ms", 1000, 60000, func(s *Static) int64 { return int64(s.UndoWindowMS) }, func(s *Static, v int64) { s.UndoWindowMS = int(v) }},
 	{"feishu.backfill_max_hours", 0, 168, func(s *Static) int64 { return int64(s.FeishuBackfillMaxHours) }, func(s *Static, v int64) { s.FeishuBackfillMaxHours = int(v) }},
 	{"feishu.backfill_max_per_chat", 0, 1000, func(s *Static) int64 { return int64(s.FeishuBackfillMaxPerChat) }, func(s *Static, v int64) { s.FeishuBackfillMaxPerChat = int(v) }},
-	{"rate.per_client_rps", 1, math.MaxInt32, func(s *Static) int64 { return int64(s.RatePerClientRPS) }, func(s *Static, v int64) { s.RatePerClientRPS = int(v) }},
-	{"rate.burst", 1, math.MaxInt32, func(s *Static) int64 { return int64(s.RateBurst) }, func(s *Static, v int64) { s.RateBurst = int(v) }},
+	{"rate.per_client_rps", 1, math.MaxInt, func(s *Static) int64 { return int64(s.RatePerClientRPS) }, func(s *Static, v int64) { s.RatePerClientRPS = int(v) }},
+	{"rate.burst", 1, math.MaxInt, func(s *Static) int64 { return int64(s.RateBurst) }, func(s *Static, v int64) { s.RateBurst = int(v) }},
 	{"clock.tick_seconds", 1, 30, func(s *Static) int64 { return int64(s.ClockTickSeconds) }, func(s *Static, v int64) { s.ClockTickSeconds = int(v) }},
 	{"clock.wake_catchup_seconds", 1, maxDurationSeconds, func(s *Static) int64 { return int64(s.ClockWakeCatchupSeconds) }, func(s *Static, v int64) { s.ClockWakeCatchupSeconds = int(v) }},
 }
@@ -93,10 +95,11 @@ func load(env Env) (Static, *ConfigError) {
 		return s, cerr
 	}
 	out := s
-	if cerr := applyFile(&out, file); cerr != nil {
+	level := env.getenv(EnvLogLevel)
+	if cerr := applyFile(&out, file, level); cerr != nil {
 		return s, cerr
 	}
-	if v := env.getenv(EnvLogLevel); v != "" {
+	if v := level; v != "" {
 		if !validLogLevel(v) {
 			return s, &ConfigError{Key: KeyLogLevel, Reason: fmt.Sprintf("取值 %q 不合法，只能是 %s（来自 %s）",
 				v, strings.Join(LogLevels, "、"), EnvLogLevel)}
@@ -111,12 +114,24 @@ func load(env Env) (Static, *ConfigError) {
 
 // readConfigFile 读取 <data_dir>/config.toml（可选，§14.1）。不存在时返回 nil 表。
 func readConfigFile(path string) (map[string]any, *ConfigError) {
-	raw, err := os.ReadFile(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, &ConfigError{Key: KeyConfigFile, Reason: "无法读取：" + err.Error()}
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, &ConfigError{Key: KeyConfigFile, Reason: err.Error()}
+	}
+	if !info.Mode().IsRegular() {
+		return nil, &ConfigError{Key: KeyConfigFile, Reason: "必须是普通文件"}
+	}
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		return nil, &ConfigError{Key: KeyConfigFile, Reason: err.Error()}
 	}
 	var doc map[string]any
 	if err := toml.Unmarshal(raw, &doc); err != nil {
@@ -138,7 +153,7 @@ func flatten(prefix string, m map[string]any, out map[string]any, dup map[string
 		if prefix != "" {
 			key = prefix + "." + k
 		}
-		if sub, ok := v.(map[string]any); ok {
+		if sub, ok := v.(map[string]any); ok && len(sub) > 0 {
 			flatten(key, sub, out, dup)
 			continue
 		}
@@ -151,7 +166,7 @@ func flatten(prefix string, m map[string]any, out map[string]any, dup map[string
 
 // applyFile 把 config.toml 的键写入 s；未知键、类型不符和 paths.*（只能用环境变量）都是配置错误。
 // 按键名排序逐个处理，保证多处错误时报告的键是确定的。
-func applyFile(s *Static, doc map[string]any) *ConfigError {
+func applyFile(s *Static, doc map[string]any, envLevel string) *ConfigError {
 	if len(doc) == 0 {
 		return nil
 	}
@@ -180,6 +195,9 @@ func applyFile(s *Static, doc map[string]any) *ConfigError {
 			}
 			s.UIBundleID = str
 		case key == KeyLogLevel:
+			if envLevel != "" {
+				continue
+			}
 			str, ok := v.(string)
 			if !ok {
 				return &ConfigError{Key: key, Reason: "必须是字符串（config.toml）"}
@@ -189,6 +207,9 @@ func applyFile(s *Static, doc map[string]any) *ConfigError {
 			}
 			s.LogLevel = str
 		default:
+			if _, emptyTable := v.(map[string]any); emptyTable && slices.Contains([]string{"ui", "log", "rpc", "agent", "clients", "artifacts", "undo", "feishu", "rate", "clock"}, key) {
+				continue
+			}
 			ik, ok := staticIntKeyIndex[key]
 			if !ok {
 				return &ConfigError{Key: key, Reason: "未知的配置键（config.toml）"}

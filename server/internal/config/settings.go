@@ -18,7 +18,6 @@ const (
 	OfflineAlertMinutesMax = 1440
 	KeywordsMaxCount       = 20
 	KeywordMaxRunes        = 20
-	emojiTypeMaxLen        = 64
 )
 
 // DigestFreqs、Retentions 是 notify.digest_freq、privacy.retention 的合法取值（SPEC §14.2）。
@@ -100,19 +99,12 @@ func validateSettings(current, changes protocol.Settings) (protocol.Settings, *p
 	}
 
 	// 跨字段：免打扰的开始和结束不能相同（§14.2）。
-	// 只在本次修改涉及其中之一时检查，已存的旧值不阻塞无关的修改。
-	_, chFrom := changes[protocol.SettingNotifyDNDFrom]
-	_, chTo := changes[protocol.SettingNotifyDNDTo]
-	if chFrom || chTo {
-		from, _ := merged[protocol.SettingNotifyDNDFrom].(string)
-		to, _ := merged[protocol.SettingNotifyDNDTo].(string)
-		if from == to {
-			field := protocol.SettingNotifyDNDFrom
-			if chTo {
-				field = protocol.SettingNotifyDNDTo
-			}
-			return nil, protocol.BadRequest(field, "免打扰的开始和结束时间不能相同")
+	if merged[protocol.SettingNotifyDNDFrom] == merged[protocol.SettingNotifyDNDTo] {
+		field := protocol.SettingNotifyDNDFrom
+		if _, changed := changes[protocol.SettingNotifyDNDTo]; changed {
+			field = protocol.SettingNotifyDNDTo
 		}
+		return nil, protocol.BadRequest(field, "免打扰的开始和结束时间不能相同")
 	}
 	return merged, nil
 }
@@ -212,24 +204,30 @@ func checkKeywords(s string) string {
 	return ""
 }
 
-// validEmojiType 校验飞书 emoji_type 的形式：空串（尚未挑定，O-7），或字母开头、只含字母数字下划线、不超过 64 字符。
-// SPEC 没有给出枚举全集，这里只做形式校验（见变更申请）。
+// 飞书表情回复枚举（区分大小写）。来源：
+// https://open.feishu.cn/document/server-docs/im-v1/message-reaction/emojis-introduce
+var feishuEmojiTypes = strings.Fields(`
+18X 2022 ANGRY APPLAUSE AWESOMEN Alarm BEAR BEER BETRAYED BLUBBER BLUSH BOMB BULL Basketball
+BeamingFace BubbleTea CAKE CALF CANDIEDHAWS CHUCKLE CLAP CLEAVER COMFORT CRAZY CRY CUCUMBER
+CheckMark ClownFace Coffee ColdSweat CrossMark DIZZY DONE DROOL DROWSY DULL Delighted Drumstick
+EMBARRASSED ENOUGH ERROR EYESCLOSED EatingFood FACEPALM FINGERHEART FIRECRACKER FIREWORKS
+FISTBUMP FORTUNE FROWN Fire FullMoonFace GIFT GLANCE GeneralBusinessTrip GeneralDoNotDisturb
+GeneralInMeetingBusy GeneralMoonRest GeneralSun GeneralTravellingCar GeneralWorkFromHome Get
+GoGoGo HAMMER HAUGHTY HEADSET HEART HEARTBROKEN HIGHFIVE HUG HUSKY HappyDragon Hundred
+INNOCENTSMILE JIAYI JOYFUL JubilantRabbit KISS LAUGH LGTM LIPS LOL LOOKDOWN LOVE LUCK Lemon
+Loudspeaker MONEY MUSCLE MeMeMe MinusOne MoonRabbit Mooncake Movie Music NOSEPICK No OBSESSED OK
+OKR OnIt OneSecond PARTY PETRIFIED POOP PRAISE PROUD PUKE Partying Pepper Pin Pumpkin
+RAINBOWPUKE REDPACKET ROSE RoarForYou SALUTE SCOWL SHAKE SHHH SHOCKED SHOWOFF SHY SICK SILENT
+SKULL SLAP SLEEP SLIGHT SMART SMILE SMIRK SMOOCH SMUG SOB SPEECHLESS SPITBLOOD STRIVE SWEAT
+SaluteFace Shrug Sigh Snowman Soccer StatusBus StatusEnjoyLife StatusFlashOfInspiration
+StatusInFlight StatusReading Status_PrivateMessage StickyRiceBalls TEARS TEASE TERROR THANKS
+THINKING THUMBSUP TOASTED TONGUE TRICK TV ThanksFace ThumbsDown Trophy Typing UPPERLEFT
+VRHeadset WAIL WAVE WHAT WHIMPER WINK WITTY WOW WRONGED XBLUSH XmasHat XmasTree YAWN YEAH Yes
+YouAreTheBest
+`)
+
 func validEmojiType(s string) bool {
-	if s == "" {
-		return true
-	}
-	if len(s) > emojiTypeMaxLen {
-		return false
-	}
-	for i, r := range s {
-		switch {
-		case r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z':
-		case i > 0 && (r >= '0' && r <= '9' || r == '_'):
-		default:
-			return false
-		}
-	}
-	return true
+	return s == "" || slices.Contains(feishuEmojiTypes, s)
 }
 
 func validHHMM(s string) bool {

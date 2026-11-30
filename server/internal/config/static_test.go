@@ -4,15 +4,22 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
-
-const testSocket = "/tmp/loopback-config-test.sock"
 
 // staticEnv 建一个隔离的数据目录，可选写入 config.toml，返回 Env 与 data_dir。
 func staticEnv(t *testing.T, toml string, extra map[string]string) (Env, string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp("/tmp", "p04-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
 	if toml != "" {
 		if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(toml), 0o600); err != nil {
 			t.Fatal(err)
@@ -20,7 +27,7 @@ func staticEnv(t *testing.T, toml string, extra map[string]string) (Env, string)
 	}
 	m := map[string]string{
 		EnvDataDir:   dir,
-		EnvSocket:    testSocket, // Load 不创建 socket；临时目录路径太长，这里只用一个短字符串
+		EnvSocket:    filepath.Join(dir, "s"),
 		EnvConfigDir: filepath.Join(dir, "cfg"),
 	}
 	for k, v := range extra {
@@ -30,18 +37,40 @@ func staticEnv(t *testing.T, toml string, extra map[string]string) (Env, string)
 }
 
 // §14.1：没有 config.toml 时全部取默认值，且默认值本身合法。
-func TestConfig_DefaultsWithoutFile(t *testing.T) {
+func TestS14_1_DefaultsWithoutFile(t *testing.T) {
 	env, dir := staticEnv(t, "", nil)
 	st, cerr := Load(env)
 	if cerr != nil {
 		t.Fatalf("意外错误：%v", cerr)
 	}
-	want := Defaults()
+	want := Static{
+		UIBundleID:                    "dev.loopback.app",
+		LogLevel:                      "info",
+		LogMaxSizeMB:                  10,
+		LogMaxFiles:                   5,
+		RPCMaxLineBytes:               1048576,
+		RPCWaitMaxSeconds:             300,
+		RPCSubscriberBuffer:           1000,
+		AgentOfflineAfterSeconds:      600,
+		ClientsPendingTTLHours:        24,
+		ArtifactsMaxFileBytes:         104857600,
+		ArtifactsMaxFilesPerSubmit:    10,
+		ArtifactsMaxTotalBytesSubmit:  314572800,
+		ArtifactsMaxPendingBytesPerCl: 524288000,
+		ArtifactsChunkBytes:           524288,
+		UndoWindowMS:                  8000,
+		FeishuBackfillMaxHours:        24,
+		FeishuBackfillMaxPerChat:      200,
+		RatePerClientRPS:              20,
+		RateBurst:                     40,
+		ClockTickSeconds:              5,
+		ClockWakeCatchupSeconds:       10,
+	}
 	want.Paths = st.Paths
 	if st != want {
 		t.Fatalf("应等于默认值：\n%+v\n%+v", st, want)
 	}
-	if st.Paths.DataDir != dir || st.Paths.Socket != testSocket {
+	if st.Paths.DataDir != dir || st.Paths.Socket != filepath.Join(dir, "s") {
 		t.Fatalf("路径不对：%+v", st.Paths)
 	}
 	if cerr := ValidateStatic(Defaults()); cerr != nil {
@@ -50,7 +79,7 @@ func TestConfig_DefaultsWithoutFile(t *testing.T) {
 }
 
 // §14.1 优先级：环境变量 > config.toml > 默认值。
-func TestConfig_Precedence(t *testing.T) {
+func TestS14_1_Precedence(t *testing.T) {
 	toml := `
 [log]
 level = "debug"
@@ -95,7 +124,7 @@ bundle_id = "dev.loopback.app.test"
 }
 
 // §14.1：config.toml 写全部键（取边界值）都能加载；点分键与表写法等价。
-func TestConfig_AllKeysAccepted(t *testing.T) {
+func TestS14_1_AllKeysAccepted(t *testing.T) {
 	toml := `
 ui.bundle_id = "x.y"
 log = { level = "error", max_size_mb = 1, max_files = 1 }
@@ -130,19 +159,19 @@ wake_catchup_seconds = 30
 	if cerr != nil {
 		t.Fatal(cerr)
 	}
-	if st.UIBundleID != "x.y" || st.LogLevel != "error" || st.RPCMaxLineBytes != 16777216 || st.ArtifactsChunkBytes != 786432 ||
-		st.ClockWakeCatchupSeconds != 30 || st.FeishuBackfillMaxPerChat != 1000 || st.AgentOfflineAfterSeconds != 30 {
-		t.Fatalf("值没有写入：%+v", st)
-	}
-	for _, k := range staticIntKeys {
-		if !strings.Contains(toml, strings.SplitN(k.key, ".", 2)[1]) {
-			t.Fatalf("测试遗漏了键 %s", k.key)
-		}
+	want := Static{Paths: st.Paths, UIBundleID: "x.y", LogLevel: "error", LogMaxSizeMB: 1, LogMaxFiles: 1,
+		RPCMaxLineBytes: 16777216, RPCWaitMaxSeconds: 3600, RPCSubscriberBuffer: 100000,
+		AgentOfflineAfterSeconds: 30, ClientsPendingTTLHours: 720, ArtifactsMaxFileBytes: 1,
+		ArtifactsMaxFilesPerSubmit: 100, ArtifactsMaxTotalBytesSubmit: 1, ArtifactsMaxPendingBytesPerCl: 1,
+		ArtifactsChunkBytes: 786432, UndoWindowMS: 60000, FeishuBackfillMaxHours: 0, FeishuBackfillMaxPerChat: 1000,
+		RatePerClientRPS: 1, RateBurst: 1, ClockTickSeconds: 30, ClockWakeCatchupSeconds: 30}
+	if st != want {
+		t.Fatalf("全部静态键：got %+v want %+v", st, want)
 	}
 }
 
 // §14.1、§16 F8：不合法的配置返回指明键和原因的 ConfigError；Static 回落到默认值并保留路径，供降级模式使用。
-func TestConfig_InvalidKeys(t *testing.T) {
+func TestS14_1_InvalidKeys(t *testing.T) {
 	cases := []struct {
 		name, toml string
 		env        map[string]string
@@ -150,6 +179,7 @@ func TestConfig_InvalidKeys(t *testing.T) {
 	}{
 		{"parse_error", "[log\nlevel=", nil, KeyConfigFile},
 		{"unknown_key", "[log]\nlevle = \"info\"", nil, "log.levle"},
+		{"empty_value_table", "log.max_files = {}", nil, "log.max_files"},
 		{"unknown_table", "[nope]\nx = 1", nil, "nope.x"},
 		{"paths_in_file", "[paths]\nsocket = \"/tmp/s.sock\"", nil, KeySocket},
 		{"paths_data_dir_in_file", "paths.data_dir = \"/tmp/x\"", nil, KeyDataDir},
@@ -223,7 +253,7 @@ func TestConfig_InvalidKeys(t *testing.T) {
 }
 
 // §14.1：config.toml 是目录等无法读取时，报 config.toml 键。
-func TestConfig_UnreadableFile(t *testing.T) {
+func TestS14_1_UnreadableFile(t *testing.T) {
 	env, dir := staticEnv(t, "", nil)
 	if err := os.Mkdir(filepath.Join(dir, ConfigFile), 0o700); err != nil {
 		t.Fatal(err)
@@ -234,7 +264,7 @@ func TestConfig_UnreadableFile(t *testing.T) {
 }
 
 // §14.1：Load 的路径与 ResolvePaths 一致；路径错误优先于 config.toml 的内容。
-func TestConfig_PathErrorFirst(t *testing.T) {
+func TestS14_1_PathErrorFirst(t *testing.T) {
 	env := Env{Getenv: envFromMap(map[string]string{EnvDataDir: "relative"}), Home: t.TempDir(), UID: os.Getuid()}
 	st, cerr := Load(env)
 	if cerr == nil || cerr.Key != KeyDataDir {
@@ -246,10 +276,48 @@ func TestConfig_PathErrorFirst(t *testing.T) {
 }
 
 // §14.1：Base64Len 的计算。
-func TestConfig_Base64Len(t *testing.T) {
+func TestS14_1_Base64Len(t *testing.T) {
 	for n, want := range map[int64]int64{0: 0, 1: 4, 2: 4, 3: 4, 4: 8, 524288: 699052, 786432: 1048576} {
 		if got := Base64Len(n); got != want {
 			t.Fatalf("Base64Len(%d)=%d want %d", n, got, want)
 		}
+	}
+}
+
+func TestS14_1_ShadowedLogLevel(t *testing.T) {
+	env, _ := staticEnv(t, "log.level = 123", map[string]string{EnvLogLevel: "warn"})
+	st, err := Load(env)
+	if err != nil || st.LogLevel != "warn" {
+		t.Fatalf("level=%q error=%v", st.LogLevel, err)
+	}
+}
+
+func TestF8_ConfigFIFO(t *testing.T) {
+	env, dir := staticEnv(t, "", nil)
+	if err := syscall.Mkfifo(filepath.Join(dir, ConfigFile), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(env); err == nil || err.Key != KeyConfigFile {
+		t.Fatalf("error=%v", err)
+	}
+}
+
+func TestS14_1_ChunkLineBoundary(t *testing.T) {
+	s := Defaults()
+	s.RPCMaxLineBytes = 65536
+	s.ArtifactsChunkBytes = 46080 // 61440 base64 bytes and 4096 envelope bytes
+	if err := ValidateStatic(s); err != nil {
+		t.Fatal(err)
+	}
+	s.ArtifactsChunkBytes++
+	if err := ValidateStatic(s); err == nil || err.Key != "artifacts.chunk_bytes" {
+		t.Fatalf("err=%v", err)
+	}
+}
+func TestS14_1_RateBeyondInt32(t *testing.T) {
+	env, _ := staticEnv(t, "rate.burst = 2147483648", nil)
+	s, err := Load(env)
+	if err != nil || s.RateBurst != 2147483648 {
+		t.Fatalf("burst=%d err=%v", s.RateBurst, err)
 	}
 }

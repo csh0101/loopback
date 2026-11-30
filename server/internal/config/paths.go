@@ -113,6 +113,9 @@ func checkSocketDir(dir string, uid int, create bool) *ConfigError {
 	if dir == "" || !filepath.IsAbs(dir) {
 		return &ConfigError{Key: KeySocket, Reason: "回退目录必须是绝对路径：" + dir}
 	}
+	if filepath.Clean(dir) != dir {
+		return &ConfigError{Key: KeySocket, Reason: "回退目录必须是规范的绝对路径：" + dir}
+	}
 	fi, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		if !create {

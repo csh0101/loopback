@@ -19,7 +19,7 @@ func decodeSettings(t *testing.T, s string) protocol.Settings {
 }
 
 // §14.2：默认设置本身合法，空 patch 返回完整默认设置。
-func TestSettings_DefaultsValid(t *testing.T) {
+func TestS14_2_DefaultsValid(t *testing.T) {
 	got, perr := ValidateSettings(nil, nil)
 	if perr != nil {
 		t.Fatal(perr)
@@ -39,7 +39,7 @@ func TestSettings_DefaultsValid(t *testing.T) {
 }
 
 // §14.2：合法的修改合并到当前设置；返回完整设置，不修改入参。
-func TestSettings_ValidPatchMerged(t *testing.T) {
+func TestS14_2_ValidPatchMerged(t *testing.T) {
 	current := DefaultSettings()
 	current[protocol.SettingNotifyDigest] = true
 	changes := decodeSettings(t, `{
@@ -74,7 +74,7 @@ func TestSettings_ValidPatchMerged(t *testing.T) {
 }
 
 // §14.2：任一字段不合法就整体拒绝，BAD_REQUEST 的 details.field 指出字段。
-func TestSettings_InvalidRejectedWithField(t *testing.T) {
+func TestS14_2_InvalidRejectedWithField(t *testing.T) {
 	long := strings.Repeat("关", 21)
 	many := strings.TrimSuffix(strings.Repeat("k,", 21), ",")
 	cases := []struct {
@@ -103,6 +103,7 @@ func TestSettings_InvalidRejectedWithField(t *testing.T) {
 		{"keywords_not_string", `{"feishu.keywords": true}`, "feishu.keywords"},
 		{"emoji_bad", `{"feishu.favorite_emoji": "👍"}`, "feishu.favorite_emoji"},
 		{"emoji_space", `{"feishu.favorite_emoji": "THUMBS UP"}`, "feishu.favorite_emoji"},
+		{"emoji_unknown_identifier", `{"feishu.favorite_emoji": "InventedEmoji"}`, "feishu.favorite_emoji"},
 		{"emoji_digit_first", `{"feishu.favorite_emoji": "1OK"}`, "feishu.favorite_emoji"},
 		{"one_bad_among_good", `{"service.accepting": false, "privacy.retention": "1y", "notify.review": false}`, "privacy.retention"},
 	}
@@ -124,7 +125,7 @@ func TestSettings_InvalidRejectedWithField(t *testing.T) {
 }
 
 // §14.2：边界值合法；关键词恰好 20 个、每个 20 字符可以接受；空关键词与空表情（尚未挑定）可以接受。
-func TestSettings_Boundaries(t *testing.T) {
+func TestS14_2_Boundaries(t *testing.T) {
 	twenty := strings.TrimSuffix(strings.Repeat(strings.Repeat("词", 20)+",", 20), ",")
 	for _, js := range []string{
 		`{"notify.offline_alert_minutes": 5}`,
@@ -134,6 +135,7 @@ func TestSettings_Boundaries(t *testing.T) {
 		`{"feishu.keywords": ""}`,
 		`{"feishu.favorite_emoji": ""}`,
 		`{"feishu.favorite_emoji": "OnIt"}`,
+		`{"feishu.favorite_emoji": "18X"}`,
 		`{"notify.digest_freq": "daily_18"}`,
 		`{"privacy.retention": "7d"}`,
 	} {
@@ -149,7 +151,7 @@ func TestSettings_Boundaries(t *testing.T) {
 }
 
 // §14.2：已存的设置里有损坏或未知的值时回落到默认值，返回的仍是完整合法的设置。
-func TestSettings_CorruptCurrentFallsBack(t *testing.T) {
+func TestS14_2_CorruptCurrentFallsBack(t *testing.T) {
 	current := protocol.Settings{
 		protocol.SettingNotifyDNDFrom:      []any{"x"},
 		protocol.SettingPrivacyRetention:   "1y",
@@ -170,13 +172,13 @@ func TestSettings_CorruptCurrentFallsBack(t *testing.T) {
 	}
 }
 
-// §14.2：已存的 dnd_from 与 dnd_to 相同（旧版本写入）时，不涉及免打扰时间的修改照常通过；改其中之一时再检查。
-func TestSettings_StoredEqualDNDDoesNotBlockUnrelated(t *testing.T) {
+// §14.2：已存的 dnd_from 与 dnd_to 相同（旧版本写入）时，合并结果仍需满足跨字段约束。
+func TestS14_2_StoredEqualDNDRequiresRepair(t *testing.T) {
 	current := DefaultSettings()
 	current[protocol.SettingNotifyDNDFrom] = "22:00"
 	current[protocol.SettingNotifyDNDTo] = "22:00"
-	if _, perr := ValidateSettings(current, protocol.Settings{protocol.SettingNotifyReview: false}); perr != nil {
-		t.Fatalf("无关修改不应被已存的旧值阻塞：%v", perr)
+	if _, perr := ValidateSettings(current, protocol.Settings{protocol.SettingNotifyReview: false}); perr == nil || perr.Details[protocol.DetailField] != protocol.SettingNotifyDNDFrom {
+		t.Fatalf("必须拒绝仍不合法的合并结果：%v", perr)
 	}
 	if _, perr := ValidateSettings(current, protocol.Settings{protocol.SettingNotifyDNDTo: "07:00"}); perr != nil {
 		t.Fatalf("修正结束时间应通过：%v", perr)

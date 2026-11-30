@@ -399,3 +399,14 @@ func TestP12_ResolvePathsPartialOnError(t *testing.T) {
 		t.Fatal("没有 HOME 也没有环境变量时应报错")
 	}
 }
+
+func TestP12_CheckSocketDirSymlinkTrailingSlash(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "alias")
+	must(t, os.Symlink(dir, link))
+	for _, suffix := range []string{"/", "/."} {
+		if err := CheckSocketDir(link+suffix, os.Getuid()); err == nil {
+			t.Fatalf("accepted link%s", suffix)
+		}
+	}
+}

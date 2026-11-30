@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -225,5 +226,15 @@ func TestD08_MissingDirIsError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing", "loopbackd.lock")
 	if _, ok, err := TryLock(path); err == nil || ok {
 		t.Fatalf("目录不存在应报错：ok=%v err=%v", ok, err)
+	}
+}
+
+func TestD08_RejectFIFO(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "loopbackd.lock")
+	if err := syscall.Mkfifo(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if l, ok, err := TryLock(path); err == nil || ok || l != nil {
+		t.Fatalf("lock=%v acquired=%v error=%v", l, ok, err)
 	}
 }
