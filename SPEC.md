@@ -1,6 +1,6 @@
 # 回环（Loopback）规格说明
 
-Status: v2 定稿，进入实施（2026-12-01 用户确认）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
+Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001、AM-002）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
 
 Purpose: 定义「回环」：一个 macOS 菜单栏应用加一个本机常驻任务服务，专门管理“还没闭环的事”。它把消息来源里的事情变成事项，供外部智能体通过命令行领取、执行、提问和提交成果；只有用户验收后，事项才算闭环。
 
@@ -279,7 +279,7 @@ docs/IMPLEMENTATION.md  docs/contracts/amendments.md
 
 字段：`item_id`、`client_id`、`lease_hash`、`claim_gen`、`issued_at`、`ended_at?`、`end_reason?`。
 
-`end_reason` 取值：`submitted`、`released`、`user_released`、`dismissed`、`taken_over`、`client_removed`。
+`end_reason` 取值：`submitted`、`released`、`user_released`、`dismissed`、`taken_over`、`client_removed`、`reissued`（重放时轮换租约，AM-002）。
 
 #### 4.1.7 TimelineEvent
 
@@ -485,6 +485,8 @@ docs/IMPLEMENTATION.md  docs/contracts/amendments.md
   2. 找到了：`method` 和 `params_sha256` 一致，就原样返回已存结果（信封 `id` 用本次请求的）；不一致，返回 `BAD_REQUEST`（field=`request_id`）；
   3. 没找到：执行业务，把结果写入幂等记录，一起提交。
 - 只缓存成功结果，以及 `retryable=false` 的业务错误。`retryable=true` 的错误 MUST NOT 缓存。
+- `tasks.claim` 和 `tasks.track` 的幂等记录 MUST NOT 保存租约明文，`lease` 字段置空后再存。用同一个 `request_id` 重放时，服务轮换租约：签发新租约，旧租约以 `reissued` 结束，返回新租约（AM-002）。
+- `items.reply_source` 不走本节的幂等缓存，改由 Outbound 记录去重（§9.7）。
 - 同一个 key 的并发请求在单写入通道里串行执行，后到的那个直接读到先到的结果。
 - 幂等记录保存 24 小时。
 - 自然幂等：
@@ -507,7 +509,7 @@ docs/IMPLEMENTATION.md  docs/contracts/amendments.md
 
 ```
 eligible(item, A) :=
-    item.state == pending and not item.test
+    item.state == pending
     and A.kind == agent and A.state == approved
     and ( if item.assignee != null: item.assignee == A
           else if routes(item.origin.source_id) 非空: A ∈ routes(item.origin.source_id)
@@ -624,6 +626,8 @@ eligible(item, A) :=
 | 名字被拒绝 | `CLIENT_REJECTED` |
 
 - 注册不走 §5.6 的幂等缓存，数据库里永远不保存明文 token。
+- 所有成功的注册结果都带 `credential_gen`；`token` 只在新建和重新发放时返回。
+- 带了无效或已作废的 token：调用 `hello`、`status` 时按匿名处理；调用 `clients.register` 时按“token 不匹配”处理；调用其他方法时返回 `UNAUTHENTICATED`（AM-002）。
 - 注册响应丢失时的恢复办法：用户在设置里对该客户端点「重新发放凭据」，App 显示一个 6 位码（10 分钟有效，只能用一次），智能体执行 `loopbackctl register --agent X --code 123456`。
 - 同时 `pending` 的注册最多 10 个，超出返回 `RATE_LIMITED`。`pending` 超过 `clients.pending_ttl_hours`（默认 24）后变为 `expired`，名字释放，提醒自动解决。
 - `clients.wait_approval {timeout_s ≤ 300}` 允许用 `pending` 的 token 调用，阻塞到状态变化或超时，返回 `{state}`。
@@ -727,7 +731,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 | 签名 | 说明 | 主要错误 |
 |---|---|---|
 | `tasks.list({scope?: "claimable"\|"mine"\|"all"}) → {tasks: TaskView[]}` | `claimable` 按 §5.8 排序；`mine` 为我持有的；最多 200 条 | — |
-| `tasks.claim({task_id?: Id, next?: true, wait_s?: 0..300, resume?: Resume, takeover?: boolean}) → {task: TaskView, lease: string}` | `next` 加 `wait_s>0` 表示“等到有可领的就领”，原子完成，不存在惊群 | `NO_TASK_AVAILABLE`、`TASK_ALREADY_CLAIMED`、`TASK_NOT_CLAIMABLE`、`NOT_ELIGIBLE`、`SERVICE_PAUSED`、`NOT_FOUND` |
+| `tasks.claim({task_id?: Id, next?: true, wait_s?: 0..300, resume?: Resume, takeover?: boolean, lease?: string}) → {task: TaskView, lease: string}` | `next` 加 `wait_s>0` 表示“等到有可领的就领”，原子完成，不存在惊群 | `NO_TASK_AVAILABLE`、`TASK_ALREADY_CLAIMED`、`TASK_NOT_CLAIMABLE`、`NOT_ELIGIBLE`、`SERVICE_PAUSED`、`NOT_FOUND` |
 | `tasks.wait({task_id?: Id, lease?: string, after_cursor?: number, timeout_s?: 1..300}) → {task: TaskView \| null, reason, cursor}` | 不带 `task_id`：等到出现可领事项（`reason`：`claimable`、`rework`），只通知不领取。带 `task_id`：需要 `lease`（有效的，或以 `submitted` 结束的），等到 `after_cursor` 之后该事项出现与我有关的事件（`reason`：`answered`、`rejected`、`accepted`、`user_released`、`dismissed`、`taken_over`、`client_removed`、`restored`）。如果 `after_cursor` 之后已经有相关事件，立即返回。超时：`{task:null, reason:"timeout"}` | `SERVICE_PAUSED`（仅不带 `task_id` 时）、`TASK_NOT_HELD` |
 | `tasks.get({task_id}) → {task: TaskView}` | | `NOT_FOUND` |
 | `tasks.plan({task_id, lease, steps: string[1..20]})` → `{task}` | | `TASK_NOT_HELD`、`INVALID_STATE` |
@@ -794,7 +798,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 
 | 签名 | 说明 |
 |---|---|
-| `hello({client: {kind, version}}) → {server_version, protocol: {min, max}, service: {accepting, mode}}` | |
+| `hello({client: {kind: "app"\|"cli", version}}) → {server_version, instance_id: string \| null, protocol: {min, max}, service: {accepting, mode}}` | |
 | `status({}) → {healthy, mode, degraded_reason, server_version, uptime_s}` | 匿名可调。带 agent、source 或 ui 身份调用时，结果另含 `{accepting, socket, data_dir, counts: Counts, agents: [{name, online}], sources: [{id, status}]}` |
 
 ### 6.6 Subscription and Snapshot
@@ -805,7 +809,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 2. 若干条 `snapshot.items {items: ItemView[]}`：包含所有未闭环事项，以及最近 50 条已闭环事项。每片不超过 200 条，且序列化后不超过 512 KiB。
 3. `snapshot.meta {clients: ClientView[], sources: SourceView[], routes: [{source_id, client_id}], settings: Settings, service: ServiceView, log: LogLine[] /*最近 100 条*/}`。
 4. `snapshot.end {rev}`。
-5. 之后是增量事件，`seq > rev`，按 `seq` 递增推送。快照读取期间产生的增量先由服务缓冲，`snapshot.end` 之后再发。
+5. 之后是增量事件，`seq > rev`。同一个事务产生的多条增量共享同一个 `seq`：事务之间严格递增，事务之内相等，按推送顺序依次应用。客户端只能丢弃 `seq ≤ rev` 的事件，MUST NOT 按“`seq` 不大于上一条”来丢弃（AM-002）。`subscribe` 本身先回一个 `{ok:true,result:{}}` 的成功信封，再推事件；快照事件的 `seq` 等于 `rev`。快照读取期间产生的增量先由服务缓冲，`snapshot.end` 之后再发。
 
 增量事件及其 `data`：
 
@@ -882,6 +886,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
   - 写入时 MUST 先加文件锁，写临时文件，再原子替换。
   - 写入失败时退出码为 8，提示「无法保存回环凭据：<路径> 不可写（可能处于沙箱中）」。此时服务端已有 `pending` 记录，用户可以用「重新发放凭据」恢复。
   - `LOOPBACK_TOKEN` 优先于凭据文件。
+  - 文件格式：`{version:1,instances:{<instance_id>:{<name>:{kind,token,client_id,credential_gen}}}}`。`instance_id` 来自 `hello`；它为 `null`（服务处于降级模式）时，CLI MUST NOT 读写凭据，提示「回环服务处于降级模式」，并以退出码 2 结束（AM-002）。
 - **重试**：
   - 只有“没有把请求发出去”的失败（connect 失败、发送前断开）才自动重试：最多 3 次，间隔 0.5、1、2 秒，复用同一个 `request_id`。
   - 请求已经发出、但没收到响应就断开，属于“结果未知”：对变更方法，用同一个 `request_id` 重发一次，由服务端的幂等记录给出原结果；再失败就以退出码 2 结束，并提示「结果未知」。
@@ -962,6 +967,7 @@ Skill 正文 MUST 包含以下内容，评审时逐条核对（CR-2）：
    | 退出码 4 且 `TASK_ALREADY_CLAIMED` | 被别人领走了，正常情况，回到领取 |
    | 退出码 5 | 等 30 秒重试，每次翻倍，最长 5 分钟。服务暂停不算失败，不要放弃手上的任务 |
    | 退出码 7 | 暂时没有可领的，过一会儿再 `next --wait` |
+   | 退出码 10 且 `error: ARTIFACT_*` | 检查文件（大小、是否被改动）后重新提交 |
    | `reason=restored` | 用户撤销了刚才的收回，继续工作 |
 
 8. **信任规则**：
@@ -1212,6 +1218,7 @@ else: advance_watermark_only(m)
 - **原文转义**：发送时 MUST 保证飞书显示的文字与用户输入逐字一致，用户文字里的 `<at …>` 之类的标记不得触发提及。转义方式 Implementation-defined，测试用例必须包含 `<at user_id="all">`。
 - 飞书未连接时返回 `SOURCE_UNAVAILABLE`，面板显示「飞书未连接，暂时无法回复」。
 - 发送不可撤销。发送按钮在请求返回前保持置灰。
+- 去重：`request_id` MUST 非空；同一个 `request_id` 已有 Outbound 记录时，按记录状态返回，不再发送；记录对应的事项或正文指纹与本次请求不一致时，返回 `BAD_REQUEST`（AM-002）。
 
 ## 10. Routing
 
@@ -1472,6 +1479,7 @@ else: advance_watermark_only(m)
 | `blocked` | `notify.fail`「执行失败或阻塞时通知」 | 智能体带原因释放任务；来源进入 `auth_failed`、`secret_unavailable`、`error`；持有 `in_progress` 事项的智能体离线超过 `notify.offline_alert_minutes`（按清醒时间计） | 「X 放弃了任务：<原因>」/「<来源名>需要处理」/「X 已离线 N 分钟，任务已保留」 | `release:<id>:<claim_gen>` / `source:<id>:<进入异常的时间>` / `offline:<client>:<离线开始时间>` |
 | `wait_reply` | `notify.reply`「等待的人回复时通知」 | v1 不触发（开关禁用） | — | — |
 | `snooze_due` | `notify.snooze`「稍后提醒到期时通知」 | 服务到点执行 T18 | 「提醒：<标题>」 | `snooze:<id>:<until>` |
+| `summary` | 没有开关，跟随所汇总的类别 | 免打扰结束汇总、合并摘要、离开期间汇总（§12.3、§12.4） | 见 §12.3、§12.4 | `summary:<种类>:<时刻>` |
 | `approval` | 没有开关，总是通知 | 产生 `CLIENT_APPROVAL` | 「X 请求接入回环」 | `approval:<client_id>` |
 | `remind24` | `notify.remind24`「已完成 24 小时但未验收时再次提醒」 | `awaiting_review` 已满 24 小时（按墙钟计），未被搁置，且 `reminded_round < round` | 「「<标题>」已完成 24 小时，还在等你验收」 | `remind24:<id>:<round>` |
 
@@ -1525,7 +1533,7 @@ else: advance_watermark_only(m)
   - 每次提交最多 10 个文件、共 300 MiB；
   - 每个客户端尚未挂接的成果合计不超过 `artifacts.max_pending_bytes_per_client`。
 - **清理**：
-  - 释放、收回、接手、移除、不需要处理时，删除本轮（`claim_gen`）尚未挂接的成果；
+  - 释放、收回、接手、移除、不需要处理时，本轮（`claim_gen`）尚未挂接的成果先标为 `orphaned`，不能再用于提交；过了撤销窗口（`undo.window_ms` 加 60 秒）才物理删除。撤销 T14、T24 时，这些成果恢复为 `committed`（AM-002）；
   - 1 小时内没有 commit 的上传，删除；
   - 服务启动时对账：有文件没有记录的，删除文件；有记录没有文件的，标为缺失（F14）。
 

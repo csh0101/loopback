@@ -44,3 +44,36 @@
 | P00-03、§6.7 | 一笔事务可同时产生 item、counts、notify 事件，三者的 seq 均等于同一 cursor。建议写明事务间递增、事务内允许相等；订阅者保留快照边界 rev，逐帧应用同一 seq 的不同增量。 | 现有事件结构可表达，无需增加事件编号。 |
 | §5.6、§5.9 | claim/track 结果含明文租约，直接持久化成功 JSON 会绕过“服务只存哈希”。主控需指定可跨重启原样重放、同时满足租约存储约束的方案。 | 未选择密钥保管或协议变更方案。 |
 | P00-13、P00-14、P00-16、PACKAGES | P15 的 commands 目录尚不存在，主控需在 P15 落地时补 CLI 主程序空导入。P17 可直接在自己的 Info.plist 用 NSPrincipalClass 指定自己的应用类。P02、P04（platform 部分）、P05、P07、P08、P12、P13、P14 等包的精确 owns 没覆盖对应测试文件；P17、P20 也无独立测试路径。 | Owners 表覆盖所有 RPC；主控仍需分配日志、测试文件及跨包接线责任。 |
+
+## 主控裁决（AM-002，2026-12-01，合并 P00 后）
+
+依据：P00 实现者的 23 条申请、P00 评审的意见与 4 组复核项。结论已同步写入 SPEC.md（相关章节注有 AM-002），以下为准。
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P00-01 | 同意 | `tasks.claim` 增加可选参数 `lease`；它与该事项当前的有效租约匹配时，原样返回（§6.5.1）。 |
+| 租约重放（复核项 3） | 新规定 | `tasks.claim` 和 `tasks.track` 的幂等记录里，MUST NOT 保存租约明文，结果中的 `lease` 字段置空后再存。用同一个 `request_id` 重放时，服务轮换租约：签发新租约，旧租约以 `reissued` 结束，返回新租约。CLI 只在没收到响应时才会重放，所以拿到新租约的仍是同一个调用方。`Lease.end_reason` 增加 `reissued`（§4.1.6、§5.6、§5.9）。 |
+| P00-02 | 修改后同意 | `hello` 结果增加 `instance_id`。降级模式下读不到时为 `null`，此时 CLI MUST NOT 读写凭据，提示「回环服务处于降级模式」并以退出码 2 结束（§6.5.5、§7.1）。 |
+| P00-03、复核项 2 | 修改后同意 | `subscribe` 先回 `{ok:true,result:{}}`，再推事件；快照事件的 `seq` 等于 `rev`。同一个事务产生的多条增量**共享同一个 `seq`**：事务之间严格递增，事务之内相等，按推送顺序依次应用。客户端只能丢弃 `seq ≤ rev` 的事件，不得按“`seq ≤ 上一条`”来丢（§6.6、§6.7）。 |
+| P00-04 | 同意 | 可撤销动作返回 `{undo_token, cursor}`；`reopen`、`answer`、`undo` 返回 `{cursor}`（§6.5.4）。 |
+| P00-05 | 修改后同意 | “变更方法”以 `protocol.Methods` 的 `Mutation` 标记为准。`agents.heartbeat`、`feishu.test`、`data.export`、`debug.test_item` 不算变更；heartbeat 的节流落库不推进 `event_cursor`；token 匹配的重复注册属于只读分支。 |
+| P00-06 | 同意 | 通知新增类别 `summary`，用于免打扰汇总、合并摘要和离开期间汇总，没有单独的开关，遵循各自的触发条件（§12.2）。 |
+| P00-07 | 同意 | `hello.client.kind` 取 `app` 或 `cli`，只说明是哪种客户端，不决定身份。 |
+| P00-08、P00-22、复核项 1 | 同意 | 凭据文件格式为 `{version:1,instances:{<instance_id>:{<name>:{kind,token,client_id,credential_gen}}}}`。`clients.register` 的所有成功结果 MUST 带 `credential_gen`；`token` 只在新建和重新发放时返回；`error.details` 为空时省略（§6.3、§7.1）。 |
+| P00-09 | 修改后同意 | 带了无效或已作废的 token，调用 `hello`、`status` 时按匿名处理；调用 `clients.register` 时按“token 不匹配”的分支处理（名字已存在则返回 `CLIENT_NAME_TAKEN`，否则按新注册）；调用其他方法时返回 `UNAUTHENTICATED`（§6.3、§5.10）。 |
+| P00-10 | 驳回 | 退出码保持 §7.3。`ARTIFACT_*` 等错误仍为 10；Skill 的退出码表补一行：「退出码 10 且 `error: ARTIFACT_*`：检查文件后重新提交」（§8.2）。 |
+| P00-11 | 同意 | 从 `eligible()` 里删除 `not item.test`；Item 不设 `test` 字段（§4.1.1、§5.8）。 |
+| P00-12 | 同意 | 视图投影（ItemView、TaskView、ClientView、SourceView）归 P03 的 `core/visibility.go`（接口 `core.Views`）；`eligibility_label` 调用 P07 的 `Eligibility.Label`。 |
+| P00-13 | 同意 | 服务日志（JSON Lines、轮转、脱敏、SDK 日志适配器）归 P02，文件为 `server/internal/platform/logging.go`（PACKAGES 已更新）。 |
+| P00-14 | 同意 | `cmd/**` 仍归 P00。P15 合入时，由主控在 `cmd/loopbackctl/main.go` 补空导入；各服务包落地后，`cmd/loopbackd` 的接线也由主控在两波之间调整。P17 通过自己的 Info.plist 里的 `NSPrincipalClass` 接入。 |
+| P00-15 | 同意 | handler 文件的归属以 `rpc/dispatch.go` 的 `Owners` 表为准。 |
+| P00-16 | 同意 | 追认 P00 创建 `internal/sources`（§9.1 契约，冻结）和 `internal/sources/feishu` 的桩。P16 不改父包；§3.5 的分层约束同样适用于父包。 |
+| P00-17 | 同意 | 固定 `modernc.org/sqlite` v1.36.0、`go-toml/v2` v2.2.4。升级时须一并复核 `go` 指令的版本。 |
+| P00-18 | 同意 | 完整规模的测试函数用 `TestFull_` 前缀；`check.sh` 用 `-skip '^TestFull_'` 跳过它们。 |
+| P00-19 | 修改后同意 | 跨波次接缝可以使用中性的空实现。第 2 波结束后，主控把 e2e 切到真实实现，并用测试确认没有任何中性实现残留在生产接线里（重点检查幂等、通知、撤销）。 |
+| P00-20 | 修改后同意 | `items.reply_source` 不走 §5.6 的幂等缓存，改由 `Outbound`（`id=request_id`）去重：`request_id` 不能为空；同一 id 对应的事项或正文指纹不一致时返回 `BAD_REQUEST`；重复请求按记录状态返回，`cursor` 取当前值（§9.7）。 |
+| P00-21 | 新规定 | T13、T14、T24、T6b 发生时，本轮未挂接的成果先标为 `orphaned`（不可再用于提交），过了撤销窗口（`undo.window_ms` 加 60 秒）才物理删除。撤销 T14、T24 时，这些成果恢复为 `committed`（§5.7、§13.3）。 |
+| P00-23 | 同意 | 已记入 docs/IMPLEMENTATION.md 的平台结论；`check.sh` 只对 TestingMacros 的编译错误做有限次重试。 |
+| 测试文件归属（复核项 4） | 新规定 | 每个包可以在自己拥有的目录里新建 `*_test.go`。对于只拥有某个目录下部分文件的包，也可以新建与自有文件同名前缀的 `<名字>_test.go`，以及 `testdata/<包 ID>/**`。Swift 包的测试放在 `app/Tests/LoopbackAppTests/<目录名>/**`（PACKAGES meta.rules 已更新）。 |
+
+上方“待主控处理”和“P00 骨架复核待裁决项”两张表中的条目，均已在本表结清。

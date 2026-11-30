@@ -7,7 +7,9 @@
       "完成标准：scripts/check.sh 全部通过（gofmt、go vet、go test -race、分层检查、swift build、swift test、金样例双端校验），且只改了自己名下的文件",
       "对外函数的注释写明对应的 SPEC 章节号",
       "Swift 测试只用 swift-testing；Go 测试用 LOOPBACK_DATA_DIR、LOOPBACK_SOCKET、LOOPBACK_CONFIG_DIR 隔离到临时目录",
-      "每个包实现完成后，换一个新 agent 做对抗式评审并直接修复"
+      "每个包实现完成后，换一个新 agent 做对抗式评审并直接修复",
+      "测试文件（AM-002）：每个包可以在自己拥有的目录里新建 *_test.go；只拥有某目录下部分文件的包，可以新建与自有文件同名前缀的 <名字>_test.go，以及 testdata/<包ID>/**。Swift 测试放在 app/Tests/LoopbackAppTests/<目录名>/** 或 app/Tests/LoopbackClientTests/**。",
+      "开工前必读 docs/contracts/amendments.md 的 AM-002 裁决表，它对 SPEC 若干条款做了补充；冻结接口以 server/internal/protocol 与各包 api.go 为准。"
     ],
     "report_schema": [
       "worktree",
@@ -159,7 +161,8 @@
             "§5.10 第 1–5 级",
             "§6.9",
             "§17.2",
-            "§17.8"
+            "§17.8",
+            "§15（服务日志与脱敏）"
           ],
           "owns": [
             "server/internal/rpc/server.go",
@@ -167,7 +170,8 @@
             "server/internal/rpc/auth.go",
             "server/internal/rpc/ratelimit.go",
             "server/internal/rpc/handlers_common.go",
-            "server/internal/platform/peer.go"
+            "server/internal/platform/peer.go",
+            "server/internal/platform/logging.go"
           ],
           "depends_on": [
             "P00"
@@ -178,7 +182,8 @@
             "UI 身份双重校验",
             "权限矩阵",
             "限速与连接数",
-            "hello、status"
+            "hello、status",
+            "服务日志：JSON Lines、按大小轮转、敏感字段脱敏、第三方 SDK 日志适配器（AM-002）"
           ],
           "tests": [
             "P-01",
@@ -584,7 +589,8 @@
             "C-09",
             "C-10",
             "CR-2"
-          ]
+          ],
+          "notes": "合入时由主控在 cmd/loopbackctl/main.go 补空导入（AM-002）。"
         }
       ]
     },
