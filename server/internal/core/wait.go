@@ -111,6 +111,16 @@ func (h *waitHub) OnCommit(c store.Commit) {
 			}
 		}
 	}
+	if len(c.Changes.Clients) > 0 || len(c.Changes.RemovedClients) > 0 {
+		// 客户端被移除或拒绝时，结束它带 task_id 的等待（§16 F20）。
+		for _, m := range h.byItem {
+			for w := range m {
+				if c.Changes.Clients[w.clientID] || c.Changes.RemovedClients[w.clientID] {
+					w.wake()
+				}
+			}
+		}
+	}
 }
 
 // checkFunc 在只读事务里判断等待条件；done 为 true 时等待结束（返回 err）。
@@ -268,6 +278,9 @@ func (h *waitHub) Wait(ctx context.Context, p Principal, in *protocol.TasksWaitP
 		}
 		w.itemSeq = seq
 		check = func(tx store.ReadTx) (bool, error) {
+			if _, err := CurrentAgent(tx, p); err != nil {
+				return true, err // 等待途中被移除或拒绝：UNAUTHENTICATED（§16 F20）
+			}
 			evs, err := tx.AgentEvents(seq, p.ClientID(), after)
 			if err != nil || len(evs) == 0 {
 				return false, err
@@ -303,6 +316,20 @@ func (h *waitHub) Wait(ctx context.Context, p Principal, in *protocol.TasksWaitP
 // 成立时返回 nil（调用方随后在写事务里重试领取，由它报告 SERVICE_PAUSED 等错误）；
 // 否则登记并挂起，被唤醒后重新判断。到达 deadline 返回 ErrWaitDeadline；ctx 结束返回 ctx.Err()。
 func (h *waitHub) WaitClaimable(ctx context.Context, p Principal, deadline time.Time) error {
+	return h.waitClaimable(ctx, p, "", deadline)
+}
+
+// WaitClaimableFor 与 Waits.WaitClaimable 相同（SPEC §18.3），另外在调用方 (client, requestID) 的幂等记录出现时立即返回
+// （AM-012：原请求与断线重发同时 next --wait，一方领到后另一方不必等到截止时间）。requestID 为空或 w 不是本包的实现时
+// 退回 w.WaitClaimable。
+func WaitClaimableFor(ctx context.Context, w Waits, p Principal, requestID string, deadline time.Time) error {
+	if h, ok := w.(*waitHub); ok {
+		return h.waitClaimable(ctx, p, requestID, deadline)
+	}
+	return w.WaitClaimable(ctx, p, deadline)
+}
+
+func (h *waitHub) waitClaimable(ctx context.Context, p Principal, requestID string, deadline time.Time) error {
 	if p.Role != protocol.RoleAgent || p.Client == nil {
 		return errForbidden()
 	}
@@ -317,6 +344,17 @@ func (h *waitHub) WaitClaimable(ctx context.Context, p Principal, deadline time.
 		cur, err := CurrentAgent(tx, p)
 		if err != nil {
 			return true, nil
+		}
+		if requestID != "" {
+			// 同一 (client, request_id) 的另一次尝试已经写下幂等记录（原请求与断线重发同时在等，AM-012）：
+			// 立即返回，让调用方重试，由 Mutator 重放该记录。
+			_, err := tx.Idempotency(p.IdemKey(), requestID)
+			if err == nil {
+				return true, nil
+			}
+			if !errors.Is(err, store.ErrNotFound) {
+				return true, err
+			}
 		}
 		acc, err := Accepting(tx)
 		if err != nil || !acc {

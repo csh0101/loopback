@@ -402,3 +402,22 @@ func TestW_ValidateWait(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 带 task_id 的等待途中客户端被拒绝或移除：结束等待并返回 UNAUTHENTICATED（§16 F20、AM-006 P02-3）。
+func TestW02_ClientRemovedDuringTaskWait(t *testing.T) {
+	e := newP3(t)
+	seq := e.pushOwner(t)
+	l := e.claim(seq, "alpha")
+	if err := e.submit(seq, "alpha", l); err != nil {
+		t.Fatal(err)
+	}
+	ch := e.waitAsync("alpha", taskWait(seq, l, e.now()), 1)
+	e.write(func(tx store.WriteTx) error {
+		cl, _ := tx.Client(e.ids["alpha"])
+		cl.State = protocol.ClientRejected
+		return tx.UpdateClient(cl)
+	})
+	if o := recv(t, ch); codeOf(o.err) != protocol.CodeUnauthenticated {
+		t.Fatalf("rejected during wait: %+v %v", o.res, o.err)
+	}
+}

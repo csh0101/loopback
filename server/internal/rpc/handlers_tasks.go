@@ -218,10 +218,12 @@ func handleTasksClaim(ctx context.Context, env *Env, params any) (any, error) {
 		if err == nil {
 			return json.RawMessage(raw), nil
 		}
-		if last || !core.IsNoTask(err) {
+		// 只有本次真正执行、以 Uncached 返回的“暂时没有可领的”才继续等；幂等重放出的最终 NO_TASK_AVAILABLE
+		// 不是 Uncached，原样返回（§5.6）。
+		if last || !core.IsUncached(err) || !core.IsNoTask(err) {
 			return nil, unwrapUncached(err)
 		}
-		switch werr := c.Waits.WaitClaimable(ctx, env.Principal, c.Clock.Now().Add(time.Until(until))); {
+		switch werr := core.WaitClaimableFor(ctx, c.Waits, env.Principal, env.RequestID, c.Clock.Now().Add(time.Until(until))); {
 		case errors.Is(werr, core.ErrWaitDeadline):
 			final = true
 		case werr != nil:

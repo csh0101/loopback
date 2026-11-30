@@ -665,57 +665,92 @@ func TestP07_RegisteredOwners(t *testing.T) {
 	}
 }
 
-// idemMutator 是 P08 的替身：在写事务里先按 (client, request_id) 查幂等记录，命中则原样返回已存结果；
-// Uncached 错误回滚且不记录；成功结果写入记录（§5.6、§18.2、AM-012）。
-type idemMutator struct {
-	c    *core.Core
-	mu   sync.Mutex
-	recs map[string]json.RawMessage
+// idemMutator 是 P08 的替身：在写事务里先按 (client, request_id) 查幂等记录（store 的 idempotency 表），命中则原样
+// 返回已存结果或错误；Uncached 错误回滚且不记录；成功结果与不可重试的错误写入记录（§5.6、§18.2、AM-012）。
+type idemMutator struct{ c *core.Core }
+
+type replayed struct {
+	raw json.RawMessage
+	err error
 }
 
-var errReplayed = errors.New("replayed")
+func (r replayed) Error() string { return "replayed" }
 
-func (m *idemMutator) Mutate(ctx context.Context, p core.Principal, _ *protocol.MethodInfo, rid string, _ json.RawMessage, fn core.MutationFunc) (json.RawMessage, error) {
+func (m *idemMutator) Mutate(ctx context.Context, p core.Principal, info *protocol.MethodInfo, rid string, _ json.RawMessage, fn core.MutationFunc) (json.RawMessage, error) {
 	var out json.RawMessage
-	key := p.IdemKey() + "|" + rid
+	var cached *protocol.Error
 	_, err := m.c.Store.Write(ctx, func(tx store.WriteTx) error {
 		if rid != "" {
-			m.mu.Lock()
-			rec, ok := m.recs[key]
-			m.mu.Unlock()
-			if ok {
-				out = rec
-				return errReplayed
+			rec, err := tx.Idempotency(p.IdemKey(), rid)
+			if err == nil {
+				if rec.IsError {
+					var pe protocol.Error
+					if err := json.Unmarshal(rec.Result, &pe); err != nil {
+						return err
+					}
+					return replayed{err: &pe}
+				}
+				return replayed{raw: rec.Result}
+			}
+			if !errors.Is(err, store.ErrNotFound) {
+				return err
 			}
 		}
-		res, err := fn(ctx, tx)
-		if err != nil {
+		put := func(res json.RawMessage, isErr bool) error {
+			if rid == "" {
+				return nil
+			}
+			return tx.PutIdempotency(&store.IdempotencyRecord{ClientKey: p.IdemKey(), RequestID: rid, Method: info.Name,
+				ParamsSHA256: "x", Result: res, IsError: isErr, CreatedAt: p7T0})
+		}
+		var res any
+		ferr := tx.Savepoint(func(tx store.WriteTx) error {
+			var err error
+			res, err = fn(ctx, tx)
 			return err
+		})
+		if ferr != nil {
+			var pe *protocol.Error
+			if core.IsUncached(ferr) || !errors.As(ferr, &pe) || pe.Code.Retryable() {
+				return ferr // 回滚、不缓存
+			}
+			b, err := json.Marshal(pe)
+			if err != nil {
+				return err
+			}
+			if err := put(b, true); err != nil {
+				return err
+			}
+			cached = pe // 业务写入已在保存点回滚，只提交幂等记录
+			return nil
 		}
 		if cs, ok := res.(protocol.CursorSetter); ok {
 			cs.SetCursor(tx.Cursor())
 		}
+		var err error
 		if out, err = json.Marshal(res); err != nil {
 			return err
 		}
-		if rid != "" {
-			m.mu.Lock()
-			m.recs[key] = out
-			m.mu.Unlock()
-		}
-		return nil
+		return put(out, false)
 	})
-	if errors.Is(err, errReplayed) {
-		return out, nil
+	if cached != nil {
+		return nil, cached
+	}
+	var r replayed
+	if errors.As(err, &r) {
+		if r.err != nil {
+			return nil, r.err
+		}
+		return r.raw, nil
 	}
 	return out, err
 }
 
 // AM-012：CLI 断线后用同一个 request_id 重发，原请求和重发同时在 next --wait。每次尝试单独 Mutate（写事务内先查记录），
-// 所以随后出现两件可领事项时，最多领走一件，两个请求拿到同一件。
+// 所以随后出现可领事项时，最多领走一件，两个请求拿到同一件；后一个不必等到截止时间。
 func TestE05_SameRequestIDNextWait(t *testing.T) {
 	e := newP7(t, 1)
-	e.c.Mutator = &idemMutator{c: e.c, recs: map[string]json.RawMessage{}}
+	e.c.Mutator = &idemMutator{c: e.c}
 	a := e.agent(0)
 	type out struct {
 		task, lease string
@@ -741,6 +776,7 @@ func TestE05_SameRequestIDNextWait(t *testing.T) {
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
+	start := time.Now()
 	ids := e.createPool(2)
 	var got []out
 	for i := 0; i < 2; i++ {
@@ -757,6 +793,9 @@ func TestE05_SameRequestIDNextWait(t *testing.T) {
 	if got[0].task != got[1].task || got[0].task != ids[0] {
 		t.Fatalf("results differ: %+v (items %v)", got, ids)
 	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatalf("resend returned only after %v", time.Since(start))
+	}
 	var held int
 	_ = e.st.Read(e.ctx, func(tx store.ReadTx) error {
 		items, err := tx.ListItems(store.ItemQuery{States: []protocol.State{protocol.StateInProgress}})
@@ -765,5 +804,56 @@ func TestE05_SameRequestIDNextWait(t *testing.T) {
 	})
 	if held != 1 {
 		t.Fatalf("in_progress items = %d, want 1", held)
+	}
+}
+
+// 只出现一件可领事项：领到的那次写下幂等记录，另一个请求被唤醒后立即重放它，而不是等到 wait_s（AM-012）。
+func TestE05_SameRequestIDOneItem(t *testing.T) {
+	e := newP7(t, 1)
+	e.c.Mutator = &idemMutator{c: e.c}
+	a := e.agent(0)
+	results := make(chan string, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			raw, err := e.call(e.ctx, a, protocol.MethodTasksClaim, map[string]any{"next": true, "wait_s": 60, "request_id": "op-9"})
+			if err != nil {
+				results <- "ERR " + err.Error()
+				return
+			}
+			var r protocol.TaskLeaseResult
+			_ = json.Unmarshal(raw, &r)
+			results <- r.Task.ID
+		}()
+	}
+	for core.WaiterCount(e.c.Waits) < 2 {
+		time.Sleep(2 * time.Millisecond)
+	}
+	ids := e.createPool(1)
+	for i := 0; i < 2; i++ {
+		select {
+		case got := <-results:
+			if got != ids[0] {
+				t.Fatalf("result %d = %q, want %s", i, got, ids[0])
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("second request kept waiting despite the idempotency record")
+		}
+	}
+}
+
+// 幂等重放出的最终 NO_TASK_AVAILABLE 原样返回，不再进入等待循环（§5.6）。
+func TestE05_ReplayedNoTaskReturnsImmediately(t *testing.T) {
+	e := newP7(t, 1)
+	e.c.Mutator = &idemMutator{c: e.c}
+	a := e.agent(0)
+	params := map[string]any{"next": true, "wait_s": 1, "request_id": "op-2"}
+	if _, err := e.call(e.ctx, a, protocol.MethodTasksClaim, params); p7Code(err) != protocol.CodeNoTaskAvailable {
+		t.Fatalf("first: %v", err)
+	}
+	e.createPool(1) // 现在有可领事项，但重放必须返回已缓存的结果
+	start := time.Now()
+	_, err := e.call(e.ctx, a, protocol.MethodTasksClaim, params)
+	if p7Code(err) != protocol.CodeNoTaskAvailable || time.Since(start) > 500*time.Millisecond {
+		t.Fatalf("replay: %v after %v", err, time.Since(start))
 	}
 }
