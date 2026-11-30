@@ -29,7 +29,9 @@ func artifactService(env *Env) (*artifacts.Service, error) {
 	return env.Services.Artifacts, nil
 }
 
-func validateArtifactsBegin(_ *Env, p *protocol.ArtifactsBeginParams) error { return artifacts.ValidateBegin(p) }
+func validateArtifactsBegin(_ *Env, p *protocol.ArtifactsBeginParams) error {
+	return artifacts.ValidateBegin(p)
+}
 
 func validateArtifactsChunk(env *Env, p *protocol.ArtifactsChunkParams) error {
 	_, err := artifacts.ValidateChunk(env.Config, p)
