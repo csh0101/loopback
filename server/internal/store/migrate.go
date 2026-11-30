@@ -53,6 +53,10 @@ var migrations = []migration{
 		`CREATE UNIQUE INDEX exchanges_open ON exchanges(item_seq) WHERE answer IS NULL AND withdrawn = 0`,
 		`CREATE INDEX uploads_item ON uploads(item_seq)`,
 	)},
+	// v3（AM-006 P01-3）：成果作废时间，P09 据此在撤销窗口之后物理删除（§5.7、§13.3）。NULL 表示未作废。
+	{name: "v3 artifacts.orphaned_at", up: execAll(
+		`ALTER TABLE artifacts ADD COLUMN orphaned_at TEXT`,
+	)},
 }
 
 // schemaV1 覆盖 SPEC §4 的全部实体，另加 agent_events（§6.7）、uploads（§13.1）、file_deletions（§13.4）。
@@ -335,7 +339,7 @@ var schemaV1 = []string{
 // 任一步失败整体回滚，返回包装 ErrMigration 的错误。首次创建时写入 Meta 初始值（§4.1.12、§4.2）。
 func migrate(ctx context.Context, c *sql.Conn, migs []migration, from int) (err error) {
 	if _, err := c.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return fmt.Errorf("%w: begin: %v", ErrMigration, mapErr(err))
+		return fmt.Errorf("%w: begin: %w", ErrMigration, mapErr(err))
 	}
 	defer func() {
 		if err != nil {
@@ -344,12 +348,12 @@ func migrate(ctx context.Context, c *sql.Conn, migs []migration, from int) (err 
 	}()
 	for i := from; i < len(migs); i++ {
 		if err := migs[i].up(ctx, c); err != nil {
-			return fmt.Errorf("%w: migration %d (%s): %v", ErrMigration, i+1, migs[i].name, mapErr(err))
+			return fmt.Errorf("%w: migration %d (%s): %w", ErrMigration, i+1, migs[i].name, mapErr(err))
 		}
 	}
 	target := len(migs)
 	if _, err := c.ExecContext(ctx, "PRAGMA user_version = "+strconv.Itoa(target)); err != nil {
-		return fmt.Errorf("%w: user_version: %v", ErrMigration, err)
+		return fmt.Errorf("%w: user_version: %w", ErrMigration, mapErr(err))
 	}
 	defaults := [][2]string{
 		{MetaInstanceID, "inst_" + ulid.Make().String()},
@@ -358,15 +362,15 @@ func migrate(ctx context.Context, c *sql.Conn, migs []migration, from int) (err 
 	}
 	for _, kv := range defaults {
 		if _, err := c.ExecContext(ctx, `INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`, kv[0], kv[1]); err != nil {
-			return fmt.Errorf("%w: meta: %v", ErrMigration, mapErr(err))
+			return fmt.Errorf("%w: meta: %w", ErrMigration, mapErr(err))
 		}
 	}
 	if _, err := c.ExecContext(ctx, `INSERT INTO meta(key, value) VALUES (?, ?)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, MetaSchemaVersion, strconv.Itoa(target)); err != nil {
-		return fmt.Errorf("%w: meta: %v", ErrMigration, mapErr(err))
+		return fmt.Errorf("%w: meta: %w", ErrMigration, mapErr(err))
 	}
 	if _, err := c.ExecContext(ctx, "COMMIT"); err != nil {
-		return fmt.Errorf("%w: commit: %v", ErrMigration, mapErr(err))
+		return fmt.Errorf("%w: commit: %w", ErrMigration, mapErr(err))
 	}
 	return nil
 }

@@ -82,6 +82,8 @@ func NewServerWith(opts Options, ex ServerExtras) (Server, error) {
 	if s.maxLine <= 0 {
 		s.maxLine = DefaultMaxLineBytes
 	}
+	// rpc.max_line_bytes 只约束接收；发出的行不超过协议默认值 1 MiB（§6.1、AM-006 P06-4）。
+	s.maxOut = min(s.maxLine, DefaultMaxLineBytes)
 	s.subBuffer = opts.Config.RPCSubscriberBuffer
 	if s.subBuffer <= 0 {
 		s.subBuffer = 1000
@@ -100,7 +102,8 @@ type server struct {
 	idle      time.Duration
 	selfUID   uint32
 	maxConns  int
-	maxLine   int
+	maxLine   int // 接收的单行上限（rpc.max_line_bytes）
+	maxOut    int // 发出的单行上限：min(rpc.max_line_bytes, 1 MiB)
 	subBuffer int
 	limiter   *RateLimiter
 	perClient *connLimiter
@@ -436,7 +439,7 @@ func (cs *connState) handle(line []byte) bool {
 }
 
 // reply 写一个回复信封，返回实际回复的错误码（成功时为空）与是否必须断开连接。
-// 成功结果超过 rpc.max_line_bytes 时改为 INTERNAL；连错误信封都放不下（例如请求 id 本身过长）时，
+// 成功结果超过发出上限 min(rpc.max_line_bytes, 1 MiB) 时改为 INTERNAL；连错误信封都放不下（例如请求 id 本身过长）时，
 // 写一个固定大小的错误信封再断开（§6.1 MUST NOT 发出超限的行）。
 func (cs *connState) reply(id string, result json.RawMessage, e *protocol.Error) (protocol.ErrorCode, bool) {
 	var resp protocol.Response
@@ -445,13 +448,13 @@ func (cs *connState) reply(id string, result json.RawMessage, e *protocol.Error)
 	} else {
 		resp = protocol.Response{V: protocol.Version, ID: id, OK: true, Result: result}
 	}
-	b, err := encodeFrame(resp, cs.s.maxLine)
+	b, err := encodeFrame(resp, cs.s.maxOut)
 	if err != nil {
 		cs.s.log.Error("回复无法发送", "conn", cs.info.ID, "err", err)
 		var perr *protocol.Error
 		if errors.Is(err, ErrFrameTooLarge) {
 			perr = protocol.NewError(protocol.CodeInternal, "响应过大")
-			b, err = encodeFrame(protocol.ErrorResponse(id, perr), cs.s.maxLine)
+			b, err = encodeFrame(protocol.ErrorResponse(id, perr), cs.s.maxOut)
 		}
 		if err != nil || perr == nil {
 			b = []byte(`{"v":1,"id":"","ok":false,"error":{"code":"INTERNAL","message":"响应过大","retryable":false}}` + "\n")
@@ -471,7 +474,7 @@ func (cs *connState) reply(id string, result json.RawMessage, e *protocol.Error)
 }
 
 func (cs *connState) write(b []byte) error {
-	if len(b)-1 > cs.s.maxLine {
+	if len(b)-1 > cs.s.maxOut {
 		return ErrFrameTooLarge
 	}
 	cs.writeMu.Lock()
@@ -550,7 +553,7 @@ func (k *connSink) run(ctx context.Context) {
 }
 
 func (k *connSink) writeEvent(ev protocol.Event) bool {
-	b, err := encodeFrame(ev, k.cs.s.maxLine)
+	b, err := encodeFrame(ev, k.cs.s.maxOut)
 	if err != nil {
 		// §6.1：服务端 MUST NOT 发出超限的行；分片由订阅实现负责。
 		k.cs.s.log.Error("事件无法发送", "conn", k.cs.info.ID, "event", string(ev.Event), "err", err)
@@ -654,6 +657,9 @@ var diagTryLock = platform.TryLock
 // DiagExitCode 是诊断目录本身也不安全时 loopbackd 的退出码（AM-003）。
 const DiagExitCode = 78
 
+// ErrDiagBusy 表示另一个实例持有诊断锁。
+var ErrDiagBusy = errors.New("rpc: 诊断通道已被其他实例占用")
+
 // ErrDiagUnsafe 表示诊断目录没通过校验（AM-003）：调用方把原因写到 stderr，并以 DiagExitCode 退出。
 var ErrDiagUnsafe = errors.New("rpc: 诊断目录不安全")
 
@@ -742,7 +748,7 @@ func BindDiag(dir string, uid int) (*BoundSocket, error) {
 		return nil, fmt.Errorf("rpc: 无法对诊断锁加锁: %w", err)
 	}
 	if !acquired {
-		return nil, fmt.Errorf("rpc: 诊断通道已被其他实例占用")
+		return nil, ErrDiagBusy
 	}
 	ln, err := bindSocket(paths.Socket)
 	if err != nil {
@@ -783,6 +789,9 @@ func listenSocket(path string, fallbackDir bool) (*net.UnixListener, error) {
 	return bindSocket(path)
 }
 
+// ErrSocketInUse 表示该路径已有活动监听器（SPEC §16 F7、AM-009）。
+var ErrSocketInUse = errors.New("socket 正被另一个进程使用")
+
 // bindSocket 删除残留的 socket（不是 socket 的同名文件不删）并绑定，随后把权限设为 0600（SPEC §6.1、§17.2）。
 // 调用方负责在此之前校验目录并持有单实例锁。
 func bindSocket(path string) (*net.UnixListener, error) {
@@ -790,7 +799,19 @@ func bindSocket(path string) (*net.UnixListener, error) {
 		if fi.Mode()&os.ModeSocket == 0 {
 			return nil, fmt.Errorf("rpc: %s 已存在且不是 socket", path)
 		}
-		if err := os.Remove(path); err != nil {
+		// 不同数据目录的实例可能共享显式 socket 路径（SPEC §16 F7、AM-009）。
+		conn, err := net.DialTimeout("unix", path, 200*time.Millisecond)
+		switch {
+		case err == nil:
+			_ = conn.Close()
+			return nil, fmt.Errorf("%w：%s", ErrSocketInUse, path)
+		case errors.Is(err, syscall.ECONNREFUSED):
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+		case errors.Is(err, os.ErrNotExist):
+			// 路径已消失，直接绑定。
+		default:
 			return nil, err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

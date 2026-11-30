@@ -698,6 +698,19 @@ func TestP09_ListenReplacesStaleSocketOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if other, err := Listen(path, false); !errors.Is(err, ErrSocketInUse) {
+		if other != nil {
+			other.Close()
+		}
+		ln.Close()
+		t.Fatalf("Listen over active socket = %v, want ErrSocketInUse", err)
+	}
+	conn, err := net.DialTimeout("unix", path, time.Second)
+	if err != nil {
+		ln.Close()
+		t.Fatalf("original socket unavailable: %v", err)
+	}
+	conn.Close()
 	// 模拟残留：关闭但不删除 socket 文件。
 	ln.SetUnlinkOnClose(false)
 	ln.Close()
@@ -1117,8 +1130,8 @@ func TestAM003_DiagChannel(t *testing.T) {
 		t.Fatalf("diag lock not held")
 	}
 	// 第二个实例拿不到锁，也不会删掉正在用的 socket。
-	if _, err := BindDiag(dir, uid); err == nil {
-		t.Fatalf("second BindDiag succeeded")
+	if _, err := BindDiag(dir, uid); !errors.Is(err, ErrDiagBusy) {
+		t.Fatalf("second BindDiag = %v, want ErrDiagBusy", err)
 	}
 	if _, err := os.Lstat(b.Path()); err != nil {
 		t.Fatalf("socket removed by loser: %v", err)

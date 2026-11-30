@@ -956,19 +956,23 @@ func (t *writeTx) UpdateLease(l *Lease) error {
 // ---- Artifact / Upload ----
 
 const artifactCols = `id, item_seq, round, claim_gen, uploader_client_id, name, size, sha256, uti, exec_bit,
-	open_policy, stored_path, state, missing, created_at`
+	open_policy, stored_path, state, missing, created_at, orphaned_at`
 
 func scanArtifact(r scanner) (*Artifact, error) {
 	var a Artifact
+	var orphaned sql.NullString
 	var execBit, missing int
 	var created string
 	if err := r.Scan(&a.ID, &a.ItemSeq, &a.Round, &a.ClaimGen, &a.UploaderClientID, &a.Name, &a.Size, &a.SHA256, &a.UTI,
-		&execBit, &a.OpenPolicy, &a.StoredPath, &a.State, &missing, &created); err != nil {
+		&execBit, &a.OpenPolicy, &a.StoredPath, &a.State, &missing, &created, &orphaned); err != nil {
 		return nil, mapErr(err)
 	}
 	a.ExecBit, a.Missing = execBit != 0, missing != 0
 	var err error
 	if a.CreatedAt, err = parseTime(created); err != nil {
+		return nil, err
+	}
+	if a.OrphanedAt, err = parseTimePtr(orphaned); err != nil {
 		return nil, err
 	}
 	return &a, nil
@@ -1031,9 +1035,9 @@ func (t *readTx) PendingBytes(clientID string) (int64, error) {
 
 // InsertArtifact 插入成果记录（SPEC §13.3 第 3 步）。
 func (t *writeTx) InsertArtifact(a *Artifact) error {
-	if _, err := t.q.ExecContext(t.ctx, `INSERT INTO artifacts(`+artifactCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	if _, err := t.q.ExecContext(t.ctx, `INSERT INTO artifacts(`+artifactCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		a.ID, a.ItemSeq, a.Round, a.ClaimGen, a.UploaderClientID, a.Name, a.Size, a.SHA256, a.UTI, boolInt(a.ExecBit),
-		string(a.OpenPolicy), a.StoredPath, string(a.State), boolInt(a.Missing), fmtTime(a.CreatedAt)); err != nil {
+		string(a.OpenPolicy), a.StoredPath, string(a.State), boolInt(a.Missing), fmtTime(a.CreatedAt), timeArg(a.OrphanedAt)); err != nil {
 		return mapErr(err)
 	}
 	t.changes.MarkItem(a.ItemSeq)
@@ -1044,8 +1048,8 @@ func (t *writeTx) InsertArtifact(a *Artifact) error {
 func (t *writeTx) UpdateArtifact(a *Artifact) error {
 	res, err := t.q.ExecContext(t.ctx, `UPDATE artifacts SET item_seq = ?, round = ?, claim_gen = ?, uploader_client_id = ?,
 		name = ?, size = ?, sha256 = ?, uti = ?, exec_bit = ?, open_policy = ?, stored_path = ?, state = ?, missing = ?,
-		created_at = ? WHERE id = ?`, a.ItemSeq, a.Round, a.ClaimGen, a.UploaderClientID, a.Name, a.Size, a.SHA256, a.UTI,
-		boolInt(a.ExecBit), string(a.OpenPolicy), a.StoredPath, string(a.State), boolInt(a.Missing), fmtTime(a.CreatedAt), a.ID)
+		created_at = ?, orphaned_at = ? WHERE id = ?`, a.ItemSeq, a.Round, a.ClaimGen, a.UploaderClientID, a.Name, a.Size, a.SHA256, a.UTI,
+		boolInt(a.ExecBit), string(a.OpenPolicy), a.StoredPath, string(a.State), boolInt(a.Missing), fmtTime(a.CreatedAt), timeArg(a.OrphanedAt), a.ID)
 	if err := affected(res, err); err != nil {
 		return err
 	}

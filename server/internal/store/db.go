@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	"modernc.org/sqlite"
@@ -86,7 +88,7 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 		opts.BackupDir = filepath.Join(filepath.Dir(opts.Path), "backups")
 	}
 	if err := os.MkdirAll(filepath.Dir(opts.Path), 0o700); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
+		return nil, openFailure(err)
 	}
 	target := len(migs)
 
@@ -103,12 +105,18 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 		// 先以 0600 建空文件：SQLite 按主文件的权限创建 -wal、-shm（§17.2 数据只给本用户读写）。空文件即空库。
 		f, err := os.OpenFile(opts.Path, os.O_RDWR|os.O_CREATE, 0o600)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
+			return nil, openFailure(err)
 		}
 		f.Close()
 	}
 	// §17.2：数据文件只给本用户读写；已有文件也收紧（尽力而为，-wal/-shm 随主文件权限创建）。
 	_ = os.Chmod(opts.Path, 0o600)
+	// 确认本用户能以读写方式打开：否则 SQLite 会静默退化为只读（例如文件属于 root），直到第一次写才失败（AM-006 P01-2）。
+	if f, err := os.OpenFile(opts.Path, os.O_RDWR|syscall.O_NONBLOCK, 0); err != nil {
+		return nil, openFailure(err)
+	} else {
+		f.Close()
+	}
 	wdsn, err := dsn(opts.Path, false)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
@@ -124,7 +132,7 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 	wconn, err := wdb.Conn(ctx)
 	if err != nil {
 		wdb.Close()
-		return nil, fmt.Errorf("%w: %v", ErrCorrupt, mapErr(err))
+		return nil, openFailure(err)
 	}
 	fail := func(e error) (Store, error) {
 		wconn.Close()
@@ -136,7 +144,10 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 		if !fresh {
 			// §13.2：迁移前用 VACUUM INTO 生成一致备份（包括 WAL 中尚未 checkpoint 的事务）。
 			if _, err := backupConsistent(ctx, wconn, opts.BackupDir, version, opts.Now()); err != nil {
-				return fail(fmt.Errorf("%w: backup before migration: %v", ErrMigration, err))
+				if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+					err = fmt.Errorf("%w: %w", ErrFull, err)
+				}
+				return fail(fmt.Errorf("%w: backup before migration: %w", ErrMigration, err))
 			}
 		}
 		if err := migrate(ctx, wconn, migs, version); err != nil {
@@ -145,8 +156,17 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 	}
 
 	var mode string
-	if err := wconn.QueryRowContext(ctx, "PRAGMA journal_mode=WAL").Scan(&mode); err != nil || mode != "wal" {
-		return fail(fmt.Errorf("%w: journal_mode=%q: %v", ErrCorrupt, mode, err))
+	if err := wconn.QueryRowContext(ctx, "PRAGMA journal_mode=WAL").Scan(&mode); err != nil {
+		return fail(openFailure(fmt.Errorf("journal_mode: %w", err)))
+	} else if mode != "wal" {
+		return fail(fmt.Errorf("%w: journal_mode=%q", ErrCorrupt, mode))
+	}
+	// 写入检查：目录不可写（建不了 -wal、-shm）、只读挂载等情况下取不到写锁（AM-006 P01-2）。
+	if _, err := wconn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return fail(openFailure(fmt.Errorf("write check: %w", err)))
+	}
+	if _, err := wconn.ExecContext(ctx, "ROLLBACK"); err != nil {
+		return fail(openFailure(fmt.Errorf("write check: %w", err)))
 	}
 
 	rdsn, err := dsn(opts.Path, true)
@@ -161,7 +181,7 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 	rdb.SetMaxIdleConns(4)
 	if err := rdb.PingContext(ctx); err != nil {
 		rdb.Close()
-		return fail(fmt.Errorf("%w: %v", ErrCorrupt, mapErr(err)))
+		return fail(openFailure(err))
 	}
 	return &sqlStore{opts: opts, wdb: wdb, wconn: wconn, rdb: rdb, sem: make(chan struct{}, 1)}, nil
 }
@@ -169,11 +189,21 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 // probe 以只读方式打开数据库做 PRAGMA quick_check，返回 user_version 以及是否为全新的空库（SPEC §16 F8、§13.2）。
 // 只读连接不会写主文件（关闭时也不会把 WAL checkpoint 回主文件），所以损坏或版本过新的文件保持原样。
 func probe(ctx context.Context, path string, target int) (version int, fresh bool, err error) {
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+	fi, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
 		return 0, true, nil
 	} else if err != nil {
-		return 0, false, fmt.Errorf("%w: %v", ErrCorrupt, err)
+		return 0, false, openFailure(err)
 	}
+	if !fi.Mode().IsRegular() {
+		return 0, false, fmt.Errorf("%w: %s is not a regular file", ErrUnavailable, path)
+	}
+	// 先确认本用户能读这个文件：权限不足不是损坏（AM-006 P01-2）。
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, false, openFailure(err)
+	}
+	f.Close()
 	uri, err := fileURI(path)
 	if err != nil {
 		return 0, false, fmt.Errorf("%w: %v", ErrCorrupt, err)
@@ -189,7 +219,7 @@ func probe(ctx context.Context, path string, target int) (version int, fresh boo
 	db.SetMaxOpenConns(1)
 	rows, err := db.QueryContext(ctx, "PRAGMA quick_check")
 	if err != nil {
-		return 0, false, fmt.Errorf("%w: quick_check: %v", ErrCorrupt, err)
+		return 0, false, openFailure(fmt.Errorf("quick_check: %w", err))
 	}
 	var results []string
 	for rows.Next() {
@@ -414,6 +444,42 @@ func (s *sqlStore) Close() error {
 	s.mu.Unlock()
 	err := errors.Join(s.rdb.Close(), s.wconn.Close(), s.wdb.Close())
 	return err
+}
+
+// openFailure 归类打开阶段的错误（SPEC §16 F8、AM-006 P01-2）：权限不足、路径不可访问、只读文件系统等
+// 非损坏原因包装为 ErrUnavailable，其余包装为 ErrCorrupt。
+// 磁盘满时同时包装 ErrFull（§16 F9），调用方可据此给出「磁盘空间不足」；ctx 取消时保留 ctx 的错误。
+func openFailure(err error) error {
+	mapped := mapErr(err)
+	switch {
+	case errors.Is(mapped, ErrFull):
+		return fmt.Errorf("%w: %w", ErrUnavailable, mapped)
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		return fmt.Errorf("%w: %w: %v", ErrUnavailable, ErrFull, err)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	case unavailableCause(err):
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	return fmt.Errorf("%w: %v", ErrCorrupt, mapped)
+}
+
+// unavailableCause 报告 err 是否属于“无法访问”而不是“文件损坏”。
+func unavailableCause(err error) bool {
+	for _, e := range []error{fs.ErrPermission, syscall.ENOTDIR, syscall.ELOOP, syscall.EROFS, syscall.ENAMETOOLONG} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	var se *sqlite.Error
+	if errors.As(err, &se) {
+		switch se.Code() & 0xff {
+		case sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_PERM, sqlite3.SQLITE_AUTH, sqlite3.SQLITE_READONLY,
+			sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED:
+			return true
+		}
+	}
+	return false
 }
 
 // mapErr 把驱动错误折算为本包的哨兵错误（SPEC §16 F8、F9）：
