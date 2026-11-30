@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/csh0101/loopback/server/internal/cli"
 )
@@ -51,7 +53,7 @@ func (p *parsedArgs) list(name string) []string { return p.values[name] }
 func (p *parsedArgs) flag(name string) bool { return p.bools[name] }
 
 // parseArgs 解析命令自己的参数（全局参数已由 cli 取走，§7.1）。
-// 支持 `--name VALUE` 与 `--name=VALUE`；字符串值原样接受（可以以 - 开头）；`--` 之后全部是位置参数。
+// 支持 `--name VALUE` 与 `--name=VALUE`；以 - 开头的值使用等号传入；`--` 之后全部是位置参数。
 // 未知参数、缺值、重复的单值参数都是用法错误（§7.3 退出码 1）。
 func parseArgs(args []string, specs []flagSpec, maxPositional int) (*parsedArgs, error) {
 	byName := make(map[string]flagSpec, len(specs))
@@ -93,7 +95,7 @@ func parseArgs(args []string, specs []flagSpec, maxPositional int) (*parsedArgs,
 			if hasInline {
 				v = inline
 			} else {
-				if i+1 >= len(args) {
+				if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
 					return nil, cli.UsageErrorf("%s 需要一个值", name)
 				}
 				i++
@@ -111,6 +113,28 @@ func parseArgs(args []string, specs []flagSpec, maxPositional int) (*parsedArgs,
 		return nil, cli.UsageErrorf("多余的参数：%s", strings.Join(p.positional[maxPositional:], " "))
 	}
 	return p, nil
+}
+
+// validateText checks the service's normalized length without altering the RPC payload.
+// Questions and submissions retain their original whitespace and use raw length.
+func (p *parsedArgs) validateText(name string, min, max int, raw bool) error {
+	for _, value := range p.list(name) {
+		visible := strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) && !unicode.IsSpace(r) {
+				return -1
+			}
+			return r
+		}, value)
+		normalized := strings.Join(strings.Fields(visible), " ")
+		length := utf8.RuneCountInString(normalized)
+		if raw {
+			length = utf8.RuneCountInString(value)
+		}
+		if length < min || length > max || (min > 0 && normalized == "") {
+			return cli.UsageErrorf("%s 需要 %d–%d 个字符", name, min, max)
+		}
+	}
+	return nil
 }
 
 // isNumber 让 `-1` 这样的负数作为位置参数（交给后续校验报错），而不是当成未知参数。

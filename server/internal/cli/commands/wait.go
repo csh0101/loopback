@@ -69,7 +69,7 @@ func runTasksNext(ctx context.Context, c *cli.Context, args []string) error {
 		if err := s.mutate(ctx, protocol.MethodTasksClaim, params, &res); err != nil {
 			return err
 		}
-		return c.EmitTaskLease(res)
+		return emitTaskLease(c, res)
 	}
 
 	id := s.nextID()
@@ -82,7 +82,7 @@ func runTasksNext(ctx context.Context, c *cli.Context, args []string) error {
 		opt := cli.CallOptions{Timeout: remainingOrZero(deadline) + waitMargin, RequestID: id}
 		err := s.tr.Call(ctx, protocol.MethodTasksClaim, params, &res, opt)
 		if err == nil {
-			return c.EmitTaskLease(res)
+			return emitTaskLease(c, res)
 		}
 		var perr *protocol.Error
 		if errors.As(err, &perr) {
@@ -135,7 +135,7 @@ func reconnectPause(ctx context.Context, deadline time.Time) bool {
 	case <-ctx.Done():
 		return true
 	case <-t.C:
-		return false
+		return !now().Before(deadline)
 	}
 }
 
@@ -169,7 +169,7 @@ func runTasksWait(ctx context.Context, c *cli.Context, args []string) error {
 		}
 		params.TaskID, params.Lease = strPtr(id), strPtr(lease)
 		if !p.has("--after") {
-			return cli.UsageError("--task 需要 --after CURSOR（取 tasks ask 或 tasks submit 输出的 CURSOR=）")
+			return cli.UsageError("--task 需要 --after CURSOR（取领取、提问或提交时输出的 CURSOR=）")
 		}
 		after, err := parseNonNegInt("--after", p.str("--after"))
 		if err != nil {

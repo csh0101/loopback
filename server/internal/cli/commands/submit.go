@@ -30,6 +30,7 @@ const maxChunkBytes = (maxLineBytes - config.ChunkLineReserve) / 4 * 3
 
 // LocalArtifact 是本地检查过的一个成果文件（SPEC §7.2 `--artifact`）。
 type LocalArtifact struct {
+	identity fs.FileInfo
 	Arg      string // 命令行上给的路径
 	Resolved string // 解析符号链接后的最终目标
 	Name     string // 上报的文件名：命令行路径的 basename（服务端再做规范化，§4.2）
@@ -57,7 +58,12 @@ func InspectArtifact(path string) (LocalArtifact, error) {
 		resolved = abs
 	}
 	a.Resolved = resolved
-	f, err := openRegular(resolved, path)
+	return inspectResolved(a)
+}
+
+func inspectResolved(a LocalArtifact) (LocalArtifact, error) {
+	path := a.Arg
+	f, err := openRegular(a.Resolved, path)
 	if err != nil {
 		return a, err
 	}
@@ -66,11 +72,15 @@ func InspectArtifact(path string) (LocalArtifact, error) {
 	if err != nil {
 		return a, cli.UsageErrorf("无法读取成果文件 %s：%v", path, err)
 	}
+	if a.identity != nil && !os.SameFile(a.identity, st) {
+		return a, cli.UsageErrorf("成果文件在重传前被替换：%s", path)
+	}
 	h := sha256.New()
 	n, err := io.Copy(h, f)
 	if err != nil {
 		return a, cli.UsageErrorf("无法读取成果文件 %s：%v", path, err)
 	}
+	a.identity = st
 	a.Size = n
 	a.SHA256 = hex.EncodeToString(h.Sum(nil))
 	a.ExecBit = st.Mode().Perm()&0o111 != 0
@@ -86,7 +96,7 @@ func openRegular(resolved, arg string) (*os.File, error) {
 	if !st.Mode().IsRegular() {
 		return nil, cli.UsageErrorf("成果必须是普通文件：%s（%s）", arg, fileKind(st.Mode()))
 	}
-	f, err := os.OpenFile(resolved, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := os.OpenFile(resolved, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, cli.UsageErrorf("无法打开成果文件 %s：%v", arg, err)
 	}
@@ -140,15 +150,18 @@ type errChanged struct{ msg string }
 
 func (e *errChanged) Error() string { return e.msg }
 
-// retryableUpload 判断一次上传失败是否属于 AM-011 的“校验失败、从头重传”：
-// commit 返回 ARTIFACT_INVALID，或本地在上传过程中发现文件被改动。
+// Only a commit rejection qualifies for the AM-011 server-side retry.
+type commitInvalid struct{ error }
+
+func (e *commitInvalid) Unwrap() error { return e.error }
+
 func retryableUpload(err error) bool {
 	var ch *errChanged
 	if errors.As(err, &ch) {
 		return true
 	}
-	var pe *protocol.Error
-	return errors.As(err, &pe) && pe.Code == protocol.CodeArtifactInvalid
+	var invalid *commitInvalid
+	return errors.As(err, &invalid)
 }
 
 // uploadWithRetry 上传第 i 个文件（§6.5.2、AM-011）：commit 校验失败时，重新读文件、重新计算 sha256，
@@ -158,7 +171,7 @@ func uploadWithRetry(ctx context.Context, s *session, task protocol.Id, lease st
 	beginID, chunkID, commitID, _ := SubmitRequestIDs(s.op)
 	for attempt := 0; ; attempt++ {
 		if attempt > 0 {
-			again, err := InspectArtifact(a.Arg)
+			again, err := inspectResolved(a)
 			if err != nil {
 				return "", err
 			}
@@ -193,6 +206,9 @@ func runTasksSubmit(ctx context.Context, c *cli.Context, args []string) error {
 	}
 	if !p.has("--summary") || p.str("--summary") == "" {
 		return cli.UsageError("需要 --summary")
+	}
+	if err := p.validateText("--summary", 1, 2000, true); err != nil {
+		return err
 	}
 	var files []LocalArtifact
 	for _, path := range p.list("--artifact") {
@@ -242,6 +258,10 @@ func upload(ctx context.Context, s *session, task protocol.Id, lease string, a L
 	}
 	defer f.Close()
 
+	st, err := f.Stat()
+	if err != nil || !os.SameFile(a.identity, st) || a.ExecBit != (st.Mode().Perm()&0111 != 0) {
+		return "", cli.UsageErrorf("成果文件在上传前被替换或权限改变：%s", a.Arg)
+	}
 	var begin protocol.ArtifactsBeginResult
 	if err := s.mutateID(ctx, beginID, protocol.MethodArtifactsBegin, protocol.ArtifactsBeginParams{
 		TaskID: task, Lease: lease, Name: a.Name, Size: a.Size, SHA256: a.SHA256, ExecBit: a.ExecBit,
@@ -277,13 +297,17 @@ func upload(ctx context.Context, s *session, task protocol.Id, lease string, a L
 				Err: fmt.Errorf("服务端已收到 %d 字节，与已发送的 %d 字节不一致：%s", res.Received, offset, a.Arg)}
 		}
 	}
-	if extra, _ := f.Read(buf[:1]); extra > 0 || hex.EncodeToString(h.Sum(nil)) != a.SHA256 {
+	if extra, readErr := f.Read(buf[:1]); extra > 0 || readErr != io.EOF || hex.EncodeToString(h.Sum(nil)) != a.SHA256 {
 		return "", &errChanged{fmt.Sprintf("成果文件在上传过程中被改动：%s", a.Arg)}
 	}
 	var commit protocol.ArtifactsCommitResult
 	if err := s.mutateID(ctx, commitID, protocol.MethodArtifactsCommit, protocol.ArtifactsCommitParams{
 		UploadID: begin.UploadID, Lease: lease,
 	}, &commit); err != nil {
+		var pe *protocol.Error
+		if errors.As(err, &pe) && pe.Code == protocol.CodeArtifactInvalid {
+			return "", &commitInvalid{err}
+		}
 		return "", err
 	}
 	return commit.ArtifactID, nil

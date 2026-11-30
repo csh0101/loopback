@@ -4,8 +4,12 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/csh0101/loopback/server/internal/cli"
 	"github.com/csh0101/loopback/server/internal/protocol"
@@ -86,6 +90,8 @@ var resumeSpecs = []flagSpec{
 	{"--cwd", flagString},
 }
 
+var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+
 // parseResume 组装 Resume（§8.3）。只做本地的格式检查，完整校验在服务端（BAD_REQUEST field=resume）。
 func parseResume(p *parsedArgs) (*protocol.Resume, error) {
 	tmpl, sid, cwd := p.str("--resume-template"), p.str("--session-id"), p.str("--cwd")
@@ -100,8 +106,20 @@ func parseResume(p *parsedArgs) (*protocol.Resume, error) {
 	default:
 		return nil, cli.UsageErrorf("--resume-template 只接受 cindy、claude-code、codex：%q", tmpl)
 	}
-	if sid == "" {
-		return nil, cli.UsageError("--resume-template 需要 --session-id")
+	if !sessionIDPattern.MatchString(sid) {
+		return nil, cli.UsageError("--session-id 需要 1–128 个字母、数字或 ._:-")
+	}
+	if strings.IndexFunc(cwd, unicode.IsControl) >= 0 {
+		return nil, cli.UsageError("--cwd 不允许控制字符")
+	}
+	if protocol.ResumeTemplate(tmpl) != protocol.ResumeCindy {
+		if !filepath.IsAbs(cwd) {
+			return nil, cli.UsageError("--cwd 需要绝对目录路径")
+		}
+		st, err := os.Stat(cwd)
+		if err != nil || !st.IsDir() {
+			return nil, cli.UsageError("--cwd 必须是已存在的目录")
+		}
 	}
 	r := &protocol.Resume{Template: protocol.ResumeTemplate(tmpl), SessionID: sid}
 	if p.has("--cwd") {
@@ -156,7 +174,7 @@ func writeTask(w io.Writer, t protocol.TaskView) {
 	fmt.Fprintf(w, "%s %s\n", t.ID, clean(t.Title))
 	fmt.Fprintf(w, "state=%s round=%d\n", t.State, t.Round)
 	if t.Summary != "" {
-		fmt.Fprintln(w, clean(t.Summary))
+		fmt.Fprintf(w, "summary: %s\n", clean(t.Summary))
 	}
 	if len(t.UntrustedFields) > 0 {
 		fields := make([]string, len(t.UntrustedFields))
@@ -165,6 +183,13 @@ func writeTask(w io.Writer, t protocol.TaskView) {
 		}
 		fmt.Fprintf(w, "untrusted_fields=%s\n", strings.Join(fields, ","))
 	}
+}
+
+func emitTaskLease(c *cli.Context, res protocol.TaskLeaseResult) error {
+	return c.Emit(res, func(w io.Writer) {
+		writeTask(w, res.Task)
+		fmt.Fprintf(w, "%s%d\n%s%s\n%s%s\n", CursorLinePrefix, res.Cursor, cli.TaskLinePrefix, res.Task.ID, cli.LeaseLinePrefix, res.Lease)
+	})
 }
 
 // writeTaskDetail 输出 tasks get 的详细内容：计划、问答、返工意见、上一轮提交（§6.4 TaskView、§8.2 第 6 条）。

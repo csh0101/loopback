@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"unicode/utf8"
 
 	"github.com/csh0101/loopback/server/internal/cli"
 	"github.com/csh0101/loopback/server/internal/protocol"
@@ -34,6 +35,9 @@ func runItemsPush(ctx context.Context, c *cli.Context, args []string) error {
 	}
 	if err := requireSource(c); err != nil {
 		return err
+	}
+	if utf8.RuneCountInString(p.str("--ref")) > 128 {
+		return cli.UsageError("--ref 最多 128 个字符")
 	}
 	if p.str("--ref") == "" {
 		return cli.UsageError("需要 --ref")
@@ -76,6 +80,9 @@ func runSourcesReport(ctx context.Context, c *cli.Context, args []string) error 
 	}
 	if err := requireSource(c); err != nil {
 		return err
+	}
+	if utf8.RuneCountInString(p.str("--message")) > 200 {
+		return cli.UsageError("--message 最多 200 个字符")
 	}
 	st := protocol.ReportStatus(p.str("--status"))
 	switch st {

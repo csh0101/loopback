@@ -111,3 +111,71 @@ func TestAM011_CommitInvalidTwiceFails(t *testing.T) {
 		t.Fatalf("ARTIFACT_TOO_LARGE 发出了 %d 个请求，期望 1 个", n)
 	}
 }
+
+func TestBeginAndChunkInvalidAreFinal(t *testing.T) {
+	for _, method := range []protocol.Method{protocol.MethodArtifactsBegin, protocol.MethodArtifactsChunk} {
+		t.Run(string(method), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "notes")
+			if err := os.WriteFile(path, []byte("report"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			srv := newServer(t, func(r record) reply {
+				if r.req.Method == method {
+					return reply{err: protocol.NewError(protocol.CodeArtifactInvalid, "invalid")}
+				}
+				return reply{result: protocol.ArtifactsBeginResult{UploadID: "up", ChunkBytes: 4}}
+			})
+			exit, _, stderr := run(t, srv.env(t), "tasks", "submit", "1", "--lease=L", "--summary=--summary", "--artifact="+path)
+			if exit != protocol.ExitOther || firstLine(stderr) != "error: ARTIFACT_INVALID" || len(srv.methods(protocol.MethodArtifactsBegin)) != 1 {
+				t.Fatalf("exit=%d stderr=%s", exit, stderr)
+			}
+		})
+	}
+}
+
+func TestRetryRejectsReplacedFile(t *testing.T) {
+	dir := t.TempDir()
+	path, replacement := filepath.Join(dir, "notes"), filepath.Join(dir, "new")
+	for _, p := range []string{path, replacement} {
+		if err := os.WriteFile(p, []byte(p), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := artifactServer(t, 1, func() {
+		if err := os.Rename(replacement, path); err != nil {
+			t.Error(err)
+		}
+	})
+	exit, _, stderr := run(t, srv.env(t), "tasks", "submit", "1", "--lease=L", "--summary=report", "--artifact="+path)
+	if exit != protocol.ExitUsage || firstLine(stderr) != "error: BAD_REQUEST" || len(srv.methods(protocol.MethodArtifactsBegin)) != 1 {
+		t.Fatalf("exit=%d stderr=%s", exit, stderr)
+	}
+}
+
+func TestUploadHonorsFrameLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "large")
+	if err := os.WriteFile(path, make([]byte, maxChunkBytes+1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	srv := newServer(t, func(r record) reply {
+		switch r.req.Method {
+		case protocol.MethodArtifactsBegin:
+			return reply{result: protocol.ArtifactsBeginResult{UploadID: "up", ChunkBytes: 2 * maxLineBytes}}
+		case protocol.MethodArtifactsChunk:
+			data, err := base64.StdEncoding.DecodeString(param[string](t, r, "data"))
+			if err != nil {
+				t.Error(err)
+			}
+			return reply{result: protocol.ArtifactsChunkResult{Received: param[int64](t, r, "offset") + int64(len(data))}}
+		case protocol.MethodArtifactsCommit:
+			return reply{result: protocol.ArtifactsCommitResult{ArtifactID: "art"}}
+		default:
+			return reply{result: protocol.TaskResult{Task: sampleTask("task_007", 1)}}
+		}
+	})
+	exit, _, stderr := run(t, srv.env(t), "tasks", "submit", "7", "--lease=L", "--summary=test", "--artifact="+path)
+	chunks := srv.methods(protocol.MethodArtifactsChunk)
+	if exit != 0 || len(chunks) != 2 || param[int64](t, chunks[1], "offset") != maxChunkBytes {
+		t.Fatalf("exit=%d chunks=%d stderr=%q", exit, len(chunks), stderr)
+	}
+}

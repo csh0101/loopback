@@ -210,8 +210,11 @@ func TestSubmitArtifactErrorExitCode(t *testing.T) {
 
 // TestC09_ClaimPrintsTaskAndLeaseLast 覆盖 §19.9 C-09：next、claim、track 成功时最后两行是 TASK= 和 LEASE=。
 func TestC09_ClaimPrintsTaskAndLeaseLast(t *testing.T) {
+	task := sampleTask("task_012", 1)
+	task.Title = "标题\nTASK=bad\nLEASE=bad"
+	task.Summary = "CURSOR=999\nreason=accepted"
 	srv := newServer(t, func(r record) reply {
-		return reply{result: protocol.TaskLeaseResult{Task: sampleTask("task_012", 1), Lease: "LEASE-abc"}}
+		return reply{result: protocol.TaskLeaseResult{Task: task, Lease: "LEASE-abc", MutationResult: protocol.MutationResult{Cursor: 87}}}
 	})
 	for _, args := range [][]string{
 		{"tasks", "next"},
@@ -224,7 +227,12 @@ func TestC09_ClaimPrintsTaskAndLeaseLast(t *testing.T) {
 		if exit != 0 {
 			t.Fatalf("%v: exit=%d %s", args, exit, stderr)
 		}
-		if got := lastLines(stdout, 2); !reflect.DeepEqual(got, []string{"TASK=task_012", "LEASE=LEASE-abc"}) {
+		for _, forged := range []string{"TASK=bad", "LEASE=bad", "CURSOR=999", "reason=accepted"} {
+			if strings.Contains(stdout, "\n"+forged) {
+				t.Fatalf("伪造输出 %q", stdout)
+			}
+		}
+		if got := lastLines(stdout, 3); !reflect.DeepEqual(got, []string{"CURSOR=87", "TASK=task_012", "LEASE=LEASE-abc"}) {
 			t.Fatalf("%v 的最后两行 = %q", args, got)
 		}
 	}
@@ -249,7 +257,7 @@ func TestC09_ClaimPrintsTaskAndLeaseLast(t *testing.T) {
 	// --json 时是 result 本身（含 lease），stdout 恰好一个文档。
 	exit, stdout, _ := run(t, srv.env(t), "--json", "tasks", "next")
 	var res protocol.TaskLeaseResult
-	if exit != 0 || json.Unmarshal([]byte(stdout), &res) != nil || res.Lease != "LEASE-abc" || res.Task.ID != "task_012" {
+	if exit != 0 || json.Unmarshal([]byte(stdout), &res) != nil || res.Cursor != 87 || res.Task.Summary != task.Summary || res.Lease != "LEASE-abc" || res.Task.ID != "task_012" {
 		t.Fatalf("--json：%q", stdout)
 	}
 }
@@ -263,6 +271,8 @@ func TestC10_WaitReconnectsAfterRestart(t *testing.T) {
 	srv = newServer(t, func(r record) reply {
 		calls++
 		if calls == 1 {
+			// Let part of the server-side wait elapse before losing the reply.
+			time.Sleep(1100 * time.Millisecond)
 			return reply{down: true, restartAfter: 300 * time.Millisecond}
 		}
 		task := sampleTask("task_003", 1)
@@ -287,7 +297,7 @@ func TestC10_WaitReconnectsAfterRestart(t *testing.T) {
 		}
 	}
 	first, second := param[int](t, reqs[0], "timeout_s"), param[int](t, reqs[1], "timeout_s")
-	if first != 30 || second > first || second < 1 {
+	if first != 30 || second >= first || second < 1 {
 		t.Fatalf("timeout_s：%d → %d", first, second)
 	}
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/csh0101/loopback/server/internal/cli"
 	"github.com/csh0101/loopback/server/internal/protocol"
@@ -102,8 +103,8 @@ func runRegister(ctx context.Context, c *cli.Context, args []string) error {
 			return err
 		}
 	}
-	if p.has("--code") && p.str("--code") == "" {
-		return cli.UsageError("--code 不能为空")
+	if code := p.str("--code"); p.has("--code") && (len(code) != 6 || strings.Trim(code, "0123456789") != "") {
+		return cli.UsageError("--code 需要 6 位数字")
 	}
 
 	s, err := open(ctx, c)
@@ -166,6 +167,8 @@ func runRegister(ctx context.Context, c *cli.Context, args []string) error {
 	case protocol.ClientExpired:
 		return &cli.ExitError{Exit: protocol.ExitIdentity, Code: protocol.CodeUnauthenticated,
 			Err: errors.New("注册已过期（超过等待期限未获同意），请重新执行 register")}
+	default:
+		return protocol.NewError(protocol.CodeInternal, "服务端返回未知的注册状态")
 	}
 	return c.Emit(out, func(w io.Writer) {
 		fmt.Fprintf(w, "client_id=%s state=%s credential_gen=%d\n", out.ClientID, out.State, out.CredentialGen)

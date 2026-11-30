@@ -95,7 +95,7 @@ func runTasksClaim(ctx context.Context, c *cli.Context, args []string) error {
 	if err := s.mutate(ctx, protocol.MethodTasksClaim, params, &res); err != nil {
 		return err
 	}
-	return c.EmitTaskLease(res)
+	return emitTaskLease(c, res)
 }
 
 // runTasksGet 实现 `tasks get ID`（SPEC §7.2、§6.5.1 tasks.get）。
@@ -157,6 +157,9 @@ func runTasksPlan(ctx context.Context, c *cli.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := p.validateText("--step", 1, 80, false); err != nil {
+		return err
+	}
 	steps := p.list("--step")
 	if len(steps) < 1 || len(steps) > 20 {
 		return cli.UsageErrorf("计划需要 1–20 个 --step，实际 %d 个", len(steps))
@@ -171,11 +174,17 @@ func runTasksProgress(ctx context.Context, c *cli.Context, args []string) error 
 	if err != nil {
 		return err
 	}
+	if err := p.validateText("--text", 0, 200, false); err != nil {
+		return err
+	}
 	params := protocol.TasksProgressParams{TaskID: id, Lease: lease, Text: optStr(p, "--text")}
 	if p.has("--step") {
 		n, err := parseNonNegInt("--step", p.str("--step"))
 		if err != nil {
 			return err
+		}
+		if n >= 20 {
+			return cli.UsageError("--step 的范围是 0–19")
 		}
 		step := int(n)
 		params.Step = &step
@@ -199,6 +208,12 @@ func runTasksUpdate(ctx context.Context, c *cli.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := p.validateText("--title", 1, 120, false); err != nil {
+		return err
+	}
+	if err := p.validateText("--summary", 0, 500, false); err != nil {
+		return err
+	}
 	params := protocol.TasksUpdateParams{TaskID: id, Lease: lease, Title: optStr(p, "--title"), Summary: optStr(p, "--summary")}
 	if params.Title == nil && params.Summary == nil {
 		return cli.UsageError("需要 --title 或 --summary")
@@ -215,6 +230,12 @@ func runTasksAsk(ctx context.Context, c *cli.Context, args []string) error {
 	}
 	if p.str("--question") == "" {
 		return cli.UsageError("需要 --question")
+	}
+	if err := p.validateText("--question", 1, 1000, true); err != nil {
+		return err
+	}
+	if err := p.validateText("--choice", 1, 40, false); err != nil {
+		return err
 	}
 	params := protocol.TasksAskParams{TaskID: id, Lease: lease, Question: p.str("--question")}
 	if choices := p.list("--choice"); len(choices) > 0 {
@@ -245,6 +266,9 @@ func runTasksRelease(ctx context.Context, c *cli.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := p.validateText("--reason", 0, 200, false); err != nil {
+		return err
+	}
 	return holderCall(ctx, c, protocol.MethodTasksRelease, protocol.TasksReleaseParams{TaskID: id, Lease: lease, Reason: optStr(p, "--reason")})
 }
 
@@ -252,6 +276,12 @@ func runTasksRelease(ctx context.Context, c *cli.Context, args []string) error {
 func runTasksTrack(ctx context.Context, c *cli.Context, args []string) error {
 	p, err := parseArgs(args, withSpecs([]flagSpec{{"--title", flagString}, {"--summary", flagString}}, resumeSpecs), 0)
 	if err != nil {
+		return err
+	}
+	if err := p.validateText("--title", 1, 120, false); err != nil {
+		return err
+	}
+	if err := p.validateText("--summary", 0, 500, false); err != nil {
 		return err
 	}
 	if p.str("--title") == "" {
@@ -271,5 +301,5 @@ func runTasksTrack(ctx context.Context, c *cli.Context, args []string) error {
 	if err := s.mutate(ctx, protocol.MethodTasksTrack, params, &res); err != nil {
 		return err
 	}
-	return c.EmitTaskLease(res)
+	return emitTaskLease(c, res)
 }

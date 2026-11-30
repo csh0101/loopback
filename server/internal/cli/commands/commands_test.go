@@ -223,6 +223,14 @@ func TestUsageErrors(t *testing.T) {
 		{"--source", "ci", "items", "push", "--ref", "k", "--title", "t", "--kind", "x"},
 		{"--source", "ci", "sources", "report", "--status", "bad"},
 		{"status", "extra"},
+		{"tasks", "release", "7", "--lease=L", "--reason=" + strings.Repeat("字", 201)},
+		{"register", "--code=12-456"},
+		{"tasks", "progress", "7", "--lease=L", "--step=20"},
+		{"tasks", "submit", "7", "--lease=L", "--summary=   "},
+		{"tasks", "plan", "7", "--lease=L", "--step="},
+		{"tasks", "track", "--title", "--summary=o"},
+		{"tasks", "next", "--resume-template=codex", "--session-id=ok", "--cwd=."},
+		{"tasks", "next", "--resume-template=cindy", "--session-id=bad id"},
 	} {
 		exit, stdout, stderr := run(t, e, args...)
 		if exit != protocol.ExitUsage || firstLine(stderr) != "error: BAD_REQUEST" || stdout != "" {
@@ -344,5 +352,49 @@ func TestHumanOutputEscapesFreeText(t *testing.T) {
 	}
 	if !strings.Contains(stdout, `标题\nTASK=task_999`) || !strings.Contains(stdout, `\x1b[2J`) {
 		t.Fatalf("转义结果 = %q", stdout)
+	}
+}
+
+func TestRegisterExistingAndDegraded(t *testing.T) {
+	srv := newServer(t, func(r record) reply {
+		return reply{result: protocol.ClientsRegisterResult{ClientID: "c1", State: protocol.ClientApproved, CredentialGen: 3}}
+	})
+	e := srv.env(t)
+	exit, stdout, stderr := run(t, e, "--json", "register", "--wait=5")
+	var out RegisterOutput
+	if exit != 0 || stderr != "" || json.Unmarshal([]byte(stdout), &out) != nil || out.TokenSaved || out.State != protocol.ClientApproved || len(srv.requests()) != 1 {
+		t.Fatalf("已有凭据 exit=%d stdout=%q stderr=%q", exit, stdout, stderr)
+	}
+	for _, code := range []protocol.ErrorCode{protocol.CodeClientNameTaken, protocol.CodeClientRejected} {
+		srv.setHandler(func(record) reply { return reply{err: protocol.NewError(code, "")} })
+		exit, _, stderr = run(t, e, "register")
+		if exit != protocol.ExitIdentity || firstLine(stderr) != "error: "+string(code) {
+			t.Fatalf("exit=%d stderr=%q", exit, stderr)
+		}
+	}
+	srv.mu.Lock()
+	srv.instance = ""
+	srv.mu.Unlock()
+	delete(e, config.EnvToken)
+	path := filepath.Join(e[config.EnvConfigDir], protocol.CredentialsFileName)
+	if err := os.WriteFile(path, []byte("invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	exit, _, stderr = run(t, e, "register")
+	data, err := os.ReadFile(path)
+	if exit != protocol.ExitUnavailable || firstLine(stderr) != "error: CLI_SERVICE_DEGRADED" || len(srv.requests()) != 3 || err != nil || string(data) != "invalid" {
+		t.Fatalf("降级模式 exit=%d stderr=%q", exit, stderr)
+	}
+}
+
+func TestDashPrefixedTextUsesEquals(t *testing.T) {
+	srv := newServer(t, func(record) reply { return reply{result: protocol.TaskResult{Task: sampleTask("task_007", 1)}} })
+	exit, stdout, stderr := run(t, srv.env(t), "tasks", "ask", "7", "--lease=--agent", "--question=-h", "--choice=--json", "--choice=-b", "--json")
+	if exit != 0 || !json.Valid([]byte(stdout)) || stderr != "" {
+		t.Fatalf("exit=%d stdout=%q stderr=%q", exit, stdout, stderr)
+	}
+	req := srv.requests()[0]
+	if param[string](t, req, "lease") != "--agent" || param[string](t, req, "question") != "-h" || !reflect.DeepEqual(param[[]string](t, req, "choices"), []string{"--json", "-b"}) {
+		t.Fatalf("params=%s", req.req.Params)
 	}
 }

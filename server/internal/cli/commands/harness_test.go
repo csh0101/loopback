@@ -49,6 +49,8 @@ type fakeServer struct {
 	path     string
 	instance string
 
+	workers sync.WaitGroup
+	done    chan struct{}
 	mu      sync.Mutex
 	closed  bool // 测试已结束：不再重启
 	ln      net.Listener
@@ -70,13 +72,15 @@ func shortDir(t *testing.T) string {
 
 func newServer(t *testing.T, handler func(r record) reply) *fakeServer {
 	t.Helper()
-	s := &fakeServer{t: t, path: filepath.Join(shortDir(t), "s.sock"), instance: "inst-1", conns: map[net.Conn]struct{}{}, handler: handler}
+	s := &fakeServer{done: make(chan struct{}), t: t, path: filepath.Join(shortDir(t), "s.sock"), instance: "inst-1", conns: map[net.Conn]struct{}{}, handler: handler}
 	s.start()
 	t.Cleanup(func() {
 		s.mu.Lock()
 		s.closed = true
+		close(s.done)
 		s.mu.Unlock()
 		s.stop()
+		s.workers.Wait()
 	})
 	return s
 }
@@ -93,13 +97,21 @@ func (s *fakeServer) start() {
 		return
 	}
 	s.ln = ln
+	s.workers.Add(1)
 	go func() {
+		defer s.workers.Done()
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
 				return
 			}
 			s.mu.Lock()
+			if s.closed || s.ln != ln {
+				s.mu.Unlock()
+				conn.Close()
+				return
+			}
+			s.workers.Add(1)
 			s.conns[conn] = struct{}{}
 			s.mu.Unlock()
 			go s.serve(conn)
@@ -146,6 +158,7 @@ func (s *fakeServer) methods(m protocol.Method) []record {
 }
 
 func (s *fakeServer) serve(conn net.Conn) {
+	defer s.workers.Done()
 	defer func() {
 		_ = conn.Close()
 		s.mu.Lock()
@@ -153,7 +166,7 @@ func (s *fakeServer) serve(conn net.Conn) {
 		s.mu.Unlock()
 	}()
 	sc := bufio.NewScanner(conn)
-	sc.Buffer(make([]byte, 0, 64*1024), 2<<20)
+	sc.Buffer(make([]byte, 0, 64*1024), maxLineBytes+1)
 	for sc.Scan() {
 		var req protocol.Request
 		if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
@@ -191,7 +204,11 @@ func (s *fakeServer) serve(conn net.Conn) {
 			if rp.down {
 				s.stop()
 				if rp.restartAfter > 0 {
-					time.AfterFunc(rp.restartAfter, s.start)
+					select {
+					case <-time.After(rp.restartAfter):
+						s.start()
+					case <-s.done:
+					}
 				}
 				return
 			}
@@ -230,7 +247,13 @@ func run(t *testing.T, e env, args ...string) (protocol.ExitCode, string, string
 	t.Helper()
 	var stdout, stderr bytes.Buffer
 	code := cli.Main(context.Background(), cli.Options{
-		Args:    args,
+		Args: args,
+		Dial: func(ctx context.Context, path string) (net.Conn, error) {
+			if path != e[config.EnvSocket] {
+				return nil, os.ErrNotExist
+			}
+			return (&net.Dialer{}).DialContext(ctx, "unix", path)
+		},
 		Stdin:   strings.NewReader(""),
 		Stdout:  &stdout,
 		Stderr:  &stderr,

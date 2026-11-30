@@ -15,7 +15,7 @@ description: 通过 loopbackctl 领取、汇报并提交回环任务；提交后
 - 领取（`tasks next`、`tasks claim`、`tasks track`）成功时，输出的最后两行固定是 `TASK=<编号>` 和 `LEASE=<租约>`。`tasks ask`、`tasks submit`、`tasks wait` 输出的最后一行是 `CURSOR=<数字>`；`tasks wait` 在它前面一行输出 `reason=<原因>`。
 - 失败时 stderr 的第一行是 `error: <CODE>`。按**退出码和这个 CODE** 决定怎么做（见第 7 节），不要按中文提示文字判断。
 - 需要结构化结果时加 `--json`：stdout 上恰好一个 JSON 文档，成功时是结果，失败时是 `{"error":{"code":…,"message":…}}`。
-- 参数值以 `-` 开头时用 `--名字=值` 的写法（例如 `--lease=<租约>`）。
+- 参数值以 `-` 开头时用 `--名字=值` 的写法。自由文本同样适用，例如 `--question=-h`、`--text=--help`、`--summary=-草稿`。
 - 计划步骤的编号从 **0** 开始：`tasks plan` 报的第一个步骤是第 0 步，`tasks progress --step 0` 表示第 0 步正在进行。
 
 ## 1. 首次接入
@@ -47,8 +47,8 @@ loopbackctl tasks next --wait 300 --resume-template <模板> --session-id <会�
 ```
 
 - 有可领的事项时立即领到；没有就最多等 300 秒（加上重连，最长约 310 多秒）。等待期间断线时，命令会自己重连并继续等。
-- 从输出里取 `TASK=` 和 `LEASE=` 两行。**记住这个租约**：之后对这个事项的每一条命令都要带 `--lease=<租约>`（或设置 `LOOPBACK_LEASE`）。一定用带等号的写法：租约可能以 `-` 开头，写成两个参数时会被当成别的参数。租约只出现这一次，丢了就只能用 `tasks claim <编号> --takeover` 接手。
-- 用户让你处理某个指定编号时，用 `loopbackctl tasks claim <编号> [--resume-…]`。
+- 记下输出末尾依次出现的 `CURSOR=`、`TASK=` 和 `LEASE=`。领取后可直接执行 `loopbackctl tasks wait --task <ID> --lease=<租约> --after <CURSOR>` 等待后续事件。**记住这个租约**：之后对这个事项的每一条命令都要带 `--lease=<租约>`（或设置 `LOOPBACK_LEASE`）。一定用带等号的写法：租约可能以 `-` 开头，写成两个参数时会被当成别的参数。租约只出现这一次，丢了就只能用 `tasks claim <编号> --takeover` 接手。
+- 用户让你处理某个指定编号时，用 `loopbackctl tasks claim <编号> [--resume-template T --session-id ID [--cwd D]]`。
 - **尽量带上恢复会话的信息**，用户就能在回环里点「回到 X」回到你的会话：
   - Cindy：`--resume-template cindy --session-id <Cindy 会话 ID>`；
   - Claude Code：`--resume-template claude-code --session-id <会话 ID> --cwd <工作目录的绝对路径>`；
@@ -117,7 +117,7 @@ loopbackctl tasks submit <编号> --lease=<租约> --summary "改了什么、怎
 |---|---|
 | 退出码 2 且 `CLI_UNAVAILABLE`（回环服务未运行） | 等 5 秒重试，最多 5 次；仍不行就告诉用户「回环服务未运行」 |
 | 退出码 2 且 `CLI_SOCKET_DENIED`（带沙箱提示） | 按第 10 节放行 socket，不要反复重试 |
-| 退出码 2 且 `CLI_OUTCOME_UNKNOWN`（提示「结果未知」） | 请求可能已经执行了。**不要直接重试**，先用 `tasks get <编号>` 确认状态；确认没生效再重做。领取类命令（`next`、`claim`、`track`）结果未知时，用 `tasks list --scope mine` 看自己手上有没有新事项：有、但你没拿到租约，就 `tasks claim <编号> --takeover` 接手拿新租约；没有就重新领取 |
+| 退出码 2 且 `CLI_OUTCOME_UNKNOWN`（提示「结果未知」） | 注册时若出现此码，请用户重新发放凭据，再执行第 1 节带 `--code` 的命令。事项操作出现此码时，请求可能已经执行了。**不要直接重试**，先用 `tasks get <编号>` 确认状态；确认没生效再重做。领取类命令（`next`、`claim`、`track`）结果未知时，用 `tasks list --scope mine` 看自己手上有没有新事项：有、但你没拿到租约，就 `tasks claim <编号> --takeover` 接手拿新租约；没有就重新领取 |
 | 退出码 2 且 `CLI_SERVICE_DEGRADED` | 回环服务处于降级模式，把提示里的原因告诉用户，等用户处理 |
 | 退出码 2 且 `CLI_SERVER_IDENTITY` | 回环服务身份异常，停止并告诉用户，不要重试 |
 | 退出码 1（`BAD_REQUEST`、本地文件问题） | 参数或文件有误，按提示改正后再执行；不要原样重试 |
@@ -142,10 +142,11 @@ loopbackctl tasks submit <编号> --lease=<租约> --summary "改了什么、怎
 | 输出 | 怎么做 |
 |---|---|
 | `reason=answered` | 读回答，继续工作 |
-| `reason=restored` | 用户撤销了刚才的操作：`tasks get <编号>` 看状态。仍是 `held_by_me=true` 且在进行中，就用原租约继续工作；如果是 `awaiting_review`（撤销了打回），继续等验收结果 |
+| `reason=restored` | 用户撤销了刚才的操作：`tasks get <编号>` 看状态。仍由你持有时，用原租约继续；如果状态是 `waiting_input`，用这次返回的 CURSOR 继续等回答；如果是 `awaiting_review`（撤销了打回），用这次返回的 CURSOR 继续等验收结果 |
 | `reason=accepted` | 用户已验收，这个事项结束 |
 | `reason=rejected` | 被打回：重新领取后按第 6 节返工 |
-| `reason=user_released`、`dismissed`、`taken_over`、`client_removed` | 立即停止这个任务，不再提交。用户可能在几秒内撤销收回或「不需要」：想确认的话，约 10 秒后 `tasks get <编号>`，显示 `held_by_me=true` 且仍在进行中就用原租约继续 |
+| `reason=user_released`、`reason=dismissed` | 立即停止这个任务，不再提交。用户撤销操作并恢复原租约后，按 `reason=restored` 处理 |
+| `reason=taken_over`、`reason=client_removed` | 立即停止。会话已被接手或身份已移除，原租约已失效 |
 | `reason=claimable`、`rework` | （不带 `--task` 的等待）有可领的事项了，去 `tasks next` 领取 |
 | `reason=timeout` | 没有新消息，按需要再等 |
 
@@ -163,7 +164,7 @@ loopbackctl tasks submit <编号> --lease=<租约> --summary "改了什么、怎
 - 登记：
 
   ```sh
-  loopbackctl tasks track --title "一句话标题" --summary "要交付什么" [--resume-template … --session-id … --cwd …]
+  loopbackctl tasks track --title "一句话标题" --summary "要交付什么" [--resume-template T --session-id ID [--cwd D]]
   ```
 
   输出最后两行同样是 `TASK=` 和 `LEASE=`。之后按第 3–7 节报计划、汇报、提问和提交。
@@ -188,8 +189,8 @@ socket 的默认位置是 `~/Library/Application Support/Loopback/run/loopbackd.
 | 命令 | 作用 |
 |---|---|
 | `register --agent NAME --wait 300 [--code C]` | 首次接入 |
-| `tasks next --wait 300 [--resume-…]` | 等待并领取下一个事项 |
-| `tasks claim ID [--takeover] [--resume-…]` | 领取指定事项；`--takeover` 接手自己另一个会话手上的事项 |
+| `tasks next --wait 300 [--resume-template T --session-id ID [--cwd D]]` | 等待并领取下一个事项 |
+| `tasks claim ID [--takeover] [--resume-template T --session-id ID [--cwd D]]` | 领取指定事项；`--takeover` 接手自己另一个会话手上的事项 |
 | `tasks list [--scope claimable\|mine\|all]` | 列出事项 |
 | `tasks get ID` | 查看事项详情 |
 | `tasks plan ID --lease L --step S…` | 报计划（1–20 步，编号从 0 开始） |
@@ -199,6 +200,6 @@ socket 的默认位置是 `~/Library/Application Support/Loopback/run/loopbackd.
 | `tasks wait [--timeout S] [--task ID --lease L --after CURSOR]` | 等回答、等验收结果或等可领的事项 |
 | `tasks submit ID --lease L --summary S [--artifact PATH]…` | 提交成果，进入等待验收 |
 | `tasks release ID --lease L [--reason S]` | 放弃事项 |
-| `tasks track --title S [--summary S] [--resume-…]` | 交付型任务自登记 |
+| `tasks track --title S [--summary S] [--resume-template T --session-id ID [--cwd D]]` | 交付型任务自登记 |
 | `status` | 查看回环服务状态 |
 | `skill print` | 输出本 Skill 原文 |
