@@ -1,0 +1,6 @@
+{
+  "name": "owner_mismatch",
+  "setup": "owner_mismatch",
+  "note": "目录属于别的用户（测试中以 uid+1 校验本用户建的目录）",
+  "expect_error": "paths.socket"
+}

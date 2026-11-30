@@ -1,0 +1,9 @@
+{
+  "name": "explicit_socket_104_bytes_error",
+  "env": {
+    "LOOPBACK_SOCKET": "/private/tmp/ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss.sock"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect_error": "paths.socket"
+}

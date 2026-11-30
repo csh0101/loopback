@@ -1,0 +1,13 @@
+{
+  "name": "non_ascii_home_default",
+  "env": {},
+  "home": "/Users/李四",
+  "uid": 501,
+  "expect": {
+    "data_dir": "/Users/李四/Library/Application Support/Loopback",
+    "socket": "/Users/李四/Library/Application Support/Loopback/run/loopbackd.sock",
+    "ui_token": "/Users/李四/Library/Application Support/Loopback/ui.token",
+    "config_dir": "/Users/李四/.config/loopback",
+    "socket_fallback": false
+  }
+}

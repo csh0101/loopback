@@ -1,0 +1,13 @@
+{
+  "name": "default_paths",
+  "env": {},
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect": {
+    "data_dir": "/Users/alice/Library/Application Support/Loopback",
+    "socket": "/Users/alice/Library/Application Support/Loopback/run/loopbackd.sock",
+    "ui_token": "/Users/alice/Library/Application Support/Loopback/ui.token",
+    "config_dir": "/Users/alice/.config/loopback",
+    "socket_fallback": false
+  }
+}

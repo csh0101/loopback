@@ -1,0 +1,7 @@
+{
+  "name": "relative_home_error",
+  "env": {},
+  "home": "alice",
+  "uid": 501,
+  "expect_error": "paths.data_dir"
+}

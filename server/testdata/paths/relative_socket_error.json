@@ -1,0 +1,9 @@
+{
+  "name": "relative_socket_error",
+  "env": {
+    "LOOPBACK_SOCKET": "run/s.sock"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect_error": "paths.socket"
+}

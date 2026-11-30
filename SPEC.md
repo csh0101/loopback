@@ -1,6 +1,6 @@
 # 回环（Loopback）规格说明
 
-Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001、AM-002）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
+Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-005）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
 
 Purpose: 定义「回环」：一个 macOS 菜单栏应用加一个本机常驻任务服务，专门管理“还没闭环的事”。它把消息来源里的事情变成事项，供外部智能体通过命令行领取、执行、提问和提交成果；只有用户验收后，事项才算闭环。
 
@@ -936,6 +936,17 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 
 人类可读模式下，stderr 的第一行 MUST 是 `error: <CODE>`，便于智能体区分同一个退出码下的不同错误。
 
+本地错误没有协议错误码，CLI 使用以下专用显示码。它们出现在 stderr 首行和 `--json` 错误文档的 `error.code` 里，不属于协议错误码（AM-004）：
+
+| 显示码 | 情况 | 退出码 |
+|---|---|---|
+| `CLI_UNAVAILABLE` | 服务未运行 | 2 |
+| `CLI_SOCKET_DENIED` | connect 返回 EPERM 或 EACCES（可能处于沙箱中） | 2 |
+| `CLI_SERVER_IDENTITY` | 服务端 uid 不符 | 2 |
+| `CLI_SERVICE_DEGRADED` | 只连上了诊断通道（AM-003） | 2 |
+| `CLI_OUTCOME_UNKNOWN` | 请求已发出，但结果未知 | 2 |
+| `CLI_CREDENTIALS_WRITE` | 本地凭据无法保存 | 8 |
+
 ## 8. Agent Skill Contract
 
 ### 8.1 Distribution
@@ -1587,6 +1598,8 @@ else: advance_watermark_only(m)
 | `rate.per_client_rps` / `rate.burst` | — | 20 / 40 | ≥ 1 |
 | `clock.tick_seconds` | — | 5 | 1–30；计时器巡检和时间跳变检测的周期 |
 | `clock.wake_catchup_seconds` | — | 10 | ≥ `tick_seconds` |
+
+路径键（`paths.*`）只取环境变量或默认值，写在 `config.toml` 里视为配置错误；成果分块的行长预算为 base64(块) + 4096 字节；`data_dir` 或回退目录不可用时，服务改用诊断通道 `/tmp/loopback-<uid>-diag/d.sock`，只响应 `hello` 和 `status`（AM-003）。
 
 App、服务、CLI 三端 MUST 使用同一份路径解析代码（Go 端实现，Swift 端以金样例对齐，P-12）。测试 MUST 用 `LOOPBACK_DATA_DIR`、`LOOPBACK_SOCKET`、`LOOPBACK_CONFIG_DIR` 把每个测试隔离到独立的临时目录，MUST NOT 触碰真实的数据目录和凭据目录。
 

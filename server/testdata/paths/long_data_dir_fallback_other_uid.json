@@ -1,0 +1,15 @@
+{
+  "name": "long_data_dir_fallback_other_uid",
+  "env": {
+    "LOOPBACK_DATA_DIR": "/Volumes/External Drive/Projects/very-long-directory-name-for-testing-socket-fallback/loopback-data-a"
+  },
+  "home": "/Users/alice",
+  "uid": 1000,
+  "expect": {
+    "data_dir": "/Volumes/External Drive/Projects/very-long-directory-name-for-testing-socket-fallback/loopback-data-a",
+    "socket": "/tmp/loopback-1000-fce98f3d/s.sock",
+    "ui_token": "/Volumes/External Drive/Projects/very-long-directory-name-for-testing-socket-fallback/loopback-data-a/ui.token",
+    "config_dir": "/Users/alice/.config/loopback",
+    "socket_fallback": true
+  }
+}

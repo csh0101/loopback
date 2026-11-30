@@ -190,7 +190,7 @@ func TestMinimalFlow(t *testing.T) {
 
 	var hello protocol.HelloResult
 	c.mustOK("", protocol.MethodHello, protocol.HelloParams{Client: protocol.HelloClient{Kind: "cli", Version: "test"}}, &hello)
-	if hello.Protocol.Min > protocol.Version || hello.Protocol.Max < protocol.Version || hello.InstanceID == "" {
+	if hello.Protocol.Min > protocol.Version || hello.Protocol.Max < protocol.Version || hello.InstanceID == nil || *hello.InstanceID == "" {
 		t.Fatalf("hello: %+v", hello)
 	}
 

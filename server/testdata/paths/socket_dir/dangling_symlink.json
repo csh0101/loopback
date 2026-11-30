@@ -1,0 +1,6 @@
+{
+  "name": "dangling_symlink",
+  "setup": "dangling_symlink",
+  "note": "悬空符号链接",
+  "expect_error": "paths.socket"
+}

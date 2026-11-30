@@ -1,0 +1,15 @@
+{
+  "name": "explicit_socket_exactly_103_bytes",
+  "env": {
+    "LOOPBACK_SOCKET": "/private/tmp/sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss.sock"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect": {
+    "data_dir": "/Users/alice/Library/Application Support/Loopback",
+    "socket": "/private/tmp/sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss.sock",
+    "ui_token": "/Users/alice/Library/Application Support/Loopback/ui.token",
+    "config_dir": "/Users/alice/.config/loopback",
+    "socket_fallback": false
+  }
+}

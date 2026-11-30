@@ -676,13 +676,14 @@ public struct HelloResult: Codable, Sendable, Equatable {
     public var serverVersion: String
     public var protocolRange: ProtocolRange
     public var service: HelloService
-    public var instanceID: String
+    /// 降级模式下为 null（AM-005）
+    @Nullable public var instanceID: String?
 
     public init(
         serverVersion: String,
         protocolRange: ProtocolRange,
         service: HelloService,
-        instanceID: String
+        instanceID: String? = nil
     ) {
         self.serverVersion = serverVersion
         self.protocolRange = protocolRange

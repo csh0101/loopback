@@ -276,7 +276,7 @@ type HelloResult struct {
 	ServerVersion string        `json:"server_version"`
 	Protocol      ProtocolRange `json:"protocol"`
 	Service       HelloService  `json:"service"`
-	InstanceID    string        `json:"instance_id"`
+	InstanceID    *string       `json:"instance_id"` // 降级模式下为 null（AM-005）
 }
 
 // StatusParams 是 status 的参数（SPEC §6.5.5）。

@@ -273,7 +273,7 @@ func (s *Server) hello(_ context.Context, _ *rpc.Env, _ *protocol.HelloParams) (
 	return &protocol.HelloResult{ServerVersion: Version,
 		Protocol:   protocol.ProtocolRange{Min: protocol.ProtocolMin, Max: protocol.ProtocolMax},
 		Service:    protocol.HelloService{Accepting: true, Mode: protocol.ModeNormal},
-		InstanceID: "inst_slice"}, nil
+		InstanceID: ptrString("inst_slice")}, nil
 }
 
 func (s *Server) clientsRegister(_ context.Context, env *rpc.Env, p *protocol.ClientsRegisterParams) (*protocol.ClientsRegisterResult, error) {
@@ -581,3 +581,5 @@ func (s *Server) taskView(it *item, agentID string) protocol.TaskView {
 		Assignee: assignee, HeldByMe: r.HolderClientID != nil && *r.HolderClientID == agentID,
 		CreatedAt: protocol.NewTime(r.CreatedAt)}
 }
+
+func ptrString(v string) *string { return &v }
