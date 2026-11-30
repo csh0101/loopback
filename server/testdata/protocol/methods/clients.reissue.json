@@ -1,0 +1,11 @@
+{
+  "params": {
+    "request_id": "ui-13",
+    "client_id": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0"
+  },
+  "result": {
+    "code": "123456",
+    "expires_at": "2026-12-01T12:00:00.000Z",
+    "cursor": 165
+  }
+}

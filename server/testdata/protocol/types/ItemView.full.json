@@ -1,0 +1,178 @@
+{
+  "id": "task_007",
+  "kind": "task",
+  "state": "snoozed",
+  "group": "later",
+  "title": "整理上线检查清单",
+  "summary": "把群里提到的上线检查项整理成清单",
+  "origin": {
+    "source_id": "src_feishu",
+    "source_type": "feishu",
+    "channel_label": "飞书 · 产品群",
+    "sender_label": "王小明",
+    "url": "https://applink.feishu.cn/client/chat/open?openChatId=oc_123",
+    "ref": {
+      "chat_id": "oc_123",
+      "message_id": "om_456",
+      "root_id": "om_400"
+    },
+    "trust": "third_party",
+    "content_trust": "third_party",
+    "received_at": "2026-12-01T08:00:00.000Z"
+  },
+  "assignee": {
+    "id": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0",
+    "name": "cindy",
+    "display_name": "Cindy",
+    "letter": "C",
+    "removed": false
+  },
+  "holder": {
+    "id": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0",
+    "name": "cindy",
+    "display_name": "Cindy",
+    "letter": "C",
+    "removed": false
+  },
+  "executor": {
+    "id": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0",
+    "name": "cindy",
+    "display_name": "Cindy",
+    "letter": "C",
+    "removed": false
+  },
+  "round": 2,
+  "plan": [
+    {
+      "index": 0,
+      "title": "收集检查项",
+      "status": "done"
+    },
+    {
+      "index": 1,
+      "title": "核对负责人",
+      "status": "doing"
+    },
+    {
+      "index": 2,
+      "title": "输出清单",
+      "status": "todo"
+    }
+  ],
+  "progress_text": "正在核对第 2 项",
+  "progress_at": "2026-12-01T08:05:30.250Z",
+  "progress_rev": 5,
+  "question": {
+    "round": 2,
+    "seq": 2,
+    "question": "清单发到哪个群？",
+    "choices": [
+      "产品群",
+      "上线群"
+    ],
+    "asked_at": "2026-12-01T09:12:00.000Z",
+    "answer": null,
+    "answered_at": null,
+    "withdrawn": false
+  },
+  "rework_feedback": "补上回滚步骤",
+  "submissions": [
+    {
+      "round": 1,
+      "summary": "已整理 12 项检查，附清单和脚本",
+      "artifacts": [
+        {
+          "id": "art_01JDQ95CCCCCCCCCCCCCCCCCCC",
+          "round": 1,
+          "name": "checklist.md",
+          "size": 2048,
+          "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          "uti": "net.daringfireball.markdown",
+          "open_policy": "preview",
+          "missing": false
+        },
+        {
+          "id": "art_01JDQ96DDDDDDDDDDDDDDDDDDD",
+          "round": 1,
+          "name": "deploy.sh",
+          "size": 512,
+          "sha256": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752",
+          "uti": "public.shell-script",
+          "open_policy": "reveal_only",
+          "missing": true
+        }
+      ],
+      "submitted_at": "2026-12-01T09:12:00.000Z",
+      "by": {
+        "id": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0",
+        "name": "cindy",
+        "display_name": "Cindy",
+        "letter": "C",
+        "removed": false
+      }
+    }
+  ],
+  "resume": {
+    "template": "claude-code",
+    "session_id": "5f2c9a1e-0b7d-4c21-9d0e-3a1b2c4d5e6f",
+    "cwd": "/Users/me/Projects/web"
+  },
+  "snooze": {
+    "until": "2026-12-01T12:00:00.000Z",
+    "option": "1h",
+    "label": "1 小时后提醒 · 20:00",
+    "resume_state": "waiting_input"
+  },
+  "wait_on_label": null,
+  "alert": null,
+  "tracked": false,
+  "eligibility_label": null,
+  "close_reason": null,
+  "created_at": "2026-12-01T08:00:00.000Z",
+  "updated_at": "2026-12-01T09:12:00.000Z",
+  "state_entered_at": "2026-12-01T09:12:00.000Z",
+  "group_entered_at": "2026-12-01T09:12:00.000Z",
+  "closed_at": null,
+  "version": 9,
+  "timeline": [
+    {
+      "seq": 1,
+      "at": "2026-12-01T08:00:00.000Z",
+      "actor": "system",
+      "type": "item.created",
+      "text": "收到飞书消息",
+      "data": {}
+    },
+    {
+      "seq": 2,
+      "at": "2026-12-01T08:00:00.000Z",
+      "actor": "system",
+      "type": "item.queued",
+      "text": "进入待领取",
+      "data": {
+        "reason": "@我"
+      }
+    },
+    {
+      "seq": 3,
+      "at": "2026-12-01T08:05:30.250Z",
+      "actor": "agent:cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0",
+      "type": "task.claimed",
+      "text": "Cindy 领取返工（第 2 轮）",
+      "data": {
+        "reason": "rework",
+        "round": 2,
+        "by": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0",
+        "option": "10m",
+        "extra": {
+          "nested": [
+            1,
+            true,
+            null,
+            "x"
+          ]
+        }
+      }
+    }
+  ]
+}

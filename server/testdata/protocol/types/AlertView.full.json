@@ -1,0 +1,9 @@
+{
+  "code": "CLIENT_APPROVAL",
+  "subject_id": "cli_01JDQ90AAAAAAAAAAAAAAAAAAA",
+  "message": "智能体 · codex · 首次出现 12-01 16:00",
+  "affected": [
+    "task_007",
+    "task_009"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "id": "src_feishu",
+  "type": "feishu",
+  "display_name": "飞书",
+  "letter": "飞",
+  "status": "ok",
+  "status_message": "连接正常",
+  "last_event_at": "2026-12-01T09:12:00.000Z",
+  "routable": true,
+  "config": {
+    "backfill": true,
+    "chat_count": 3
+  },
+  "feishu": {
+    "app_id": "cli_a1b2c3",
+    "secret_set": true,
+    "bot_name": "回环",
+    "tenant_name": "示例公司",
+    "owner_label": "王小明",
+    "pairing_active": false
+  }
+}

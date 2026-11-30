@@ -1,0 +1,14 @@
+{
+  "params": {
+    "request_id": "ui-2",
+    "title": "给王小明回电话",
+    "assign_to": {
+      "kind": "agent",
+      "client_id": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0"
+    }
+  },
+  "result": {
+    "item_id": "task_015",
+    "cursor": 147
+  }
+}

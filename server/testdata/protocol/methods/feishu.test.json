@@ -1,0 +1,8 @@
+{
+  "params": {},
+  "result": {
+    "ok": true,
+    "latency_ms": 182,
+    "message": "连接正常 · 延迟 182 ms"
+  }
+}

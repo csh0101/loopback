@@ -1,0 +1,10 @@
+{
+  "params": {},
+  "result": {
+    "healthy": false,
+    "mode": "degraded",
+    "degraded_reason": "配置错误：rpc.max_line_bytes 超出范围",
+    "server_version": "0.1.0",
+    "uptime_s": 2
+  }
+}

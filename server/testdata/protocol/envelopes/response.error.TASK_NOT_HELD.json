@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "id": "c-42",
+  "ok": false,
+  "error": {
+    "code": "TASK_NOT_HELD",
+    "message": "未持有该任务",
+    "retryable": false,
+    "details": {
+      "reason": "taken_over"
+    }
+  }
+}

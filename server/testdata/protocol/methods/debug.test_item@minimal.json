@@ -1,0 +1,9 @@
+{
+  "params": {
+    "source_id": "src_manual"
+  },
+  "result": {
+    "eligible": [],
+    "label": "暂无可领取的智能体"
+  }
+}

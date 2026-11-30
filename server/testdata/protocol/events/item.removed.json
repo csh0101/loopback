@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "event": "item.removed",
+  "seq": 120,
+  "data": {
+    "item_id": "task_003"
+  }
+}

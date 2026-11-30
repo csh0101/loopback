@@ -1,0 +1,12 @@
+{
+  "params": {
+    "title": "自己处理的事",
+    "assign_to": {
+      "kind": "self"
+    }
+  },
+  "result": {
+    "item_id": "task_016",
+    "cursor": 147
+  }
+}

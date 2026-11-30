@@ -1,0 +1,18 @@
+{
+  "params": {
+    "request_id": "op9-1",
+    "ref": "build-1234",
+    "title": "构建失败：main #1234",
+    "summary": "单元测试 3 个失败",
+    "kind": "task",
+    "channel_label": "CI",
+    "sender_label": "ci-bot",
+    "url": "https://ci.example.com/b/1234",
+    "assign": "cindy"
+  },
+  "result": {
+    "item_id": "task_014",
+    "deduplicated": false,
+    "cursor": 144
+  }
+}

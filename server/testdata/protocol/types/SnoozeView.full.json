@@ -1,0 +1,6 @@
+{
+  "until": "2026-12-01T12:00:00.000Z",
+  "option": "1h",
+  "label": "1 小时后提醒 · 20:00",
+  "resume_state": "waiting_input"
+}

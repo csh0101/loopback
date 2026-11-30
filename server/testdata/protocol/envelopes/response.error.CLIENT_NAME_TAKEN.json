@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "id": "c-42",
+  "ok": false,
+  "error": {
+    "code": "CLIENT_NAME_TAKEN",
+    "message": "名字已被占用",
+    "retryable": false,
+    "details": {
+      "hint": "请用户在回环设置里「重新发放凭据」"
+    }
+  }
+}
