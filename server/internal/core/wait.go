@@ -326,3 +326,11 @@ func (h *waitHub) WaitClaimable(ctx context.Context, p Principal, deadline time.
 		return len(items) > 0, err
 	})
 }
+
+// WaiterCount 返回 w 当前登记的等待者数量（SPEC §18.4；测试与诊断用）。w 不是本包的实现时返回 -1。
+func WaiterCount(w Waits) int {
+	if h, ok := w.(*waitHub); ok {
+		return h.waiterCount()
+	}
+	return -1
+}
