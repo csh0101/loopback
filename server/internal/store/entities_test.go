@@ -917,6 +917,13 @@ func TestClearAll(t *testing.T) {
 	opts := testOptions(dir)
 	st := openTest(t, opts)
 	marker := "SECRET-TITLE-MARKER-7f3a"
+	artifact := filepath.Join(dir, "stored-artifact")
+	part := filepath.Join(dir, "upload.part")
+	for _, path := range []string{artifact, part} {
+		if err := os.WriteFile(path, []byte(marker), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	mustWrite(t, st, func(tx WriteTx) error {
 		for i := 0; i < 30; i++ {
 			it := sampleItem(marker)
@@ -965,11 +972,11 @@ func TestClearAll(t *testing.T) {
 			func() error { return tx.UpsertFeishuChat(&FeishuChat{ChatID: "oc", Label: marker}) },
 			func() error {
 				return tx.InsertArtifact(&Artifact{ID: "art_1", ItemSeq: 2, Round: 1, ClaimGen: 1, UploaderClientID: "cli_1", Name: "f",
-					SHA256: "s", UTI: "u", OpenPolicy: "preview", StoredPath: "/art/1", State: ArtifactAttached, CreatedAt: t0})
+					SHA256: "s", UTI: "u", OpenPolicy: "preview", StoredPath: artifact, State: ArtifactAttached, CreatedAt: t0})
 			},
 			func() error {
 				return tx.InsertUpload(&Upload{ID: "up", ItemSeq: 3, ClaimGen: 1, ClientID: "cli_1", Name: "u", Size: 1, SHA256: "s",
-					PartPath: "/up/1.part", CreatedAt: t0})
+					PartPath: part, CreatedAt: t0})
 			},
 		} {
 			if err := f(); err != nil {
@@ -985,10 +992,13 @@ func TestClearAll(t *testing.T) {
 	var instance string
 	mustRead(t, st, func(tx ReadTx) error { instance, _, _ = tx.Meta(MetaInstanceID); return nil })
 
-	c := mustWrite(t, st, func(tx WriteTx) error { return tx.ClearAll() })
-	if len(c.Changes.RemovedItems) != 30 || len(c.Changes.Items) != 0 {
-		t.Fatalf("changes = %d removed / %d items", len(c.Changes.RemovedItems), len(c.Changes.Items))
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
 	}
+	if code := runChildProcess(t, dir, "clear-and-exit", "", SchemaVersion); code != 45 {
+		t.Fatalf("clear child exit %d", code)
+	}
+	st = openTest(t, opts)
 	if err := RemoveBackups(opts.BackupDir); err != nil {
 		t.Fatal(err)
 	}
@@ -1024,11 +1034,22 @@ func TestClearAll(t *testing.T) {
 		if id, _, _ := tx.Meta(MetaInstanceID); id != instance {
 			t.Fatal("instance id changed")
 		}
-		if f, _ := tx.PendingFileDeletions(); !sameSet(f, []string{"/art/1", "/up/1.part"}) {
+		if f, _ := tx.PendingFileDeletions(); !sameSet(f, []string{artifact, part}) {
 			t.Fatalf("pending files = %v", f)
 		}
 		return nil
 	})
+	var files []string
+	mustRead(t, st, func(tx ReadTx) error { var err error; files, err = tx.PendingFileDeletions(); return err })
+	for _, path := range files {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		mustWrite(t, st, func(tx WriteTx) error { return tx.ClearFileDeletion(path) })
+	}
+	if err := st.Checkpoint(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if seq := insertItem(t, st, "after clear"); seq != 31 {
 		t.Fatalf("seq reset: %d", seq)
 	}

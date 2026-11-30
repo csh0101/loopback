@@ -55,12 +55,34 @@ func runChild(action string) int {
 		return 2
 	}
 	switch action {
+	case "clear-and-exit":
+		st.SetAfterCommit(func(c Commit) {
+			if len(c.Changes.RemovedItems) != 30 || len(c.Changes.Items) != 0 {
+				os.Exit(2)
+			}
+			os.Exit(45)
+		})
+		_, err := st.Write(context.Background(), func(tx WriteTx) error { return tx.ClearAll() })
+		fmt.Fprintln(os.Stderr, "clear failed:", err)
+		return 2
 	case "exit-after-commit":
 		st.SetAfterCommit(func(Commit) { os.Exit(43) })
 	}
 	_, err = st.Write(context.Background(), func(tx WriteTx) error {
 		it := sampleItem(title)
 		if err := tx.InsertItem(it); err != nil {
+			return err
+		}
+		if err := tx.AppendTimeline(&TimelineEvent{ItemSeq: it.Seq, At: t0, Text: title}); err != nil {
+			return err
+		}
+		if err := tx.AppendAgentEvent(&AgentEvent{ItemSeq: it.Seq, ClientID: "agent", At: t0}); err != nil {
+			return err
+		}
+		if err := tx.PutIdempotency(&IdempotencyRecord{RequestID: "child", ClientKey: "agent", CreatedAt: t0}); err != nil {
+			return err
+		}
+		if _, err := tx.InsertNotifyIntent(&NotifyIntent{ID: "n", CollapseKey: "child", CreatedAt: t0, State: IntentPending}); err != nil {
 			return err
 		}
 		return tx.AppendEventLog(t0, "child "+title)
@@ -395,6 +417,7 @@ func TestD06_KillBeforeCommit(t *testing.T) {
 	}
 	st = openTest(t, opts)
 	mustRead(t, st, func(tx ReadTx) error {
+		checkCrashRows(t, tx, false)
 		items, err := tx.ListItems(ItemQuery{})
 		if err != nil || len(items) != 1 || items[0].Title != "已提交" {
 			t.Fatalf("items = %+v, %v", items, err)
@@ -429,6 +452,7 @@ func TestD06_KillAfterCommit(t *testing.T) {
 	}
 	st = openTest(t, opts)
 	mustRead(t, st, func(tx ReadTx) error {
+		checkCrashRows(t, tx, true)
 		items, err := tx.ListItems(ItemQuery{})
 		if err != nil || len(items) != 2 || items[1].Title != "第二条" || items[1].Seq != 2 {
 			t.Fatalf("items = %+v, %v", items, err)
@@ -472,9 +496,7 @@ func TestD01_BackupSurvivesClockRollback(t *testing.T) {
 	}
 }
 
-// TestD01_RepeatedFailedMigrationKeepsOlderBackups：迁移反复失败时，同一版本的备份互相替换，
-// 不会挤掉更早版本的备份（SPEC §13.2）。
-func TestD01_RepeatedFailedMigrationKeepsOlderBackups(t *testing.T) {
+func TestD01_RepeatedMigrationKeepsLatestThree(t *testing.T) {
 	dir := testDataDir(t)
 	opts := testOptions(dir)
 	openTest(t, opts).Close()
@@ -502,11 +524,49 @@ func TestD01_RepeatedFailedMigrationKeepsOlderBackups(t *testing.T) {
 		t.Fatalf("backups = %v", names)
 	}
 	for i, n := range names {
-		if !strings.HasPrefix(n, fmt.Sprintf("loopback-v%d-", SchemaVersion+i)) {
+		if !strings.Contains(n, t0.Add(time.Duration(11+i)*time.Hour).Format(backupTimeLayout)) {
 			t.Fatalf("backups = %v", names)
 		}
 	}
 	if !strings.Contains(names[2], t0.Add(13*time.Hour).Format(backupTimeLayout)) {
 		t.Fatalf("latest failed-attempt backup not kept: %v", names)
+	}
+}
+
+func checkCrashRows(t *testing.T, tx ReadTx, committed bool) {
+	t.Helper()
+	timeline, err := tx.Timeline(2)
+	if err != nil || len(timeline) != boolInt(committed) || committed && timeline[0].Cursor != tx.Cursor() {
+		t.Fatalf("timeline: %v %v", timeline, err)
+	}
+	events, err := tx.AgentEvents(2, "agent", 0)
+	if err != nil || len(events) != boolInt(committed) || committed && events[0].Cursor != tx.Cursor() {
+		t.Fatalf("agent events: %v %v", events, err)
+	}
+	_, idemErr := tx.Idempotency("agent", "child")
+	_, notifyErr := tx.NotifyIntent("n")
+	for _, err := range []error{idemErr, notifyErr} {
+		if committed && err != nil || !committed && !errors.Is(err, ErrNotFound) {
+			t.Fatalf("related record: committed=%v, err=%v", committed, err)
+		}
+	}
+}
+
+func TestD02_UncheckpointedNewerVersion(t *testing.T) {
+	dir := testDataDir(t)
+	opts := testOptions(dir)
+	openTest(t, opts).Close()
+	if code := runChildProcess(t, dir, "write-and-exit", "future", SchemaVersion+1); code != 44 {
+		t.Fatal(code)
+	}
+	files := []string{opts.Path, opts.Path + "-wal"}
+	before := [][32]byte{fileHash(t, files[0]), fileHash(t, files[1])}
+	if st, err := Open(context.Background(), opts); !errors.Is(err, ErrTooNew) || st != nil {
+		t.Fatalf("Open: %v %v", st, err)
+	}
+	for i, p := range files {
+		if fileHash(t, p) != before[i] {
+			t.Fatalf("modified %s", p)
+		}
 	}
 }

@@ -48,6 +48,11 @@ func firstLine(s string) string {
 // migrations 是全部迁移，len(migrations) 必须等于 SchemaVersion（SPEC §13.2）。
 var migrations = []migration{
 	{name: "v1 initial schema (§4, §6.7 agent_events, §13.1 uploads, §13.4 file_deletions)", up: execAll(schemaV1...)},
+	{name: "v2 item identities and open exchanges", up: execAll(
+		`CREATE TABLE reserved_item_seqs (seq INTEGER PRIMARY KEY) STRICT`,
+		`CREATE UNIQUE INDEX exchanges_open ON exchanges(item_seq) WHERE answer IS NULL AND withdrawn = 0`,
+		`CREATE INDEX uploads_item ON uploads(item_seq)`,
+	)},
 }
 
 // schemaV1 覆盖 SPEC §4 的全部实体，另加 agent_events（§6.7）、uploads（§13.1）、file_deletions（§13.4）。
@@ -373,8 +378,8 @@ var backupName = regexp.MustCompile(`^loopback-v(\d+)-(\d{8}T\d{6}\.\d{3}Z)(?:-(
 
 // backupConsistent 用 VACUUM INTO 生成一致备份 <dir>/loopback-v<old>-<UTC时间戳>.db（SPEC §13.2）。
 // VACUUM INTO 读的是一个完整快照，包括 WAL 中尚未 checkpoint 的事务。c 必须不在事务中。返回备份文件路径。
-// 之后清理旧备份：同一版本的旧备份被新的取代（迁移反复失败时不会挤掉更早版本的备份），再只保留最近 BackupKeep 份；
-// 刚写的这份永远保留。清理失败不影响迁移。
+// 之后清理旧备份：只保留最近 BackupKeep 份；
+// 刚写的这份永远保留。清理失败时返回错误。
 func backupConsistent(ctx context.Context, c *sql.Conn, dir string, oldVersion int, now time.Time) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
@@ -382,11 +387,28 @@ func backupConsistent(ctx context.Context, c *sql.Conn, dir string, oldVersion i
 	_ = os.Chmod(dir, 0o700)
 	stamp := now.UTC().Format(backupTimeLayout)
 	name := fmt.Sprintf("loopback-v%d-%s.db", oldVersion, stamp)
-	var f *os.File
+	// The daemon holds the data-directory lock. An interrupted VACUUM leaves only
+	// this staging file, never a partial backup under a published name.
+	stage := filepath.Join(dir, backupStage)
+	if err := removeBackupStage(dir); err != nil {
+		return "", err
+	}
+	f, err := os.OpenFile(stage, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	defer os.Remove(stage)
+	if _, err := c.ExecContext(ctx, "VACUUM INTO ?", stage); err != nil {
+		return "", mapErr(err)
+	}
+	if err := f.Sync(); err != nil {
+		return "", err
+	}
+	var path string
 	for n := 1; ; n++ {
-		var err error
-		// 先以 0600 建空文件：VACUUM INTO 接受空的目标文件，备份从一开始就只有本用户可读（§17.2）。
-		f, err = os.OpenFile(filepath.Join(dir, name), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		path = filepath.Join(dir, name)
+		err := os.Link(stage, path)
 		if err == nil {
 			break
 		}
@@ -395,14 +417,30 @@ func backupConsistent(ctx context.Context, c *sql.Conn, dir string, oldVersion i
 		}
 		name = fmt.Sprintf("loopback-v%d-%s-%d.db", oldVersion, stamp, n)
 	}
-	f.Close()
-	path := filepath.Join(dir, name)
-	if _, err := c.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
-		_ = os.Remove(path)
-		return "", mapErr(err)
+	d, err := os.Open(dir)
+	if err != nil {
+		return "", err
 	}
-	_ = pruneBackups(dir, BackupKeep, name, oldVersion)
+	defer d.Close()
+	if err := d.Sync(); err != nil {
+		return "", err
+	}
+	if err := pruneBackups(dir, BackupKeep, name); err != nil {
+		return "", err
+	}
 	return path, nil
+}
+
+const backupStage = ".loopback-migration.tmp"
+
+func removeBackupStage(dir string) error {
+	for _, suffix := range []string{"-journal", "-shm", "-wal", ""} {
+		err := os.Remove(filepath.Join(dir, backupStage+suffix))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 type backupFile struct {
@@ -464,10 +502,10 @@ func listBackups(dir string) ([]backupFile, error) {
 
 // PruneBackups 只保留 dir 下最近 keep 份迁移备份（SPEC §13.2）。keep<=0 时删除全部（§13.4 清除全部数据）。
 // 只处理符合 loopback-v<N>-<时间戳>.db 命名的文件。
-func PruneBackups(dir string, keep int) error { return pruneBackups(dir, keep, "", -1) }
+func PruneBackups(dir string, keep int) error { return pruneBackups(dir, keep, "") }
 
-// pruneBackups 见 PruneBackups；keepName 非空时这个文件永远保留，并删除与它同版本（sameVersion）的其他备份。
-func pruneBackups(dir string, keep int, keepName string, sameVersion int) error {
+// pruneBackups 见 PruneBackups；keepName 非空时这个文件永远保留。
+func pruneBackups(dir string, keep int, keepName string) error {
 	files, err := listBackups(dir)
 	if err != nil {
 		return err
@@ -477,17 +515,16 @@ func pruneBackups(dir string, keep int, keepName string, sameVersion int) error 
 	}
 	var errs []error
 	remove := func(name string) {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			errs = append(errs, err)
+		for _, suffix := range []string{"-wal", "-shm", "-journal", ""} {
+			if err := os.Remove(filepath.Join(dir, name+suffix)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				errs = append(errs, err)
+				return
+			}
 		}
 	}
 	var rest []backupFile
 	for _, f := range files {
-		switch {
-		case f.name == keepName:
-		case keepName != "" && f.version == sameVersion:
-			remove(f.name)
-		default:
+		if f.name != keepName {
 			rest = append(rest, f)
 		}
 	}
