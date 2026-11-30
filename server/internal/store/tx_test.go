@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -559,4 +560,40 @@ func TestTx_Closed(t *testing.T) {
 	if err := st.Read(context.Background(), func(tx ReadTx) error { return nil }); !errors.Is(err, ErrClosed) {
 		t.Fatalf("read err = %v", err)
 	}
+}
+
+// TestOpen_PathWithSpecialChars：数据目录含空格、?、# 时正常打开，-wal、-shm 与主文件都是 0600（SPEC §14.1、§17.2）。
+func TestOpen_PathWithSpecialChars(t *testing.T) {
+	dir := filepath.Join(testDataDir(t), "Application Support", "a?b#c%d")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	opts := testOptions(dir)
+	st := openTest(t, opts)
+	insertItem(t, st, "x")
+	for _, p := range []string{opts.Path, opts.Path + "-wal", opts.Path + "-shm"} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		if fi.Mode().Perm() != 0o600 {
+			t.Fatalf("%s mode %v", p, fi.Mode().Perm())
+		}
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 3 {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("unexpected files %v", names)
+	}
+	st.Close()
+	st = openTest(t, opts)
+	mustRead(t, st, func(tx ReadTx) error {
+		if _, err := tx.Item(1); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	})
 }

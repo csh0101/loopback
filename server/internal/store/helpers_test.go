@@ -84,7 +84,11 @@ func isNotFound(err error) bool { return errors.Is(err, ErrNotFound) }
 
 // openRaw 以只读方式直接打开数据库文件（不经 Open，不迁移、不备份），供测试检查文件内容。
 func openRaw(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	uri, err := fileURI(path)
+	if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", uri+"?mode=ro")
 	if err != nil {
 		return nil, err
 	}

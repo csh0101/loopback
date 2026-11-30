@@ -48,9 +48,22 @@ type sqlStore struct {
 var _ Store = (*sqlStore)(nil)
 var _ QuietWriter = (*sqlStore)(nil)
 
+// fileURI 把路径转成 SQLite URI 文件名，路径中的空格、?、#、% 都被转义（SPEC §14.1 data_dir 可含空格）。
+func fileURI(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return "file:" + (&url.URL{Path: abs}).EscapedPath(), nil
+}
+
 // dsn 组装连接串（SPEC §13.1）：busy_timeout=5000ms、外键、secure_delete=ON、synchronous=FULL；
 // wal=true 时开启 WAL；readOnly=true 时连接设为 query_only。
-func dsn(path string, wal, readOnly bool) string {
+func dsn(path string, wal, readOnly bool) (string, error) {
+	uri, err := fileURI(path)
+	if err != nil {
+		return "", err
+	}
 	q := url.Values{}
 	q.Add("_pragma", "busy_timeout("+strconv.Itoa(BusyTimeoutMS)+")")
 	q.Add("_pragma", "foreign_keys(1)")
@@ -62,7 +75,7 @@ func dsn(path string, wal, readOnly bool) string {
 	if readOnly {
 		q.Add("_pragma", "query_only(1)")
 	}
-	return path + "?" + q.Encode()
+	return uri + "?" + q.Encode(), nil
 }
 
 // openWith 是 Open 的实现，migs 可由测试替换（SPEC §13.1、§13.2、§16 F8、§18.1）。
@@ -90,7 +103,19 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 		return nil, fmt.Errorf("%w: database version %d, program supports %d", ErrTooNew, version, target)
 	}
 
-	wdb, err := sql.Open("sqlite", dsn(opts.Path, true, false))
+	if fresh {
+		// 先以 0600 建空文件：SQLite 按主文件的权限创建 -wal、-shm（§17.2 数据只给本用户读写）。空文件即空库。
+		f, err := os.OpenFile(opts.Path, os.O_RDWR|os.O_CREATE, 0o600)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
+		}
+		f.Close()
+	}
+	wdsn, err := dsn(opts.Path, true, false)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
+	}
+	wdb, err := sql.Open("sqlite", wdsn)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
 	}
@@ -125,7 +150,11 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 		}
 	}
 
-	rdb, err := sql.Open("sqlite", dsn(opts.Path, false, true))
+	rdsn, err := dsn(opts.Path, false, true)
+	if err != nil {
+		return fail(fmt.Errorf("%w: %v", ErrCorrupt, err))
+	}
+	rdb, err := sql.Open("sqlite", rdsn)
 	if err != nil {
 		return fail(fmt.Errorf("%w: %v", ErrCorrupt, err))
 	}
@@ -135,7 +164,6 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 		rdb.Close()
 		return fail(fmt.Errorf("%w: %v", ErrCorrupt, mapErr(err)))
 	}
-	_ = os.Chmod(opts.Path, 0o600) // §17.2：数据文件只给本用户读写（尽力而为）
 	return &sqlStore{opts: opts, wdb: wdb, wconn: wconn, rdb: rdb, sem: make(chan struct{}, 1)}, nil
 }
 
@@ -147,14 +175,14 @@ func probe(ctx context.Context, path string) (version int, fresh bool, err error
 	} else if err != nil {
 		return 0, false, fmt.Errorf("%w: %v", ErrCorrupt, err)
 	}
-	abs, err := filepath.Abs(path)
+	uri, err := fileURI(path)
 	if err != nil {
 		return 0, false, fmt.Errorf("%w: %v", ErrCorrupt, err)
 	}
 	q := url.Values{}
 	q.Set("mode", "ro")
 	q.Add("_pragma", "busy_timeout("+strconv.Itoa(BusyTimeoutMS)+")")
-	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: abs}).EscapedPath()+"?"+q.Encode())
+	db, err := sql.Open("sqlite", uri+"?"+q.Encode())
 	if err != nil {
 		return 0, false, fmt.Errorf("%w: %v", ErrCorrupt, err)
 	}
