@@ -170,6 +170,7 @@ func TestReasons(t *testing.T) {
 		err  error
 		want string
 	}{
+		{fmt.Errorf("%w: %w: x", store.ErrUnavailable, store.ErrFull), "磁盘空间不足"},
 		{fmt.Errorf("%w: x", store.ErrTooNew), "数据由更新版本的回环创建，请升级（/d/loopback.db）"},
 		{fmt.Errorf("%w: x", store.ErrMigration), "迁移失败"},
 		{fmt.Errorf("%w: x", store.ErrUnavailable), "无法访问数据目录（/d/loopback.db）"},
@@ -211,6 +212,17 @@ func TestAppendStderrLog(t *testing.T) {
 	appendStderrLog(link, "x\n")
 	if b, _ := os.ReadFile(target); string(b) != "keep" {
 		t.Fatalf("经符号链接写入：%q", b)
+	}
+	// 不写有多个硬链接的文件（/tmp 里别人预先放好的硬链接）。
+	victim := filepath.Join(dir, "victim")
+	os.WriteFile(victim, []byte("keep"), 0o600)
+	hard := filepath.Join(dir, "hard.stderr.log")
+	if err := os.Link(victim, hard); err != nil {
+		t.Fatal(err)
+	}
+	appendStderrLog(hard, "x\n")
+	if b, _ := os.ReadFile(victim); string(b) != "keep" {
+		t.Fatalf("经硬链接写入：%q", b)
 	}
 	// FIFO 不阻塞、不写。
 	fifo := filepath.Join(dir, "fifo.stderr.log")

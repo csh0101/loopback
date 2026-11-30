@@ -90,6 +90,10 @@ func run(ctx context.Context, o options) int {
 	default:
 		dbPath := filepath.Join(dataDir, config.DatabaseFile)
 		st, err = store.Open(ctx, store.Options{Path: dbPath, BackupDir: filepath.Join(dataDir, "backups")})
+		if err != nil && ctx.Err() != nil {
+			r.log.Info("启动期间收到退出信号")
+			return exitOK
+		}
 		if err != nil {
 			reason = storeReason(err, dbPath, filepath.Join(dataDir, "backups"))
 			r.log.Error("无法打开数据库，进入降级模式", "path", dbPath, "detail", err.Error())
@@ -145,6 +149,8 @@ func run(ctx context.Context, o options) int {
 	srv, err := rpc.NewServerWith(opts, rpc.ServerExtras{Logger: r.log})
 	if err != nil {
 		_ = ln.Close()
+		stopBG()
+		r.waitBackground(&wg)
 		r.log.Error("无法启动服务", "detail", err.Error())
 		return exitFailure
 	}

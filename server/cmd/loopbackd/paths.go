@@ -96,6 +96,8 @@ func configReason(cerr *config.ConfigError, cfg config.Static) string {
 // 详细错误只进服务日志。
 func storeReason(err error, dbPath, backupDir string) string {
 	switch {
+	case errors.Is(err, store.ErrFull):
+		return rpc.DiagReason("磁盘空间不足，回环暂时无法打开数据文件", dbPath)
 	case errors.Is(err, store.ErrTooNew):
 		return rpc.DiagReason("数据由更新版本的回环创建，请升级", dbPath)
 	case errors.Is(err, store.ErrMigration):

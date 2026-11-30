@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -58,6 +60,14 @@ func TestI1_OpenUnavailable(t *testing.T) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// 数据目录只读：建不了 -wal、-shm，取不到写锁（不能静默退化为只读打开）。
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	check("dir mode 500", opts)
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	after, err := os.ReadFile(opts.Path)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("数据文件被改动：err=%v", err)
@@ -81,4 +91,30 @@ func TestI1_OpenUnavailable(t *testing.T) {
 
 	// 路径中间有一段是普通文件。
 	check("not a directory", Options{Path: filepath.Join(opts.Path, "loopback.db")})
+}
+
+// TestI1_OpenImmutableFile：数据文件不可写（macOS 的 uchg 标志，等同于属于其他用户的文件）时返回 ErrUnavailable，
+// 不能以只读方式“正常”打开（AM-006 P01-2）。
+func TestI1_OpenImmutableFile(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("chflags 只在 macOS 上可用")
+	}
+	ctx := context.Background()
+	opts := testOptions(testDataDir(t))
+	st, err := Open(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	if out, err := exec.Command("chflags", "uchg", opts.Path).CombinedOutput(); err != nil {
+		t.Skipf("chflags: %v %s", err, out)
+	}
+	t.Cleanup(func() { exec.Command("chflags", "nouchg", opts.Path).Run() })
+	s, err := Open(ctx, opts)
+	if s != nil {
+		s.Close()
+	}
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err = %v, want ErrUnavailable", err)
+	}
 }

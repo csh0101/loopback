@@ -111,6 +111,12 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 	}
 	// §17.2：数据文件只给本用户读写；已有文件也收紧（尽力而为，-wal/-shm 随主文件权限创建）。
 	_ = os.Chmod(opts.Path, 0o600)
+	// 确认本用户能以读写方式打开：否则 SQLite 会静默退化为只读（例如文件属于 root），直到第一次写才失败（AM-006 P01-2）。
+	if f, err := os.OpenFile(opts.Path, os.O_RDWR|syscall.O_NONBLOCK, 0); err != nil {
+		return nil, openFailure(err)
+	} else {
+		f.Close()
+	}
 	wdsn, err := dsn(opts.Path, false)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
@@ -151,6 +157,13 @@ func openWith(ctx context.Context, opts Options, migs []migration) (Store, error
 		return fail(openFailure(fmt.Errorf("journal_mode: %w", err)))
 	} else if mode != "wal" {
 		return fail(fmt.Errorf("%w: journal_mode=%q", ErrCorrupt, mode))
+	}
+	// 写入检查：目录不可写（建不了 -wal、-shm）、只读挂载等情况下取不到写锁（AM-006 P01-2）。
+	if _, err := wconn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return fail(openFailure(fmt.Errorf("write check: %w", err)))
+	}
+	if _, err := wconn.ExecContext(ctx, "ROLLBACK"); err != nil {
+		return fail(openFailure(fmt.Errorf("write check: %w", err)))
 	}
 
 	rdsn, err := dsn(opts.Path, true)
@@ -432,11 +445,20 @@ func (s *sqlStore) Close() error {
 
 // openFailure 归类打开阶段的错误（SPEC §16 F8、AM-006 P01-2）：权限不足、路径不可访问、只读文件系统等
 // 非损坏原因包装为 ErrUnavailable，其余包装为 ErrCorrupt。
+// 磁盘满时同时包装 ErrFull（§16 F9），调用方可据此给出「磁盘空间不足」；ctx 取消时保留 ctx 的错误。
 func openFailure(err error) error {
-	if unavailableCause(err) {
+	mapped := mapErr(err)
+	switch {
+	case errors.Is(mapped, ErrFull):
+		return fmt.Errorf("%w: %w", ErrUnavailable, mapped)
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		return fmt.Errorf("%w: %w: %v", ErrUnavailable, ErrFull, err)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	case unavailableCause(err):
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
-	return fmt.Errorf("%w: %v", ErrCorrupt, mapErr(err))
+	return fmt.Errorf("%w: %v", ErrCorrupt, mapped)
 }
 
 // unavailableCause 报告 err 是否属于“无法访问”而不是“文件损坏”。
@@ -449,7 +471,8 @@ func unavailableCause(err error) bool {
 	var se *sqlite.Error
 	if errors.As(err, &se) {
 		switch se.Code() & 0xff {
-		case sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_PERM, sqlite3.SQLITE_AUTH, sqlite3.SQLITE_READONLY:
+		case sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_PERM, sqlite3.SQLITE_AUTH, sqlite3.SQLITE_READONLY,
+			sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED:
 			return true
 		}
 	}

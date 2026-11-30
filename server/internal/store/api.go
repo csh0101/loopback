@@ -28,7 +28,7 @@ var (
 	// ErrMigration：迁移失败并已回滚（§13.2），进入降级模式。
 	ErrMigration = errors.New("store: migration failed")
 	// ErrUnavailable：权限不足、目录不可访问等非损坏原因导致无法打开数据文件（§16 F8、AM-006 P01-2），
-	// 服务进入降级模式，原因为「无法访问数据目录」。文件本身没有被判为损坏。
+	// 服务进入降级模式，原因为「无法访问数据目录」。文件本身没有被判为损坏。磁盘满时同时包装 ErrFull（§16 F9）。
 	ErrUnavailable = errors.New("store: database unavailable")
 	// ErrDuplicate：唯一约束冲突（例如同名 pending/approved 客户端、重复路由）。
 	ErrDuplicate = errors.New("store: duplicate")

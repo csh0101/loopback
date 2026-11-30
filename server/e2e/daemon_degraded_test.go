@@ -210,6 +210,56 @@ func TestI1_AM003_DiagDirUnsafe(t *testing.T) {
 		t.Fatalf("符号链接：退出码 = %d；输出：%s", code, p2.stderr.String())
 	}
 	mustNotExist(t, filepath.Join(real, "d.sock"))
+
+	// 诊断目录合规，但 d.sock 是同名普通文件：不删除它，诊断通道无法提供，以 78 退出。
+	d3 := newDaemonDirs(t)
+	for _, dir := range []string{d3.Data, d3.Diag} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(d3.Data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, d3.diagSocket(), []byte("keep"), 0o600)
+	p3 := startDaemon(t, d3)
+	if code := p3.wait(15 * time.Second); code != 78 {
+		t.Fatalf("d.sock 是普通文件：退出码 = %d；输出：%s", code, p3.stderr.String())
+	}
+	if got := string(readFile(t, d3.diagSocket())); got != "keep" {
+		t.Fatalf("d.sock 被改动：%q", got)
+	}
+	if out := p3.stderr.String(); !strings.Contains(out, "无法提供诊断通道") || !strings.Contains(out, d3.diagSocket()) {
+		t.Fatalf("stderr：%s", out)
+	}
+}
+
+// TestI1_AM003_TwoDaemonsDiag：数据目录不可用时同时启动两个进程，只有一个提供诊断通道，另一个以 0 退出（D-08 同理）。
+func TestI1_AM003_TwoDaemonsDiag(t *testing.T) {
+	for i := 0; i < 5; i++ {
+		d := newDaemonDirs(t)
+		if err := os.Mkdir(d.Data, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(d.Data, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		a, b := startDaemon(t, d), startDaemon(t, d)
+		var loser, winner *daemonProc
+		select {
+		case <-a.done:
+			loser, winner = a, b
+		case <-b.done:
+			loser, winner = b, a
+		case <-time.After(15 * time.Second):
+			t.Fatalf("两个实例都没有退出\nA：%s\nB：%s", a.stderr.String(), b.stderr.String())
+		}
+		if loser.code != 0 {
+			t.Fatalf("第 %d 轮：落败的实例退出码 = %d：%s", i, loser.code, loser.stderr.String())
+		}
+		winner.waitDial(d.diagSocket()).expectDegraded("数据目录不可用")
+		winner.stop()
+	}
 }
 
 // TestI1_AM003_FallbackDirUnsafe：数据目录路径过长、socket 回退到 /tmp/loopback-<uid>-<hash>/ 时，回退目录不安全
