@@ -1,0 +1,44 @@
+{
+  "params": {
+    "request_id": "ui-17",
+    "changes": {
+      "notify.dnd": false,
+      "notify.offline_alert_minutes": 45,
+      "privacy.retention": "90d"
+    }
+  },
+  "result": {
+    "settings": {
+      "service.accepting": true,
+      "rules.mention": true,
+      "rules.favorite": true,
+      "rules.track_agent_tasks": true,
+      "rules.quiet_group": true,
+      "rules.require_review": true,
+      "notify.review": true,
+      "notify.input": true,
+      "notify.fail": true,
+      "notify.snooze": true,
+      "notify.remind24": true,
+      "notify.dnd": true,
+      "notify.reply": false,
+      "notify.dnd_from": "22:00",
+      "notify.dnd_to": "08:00",
+      "notify.digest": false,
+      "notify.digest_freq": "daily_18",
+      "notify.offline_alert_minutes": 30,
+      "privacy.store_summary": true,
+      "privacy.retention": "30d",
+      "feishu.listen.group": true,
+      "feishu.listen.dm": true,
+      "feishu.listen.at": true,
+      "feishu.listen.keywords_enabled": true,
+      "feishu.listen.thread": false,
+      "feishu.keywords": "验收, 上线, 紧急",
+      "feishu.favorite_emoji": "",
+      "feishu.dm_from_others": false,
+      "feishu.include_bot_messages": false
+    },
+    "cursor": 169
+  }
+}

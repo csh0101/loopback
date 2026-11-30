@@ -1,0 +1,21 @@
+{
+  "seq": 3,
+  "at": "2026-12-01T08:05:30.250Z",
+  "actor": "agent:cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0",
+  "type": "task.claimed",
+  "text": "Cindy 领取返工（第 2 轮）",
+  "data": {
+    "reason": "rework",
+    "round": 2,
+    "by": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0",
+    "option": "10m",
+    "extra": {
+      "nested": [
+        1,
+        true,
+        null,
+        "x"
+      ]
+    }
+  }
+}

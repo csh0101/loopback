@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "id": "ui-77",
+  "method": "items.accept",
+  "token": "uitoken-abc",
+  "params": {
+    "request_id": "r-77",
+    "item_id": "task_007",
+    "expected_version": 9
+  }
+}

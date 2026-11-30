@@ -1,0 +1,10 @@
+{
+  "params": {
+    "request_id": "ui-18",
+    "app_id": "cli_a1b2c3",
+    "app_secret": "s3cr3t-value"
+  },
+  "result": {
+    "cursor": 170
+  }
+}

@@ -1,0 +1,103 @@
+{
+  "v": 1,
+  "id": "c-42",
+  "ok": true,
+  "result": {
+    "task": {
+      "id": "task_007",
+      "state": "in_progress",
+      "round": 2,
+      "title": "整理上线检查清单",
+      "summary": "把群里提到的上线检查项整理成清单",
+      "untrusted_fields": [
+        "title",
+        "summary",
+        "origin.sender_label"
+      ],
+      "origin": {
+        "source_type": "feishu",
+        "channel_label": "飞书 · 产品群",
+        "sender_label": "王小明",
+        "url": "https://applink.feishu.cn/client/chat/open?openChatId=oc_123",
+        "ref": {
+          "chat_id": "oc_123",
+          "message_id": "om_456"
+        },
+        "trust": "third_party"
+      },
+      "assignee": "cindy",
+      "held_by_me": true,
+      "plan": [
+        {
+          "index": 0,
+          "title": "收集检查项",
+          "status": "done"
+        },
+        {
+          "index": 1,
+          "title": "核对负责人",
+          "status": "doing"
+        },
+        {
+          "index": 2,
+          "title": "输出清单",
+          "status": "todo"
+        }
+      ],
+      "progress_text": "正在核对第 2 项",
+      "exchanges": [
+        {
+          "round": 2,
+          "seq": 1,
+          "question": "回滚步骤写到哪一级？",
+          "choices": [
+            "只写服务级",
+            "写到数据库级"
+          ],
+          "asked_at": "2026-12-01T08:05:30.250Z",
+          "answer": "写到数据库级",
+          "answered_at": "2026-12-01T09:12:00.000Z",
+          "withdrawn": false
+        }
+      ],
+      "rework_feedback": "补上回滚步骤",
+      "previous_submission": {
+        "round": 1,
+        "summary": "已整理 12 项检查，附清单和脚本",
+        "artifacts": [
+          {
+            "id": "art_01JDQ95CCCCCCCCCCCCCCCCCCC",
+            "round": 1,
+            "name": "checklist.md",
+            "size": 2048,
+            "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            "uti": "net.daringfireball.markdown",
+            "open_policy": "preview",
+            "missing": false
+          },
+          {
+            "id": "art_01JDQ96DDDDDDDDDDDDDDDDDDD",
+            "round": 1,
+            "name": "deploy.sh",
+            "size": 512,
+            "sha256": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752",
+            "uti": "public.shell-script",
+            "open_policy": "reveal_only",
+            "missing": true
+          }
+        ],
+        "submitted_at": "2026-12-01T09:12:00.000Z",
+        "by": {
+          "id": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0",
+          "name": "cindy",
+          "display_name": "Cindy",
+          "letter": "C",
+          "removed": false
+        }
+      },
+      "created_at": "2026-12-01T08:00:00.000Z"
+    },
+    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2",
+    "cursor": 131
+  }
+}

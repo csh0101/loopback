@@ -1,0 +1,6 @@
+{
+  "accepting": false,
+  "mode": "degraded",
+  "degraded_reason": "数据由更新版本的回环创建，请升级",
+  "server_version": "0.1.0"
+}

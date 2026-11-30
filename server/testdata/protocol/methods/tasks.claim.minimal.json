@@ -1,0 +1,33 @@
+{
+  "params": {
+    "task_id": "task_007"
+  },
+  "result": {
+    "task": {
+      "id": "task_008",
+      "state": "pending",
+      "round": 1,
+      "title": "写周报",
+      "summary": "",
+      "untrusted_fields": [],
+      "origin": {
+        "source_type": "manual",
+        "channel_label": "手动记录",
+        "sender_label": null,
+        "url": null,
+        "ref": null,
+        "trust": "owner"
+      },
+      "assignee": null,
+      "held_by_me": false,
+      "plan": [],
+      "progress_text": "",
+      "exchanges": [],
+      "rework_feedback": null,
+      "previous_submission": null,
+      "created_at": "2026-12-01T08:00:00.000Z"
+    },
+    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2",
+    "cursor": 131
+  }
+}

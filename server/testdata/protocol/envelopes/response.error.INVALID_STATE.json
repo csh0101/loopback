@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "id": "c-42",
+  "ok": false,
+  "error": {
+    "code": "INVALID_STATE",
+    "message": "当前状态不允许这个操作",
+    "retryable": false,
+    "details": {
+      "state": "awaiting_review"
+    }
+  }
+}

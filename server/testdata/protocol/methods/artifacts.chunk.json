@@ -1,0 +1,13 @@
+{
+  "params": {
+    "request_id": "op6-c0-0",
+    "upload_id": "upl_01JDQ99HHHHHHHHHHHHHHHHHHH",
+    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2",
+    "offset": 0,
+    "data": "IyDmo4Dmn6XmuIXljZUK"
+  },
+  "result": {
+    "received": 2048,
+    "cursor": 137
+  }
+}

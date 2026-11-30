@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "event": "snapshot.begin",
+  "seq": 118,
+  "data": {
+    "rev": 118,
+    "counts": {
+      "need": 3,
+      "pending": 1,
+      "running": 2,
+      "later": 4
+    }
+  }
+}

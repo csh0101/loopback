@@ -1,0 +1,224 @@
+{
+  "Kind": [
+    "task",
+    "self",
+    "wait",
+    "alert"
+  ],
+  "State": [
+    "pending",
+    "in_progress",
+    "waiting_input",
+    "awaiting_review",
+    "todo",
+    "alert_open",
+    "snoozed",
+    "waiting_on",
+    "done",
+    "resolved"
+  ],
+  "Group": [
+    "need",
+    "pending",
+    "running",
+    "later",
+    "done",
+    "hidden"
+  ],
+  "Trust": [
+    "owner",
+    "third_party",
+    "agent"
+  ],
+  "ContentTrust": [
+    "owner",
+    "third_party"
+  ],
+  "SourceType": [
+    "manual",
+    "cli",
+    "feishu",
+    "agent"
+  ],
+  "SnoozeOption": [
+    "10m",
+    "1h",
+    "tonight",
+    "tomorrow"
+  ],
+  "AlertCode": [
+    "SOURCE_AUTH",
+    "SOURCE_ERROR",
+    "CLIENT_APPROVAL"
+  ],
+  "StepStatus": [
+    "todo",
+    "doing",
+    "done"
+  ],
+  "OpenPolicy": [
+    "preview",
+    "reveal_only"
+  ],
+  "ResumeTemplate": [
+    "cindy",
+    "claude-code",
+    "codex"
+  ],
+  "CloseReason": [
+    "accepted",
+    "dismissed"
+  ],
+  "ClientKind": [
+    "agent",
+    "source"
+  ],
+  "ClientState": [
+    "pending",
+    "approved",
+    "rejected",
+    "removed",
+    "expired"
+  ],
+  "SourceStatus": [
+    "ok",
+    "paused",
+    "disconnected",
+    "auth_failed",
+    "secret_unavailable",
+    "error",
+    "unconfigured",
+    "removed"
+  ],
+  "ServiceMode": [
+    "normal",
+    "degraded"
+  ],
+  "LeaseEndReason": [
+    "submitted",
+    "released",
+    "user_released",
+    "dismissed",
+    "taken_over",
+    "client_removed",
+    "unknown_lease"
+  ],
+  "UntrustedField": [
+    "title",
+    "summary",
+    "origin.sender_label"
+  ],
+  "TimelineType": [
+    "item.created",
+    "item.queued",
+    "item.assigned",
+    "item.unassigned",
+    "item.taken_over",
+    "task.claimed",
+    "task.taken_over",
+    "task.tracked",
+    "task.plan_set",
+    "task.step_done",
+    "task.updated",
+    "task.asked",
+    "task.answered",
+    "task.submitted",
+    "item.awaiting_review",
+    "task.released_by_agent",
+    "task.released_by_user",
+    "item.accepted",
+    "item.rejected",
+    "item.snoozed",
+    "item.woken",
+    "item.reopened",
+    "item.dismissed",
+    "task.holder_removed",
+    "alert.raised",
+    "alert.resolved",
+    "item.reply_sent"
+  ],
+  "NotifyCategory": [
+    "review",
+    "input",
+    "blocked",
+    "wait_reply",
+    "snooze_due",
+    "approval",
+    "remind24",
+    "summary"
+  ],
+  "WaitReason": [
+    "claimable",
+    "rework",
+    "answered",
+    "rejected",
+    "accepted",
+    "user_released",
+    "dismissed",
+    "taken_over",
+    "client_removed",
+    "restored",
+    "timeout"
+  ],
+  "TaskScope": [
+    "claimable",
+    "mine",
+    "all"
+  ],
+  "AssignToKind": [
+    "self",
+    "agent",
+    "pool"
+  ],
+  "ErrorCode": [
+    "BAD_REQUEST",
+    "PAYLOAD_TOO_LARGE",
+    "UNSUPPORTED_VERSION",
+    "METHOD_NOT_FOUND",
+    "UNAUTHENTICATED",
+    "FORBIDDEN",
+    "CLIENT_PENDING_APPROVAL",
+    "CLIENT_REJECTED",
+    "CLIENT_NAME_TAKEN",
+    "NOT_FOUND",
+    "INVALID_STATE",
+    "TASK_NOT_CLAIMABLE",
+    "TASK_ALREADY_CLAIMED",
+    "NOT_ELIGIBLE",
+    "NO_TASK_AVAILABLE",
+    "TASK_NOT_HELD",
+    "SERVICE_PAUSED",
+    "SOURCE_PAUSED",
+    "RULE_DISABLED",
+    "VERSION_CONFLICT",
+    "UNDO_EXPIRED",
+    "UNDO_CONFLICT",
+    "ARTIFACT_INVALID",
+    "ARTIFACT_TOO_LARGE",
+    "QUOTA_EXCEEDED",
+    "SOURCE_UNAVAILABLE",
+    "SEND_FAILED",
+    "SEND_OUTCOME_UNKNOWN",
+    "RATE_LIMITED",
+    "STORAGE_FULL",
+    "STORAGE_UNAVAILABLE",
+    "INTERNAL"
+  ],
+  "Event": [
+    "snapshot.begin",
+    "snapshot.items",
+    "snapshot.meta",
+    "snapshot.end",
+    "item.upserted",
+    "item.removed",
+    "client.upserted",
+    "client.removed",
+    "source.upserted",
+    "routes.changed",
+    "service.changed",
+    "settings.changed",
+    "log.appended",
+    "counts.changed",
+    "notify"
+  ]
+}

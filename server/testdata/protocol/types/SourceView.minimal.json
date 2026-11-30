@@ -1,0 +1,11 @@
+{
+  "id": "src_cli_cli_01JDQ91BBBBBBBBBBBBBBBBBBB",
+  "type": "cli",
+  "display_name": "CI 机器人",
+  "letter": "CI",
+  "status": "paused",
+  "status_message": "",
+  "last_event_at": null,
+  "routable": true,
+  "config": {}
+}

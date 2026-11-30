@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "c-42",
+  "method": "tasks.claim",
+  "token": "tok_8Jd0Ls9Qw1Er2Ty3Ui4Op5As6Df7Gh8Jk9Lz0Xc1Vb",
+  "params": {
+    "request_id": "op1-1",
+    "task_id": "task_007"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "params": {
+    "kind": "agent",
+    "name": "cindy",
+    "display_name": "Cindy",
+    "letter": "C",
+    "client_version": "0.1.0"
+  },
+  "result": {
+    "client_id": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0",
+    "state": "pending",
+    "token": "tok_8Jd0Ls9Qw1Er2Ty3Ui4Op5As6Df7Gh8Jk9Lz0Xc1Vb",
+    "cursor": 130
+  }
+}

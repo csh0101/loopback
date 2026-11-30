@@ -1,0 +1,12 @@
+{
+  "params": {
+    "request_id": "ui-9",
+    "item_id": "task_007",
+    "text": "收到，今晚上线前给你 <at user_id=\"all\">"
+  },
+  "result": {
+    "outbound_id": "ui-9",
+    "state": "sent",
+    "cursor": 161
+  }
+}

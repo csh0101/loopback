@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "id": "1",
+  "ok": true,
+  "result": {
+    "server_version": "0.1.0",
+    "protocol": {
+      "min": 1,
+      "max": 1
+    },
+    "service": {
+      "accepting": true,
+      "mode": "normal"
+    },
+    "instance_id": "inst_01JDQ80GGGGGGGGGGGGGGGGGGG"
+  }
+}

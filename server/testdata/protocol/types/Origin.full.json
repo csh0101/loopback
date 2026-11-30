@@ -1,0 +1,15 @@
+{
+  "source_id": "src_feishu",
+  "source_type": "feishu",
+  "channel_label": "飞书 · 产品群",
+  "sender_label": "王小明",
+  "url": "https://applink.feishu.cn/client/chat/open?openChatId=oc_123",
+  "ref": {
+    "chat_id": "oc_123",
+    "message_id": "om_456",
+    "root_id": "om_400"
+  },
+  "trust": "third_party",
+  "content_trust": "third_party",
+  "received_at": "2026-12-01T08:00:00.000Z"
+}

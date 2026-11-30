@@ -1,0 +1,14 @@
+{
+  "id": "cli_01JDQ91BBBBBBBBBBBBBBBBBBB",
+  "kind": "source",
+  "name": "ci-bot",
+  "display_name": "CI 机器人",
+  "letter": "CI",
+  "state": "pending",
+  "online": null,
+  "last_seen_at": null,
+  "held_count": 0,
+  "tracked_open_count": 0,
+  "created_at": "2026-12-01T08:00:00.000Z",
+  "approved_at": null
+}

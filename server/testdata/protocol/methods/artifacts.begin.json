@@ -1,0 +1,16 @@
+{
+  "params": {
+    "request_id": "op6-b0",
+    "task_id": "task_007",
+    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2",
+    "name": "checklist.md",
+    "size": 2048,
+    "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "exec_bit": false
+  },
+  "result": {
+    "upload_id": "upl_01JDQ99HHHHHHHHHHHHHHHHHHH",
+    "chunk_bytes": 524288,
+    "cursor": 136
+  }
+}

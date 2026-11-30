@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "event": "client.removed",
+  "seq": 122,
+  "data": {
+    "client_id": "cli_01JDQ90AAAAAAAAAAAAAAAAAAA"
+  }
+}
