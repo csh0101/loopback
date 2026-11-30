@@ -37,12 +37,12 @@ var DataClearLogPurge func() error
 func RegisterItems(r *Registry) {
 	RegisterCall(r, protocol.MethodItemsGet, handleItemsGet, validateItemsGet)
 	RegisterCall(r, protocol.MethodItemsArchive, handleItemsArchive, validateItemsArchive)
-	RegisterTx(r, protocol.MethodItemsCreate, handleItemsCreate, validateTransition[protocol.ItemsCreateParams])
+	RegisterTx(r, protocol.MethodItemsCreate, handleItemsCreate, validateItemFields[protocol.ItemsCreateParams])
 
 	RegisterTx(r, protocol.MethodItemsAssign, undoable(core.UndoAssign,
 		func(p *protocol.ItemsAssignParams) string { return p.ItemID },
 		func(c *core.Core) transitionFunc[protocol.ItemsAssignParams] { return c.Transitions.Assign }),
-		validateItemID(func(p *protocol.ItemsAssignParams) string { return p.ItemID }), validateTransition[protocol.ItemsAssignParams])
+		validateItemID(func(p *protocol.ItemsAssignParams) string { return p.ItemID }), validateItemFields[protocol.ItemsAssignParams])
 	registerAction(r, protocol.MethodItemsTakeOver, core.UndoTakeOver,
 		func(c *core.Core) transitionFunc[protocol.ItemActionParams] { return c.Transitions.TakeOver })
 	registerAction(r, protocol.MethodItemsRelease, core.UndoUserRelease,
@@ -54,17 +54,17 @@ func RegisterItems(r *Registry) {
 	registerAction(r, protocol.MethodItemsWake, core.UndoWake,
 		func(c *core.Core) transitionFunc[protocol.ItemActionParams] { return c.Transitions.Wake })
 	RegisterTx(r, protocol.MethodItemsReopen, plain(func(c *core.Core) transitionFunc[protocol.ItemActionParams] { return c.Transitions.Reopen }),
-		validateItemID(func(p *protocol.ItemActionParams) string { return p.ItemID }), validateTransition[protocol.ItemActionParams])
+		validateItemID(func(p *protocol.ItemActionParams) string { return p.ItemID }), validateItemFields[protocol.ItemActionParams])
 	RegisterTx(r, protocol.MethodItemsAnswer, plain(func(c *core.Core) transitionFunc[protocol.ItemsAnswerParams] { return c.Transitions.Answer }),
-		validateItemID(func(p *protocol.ItemsAnswerParams) string { return p.ItemID }), validateTransition[protocol.ItemsAnswerParams])
+		validateItemID(func(p *protocol.ItemsAnswerParams) string { return p.ItemID }), validateItemFields[protocol.ItemsAnswerParams])
 	RegisterTx(r, protocol.MethodItemsReject, undoable(core.UndoReject,
 		func(p *protocol.ItemsRejectParams) string { return p.ItemID },
 		func(c *core.Core) transitionFunc[protocol.ItemsRejectParams] { return c.Transitions.Reject }),
-		validateItemID(func(p *protocol.ItemsRejectParams) string { return p.ItemID }), validateTransition[protocol.ItemsRejectParams])
+		validateItemID(func(p *protocol.ItemsRejectParams) string { return p.ItemID }), validateItemFields[protocol.ItemsRejectParams])
 	RegisterTx(r, protocol.MethodItemsSnooze, undoable(core.UndoSnooze,
 		func(p *protocol.ItemsSnoozeParams) string { return p.ItemID },
 		func(c *core.Core) transitionFunc[protocol.ItemsSnoozeParams] { return c.Transitions.Snooze }),
-		validateItemID(func(p *protocol.ItemsSnoozeParams) string { return p.ItemID }), validateTransition[protocol.ItemsSnoozeParams],
+		validateItemID(func(p *protocol.ItemsSnoozeParams) string { return p.ItemID }), validateItemFields[protocol.ItemsSnoozeParams],
 		validateSnooze)
 	RegisterTx(r, protocol.MethodItemsUndo, handleItemsUndo, validateUndo)
 
@@ -91,8 +91,8 @@ func needCore(env *Env) error {
 	return nil
 }
 
-// validateTransition 复用状态机的第 5 级字段校验（SPEC §5.10，先于幂等重放）。
-func validateTransition[P any](_ *Env, p *P) error { return core.ValidateTransitionParams(p) }
+// validateItemFields 复用状态机的第 5 级字段校验（SPEC §5.10，先于幂等重放）。
+func validateItemFields[P any](_ *Env, p *P) error { return core.ValidateTransitionParams(p) }
 
 // validateItemID 检查 item_id 的写法（SPEC §4.2 三种写法），不合法时返回 BAD_REQUEST(field=item_id)。
 func validateItemID[P any](get func(*P) string) Validator[P] {
@@ -151,7 +151,7 @@ func plain[P any](pick func(*core.Core) transitionFunc[P]) func(context.Context,
 
 func registerAction(r *Registry, m protocol.Method, action core.UndoAction, pick func(*core.Core) transitionFunc[protocol.ItemActionParams]) {
 	get := func(p *protocol.ItemActionParams) string { return p.ItemID }
-	RegisterTx(r, m, undoable(action, get, pick), validateItemID(get), validateTransition[protocol.ItemActionParams])
+	RegisterTx(r, m, undoable(action, get, pick), validateItemID(get), validateItemFields[protocol.ItemActionParams])
 }
 
 // ---- items.get、items.archive、items.create ----
