@@ -82,6 +82,8 @@ func NewServerWith(opts Options, ex ServerExtras) (Server, error) {
 	if s.maxLine <= 0 {
 		s.maxLine = DefaultMaxLineBytes
 	}
+	// rpc.max_line_bytes 只约束接收；发出的行不超过协议默认值 1 MiB（§6.1、AM-006 P06-4）。
+	s.maxOut = min(s.maxLine, DefaultMaxLineBytes)
 	s.subBuffer = opts.Config.RPCSubscriberBuffer
 	if s.subBuffer <= 0 {
 		s.subBuffer = 1000
@@ -100,7 +102,8 @@ type server struct {
 	idle      time.Duration
 	selfUID   uint32
 	maxConns  int
-	maxLine   int
+	maxLine   int // 接收的单行上限（rpc.max_line_bytes）
+	maxOut    int // 发出的单行上限：min(rpc.max_line_bytes, 1 MiB)
 	subBuffer int
 	limiter   *RateLimiter
 	perClient *connLimiter
@@ -436,7 +439,7 @@ func (cs *connState) handle(line []byte) bool {
 }
 
 // reply 写一个回复信封，返回实际回复的错误码（成功时为空）与是否必须断开连接。
-// 成功结果超过 rpc.max_line_bytes 时改为 INTERNAL；连错误信封都放不下（例如请求 id 本身过长）时，
+// 成功结果超过发出上限 min(rpc.max_line_bytes, 1 MiB) 时改为 INTERNAL；连错误信封都放不下（例如请求 id 本身过长）时，
 // 写一个固定大小的错误信封再断开（§6.1 MUST NOT 发出超限的行）。
 func (cs *connState) reply(id string, result json.RawMessage, e *protocol.Error) (protocol.ErrorCode, bool) {
 	var resp protocol.Response
@@ -445,13 +448,13 @@ func (cs *connState) reply(id string, result json.RawMessage, e *protocol.Error)
 	} else {
 		resp = protocol.Response{V: protocol.Version, ID: id, OK: true, Result: result}
 	}
-	b, err := encodeFrame(resp, cs.s.maxLine)
+	b, err := encodeFrame(resp, cs.s.maxOut)
 	if err != nil {
 		cs.s.log.Error("回复无法发送", "conn", cs.info.ID, "err", err)
 		var perr *protocol.Error
 		if errors.Is(err, ErrFrameTooLarge) {
 			perr = protocol.NewError(protocol.CodeInternal, "响应过大")
-			b, err = encodeFrame(protocol.ErrorResponse(id, perr), cs.s.maxLine)
+			b, err = encodeFrame(protocol.ErrorResponse(id, perr), cs.s.maxOut)
 		}
 		if err != nil || perr == nil {
 			b = []byte(`{"v":1,"id":"","ok":false,"error":{"code":"INTERNAL","message":"响应过大","retryable":false}}` + "\n")
@@ -471,7 +474,7 @@ func (cs *connState) reply(id string, result json.RawMessage, e *protocol.Error)
 }
 
 func (cs *connState) write(b []byte) error {
-	if len(b)-1 > cs.s.maxLine {
+	if len(b)-1 > cs.s.maxOut {
 		return ErrFrameTooLarge
 	}
 	cs.writeMu.Lock()
@@ -550,7 +553,7 @@ func (k *connSink) run(ctx context.Context) {
 }
 
 func (k *connSink) writeEvent(ev protocol.Event) bool {
-	b, err := encodeFrame(ev, k.cs.s.maxLine)
+	b, err := encodeFrame(ev, k.cs.s.maxOut)
 	if err != nil {
 		// §6.1：服务端 MUST NOT 发出超限的行；分片由订阅实现负责。
 		k.cs.s.log.Error("事件无法发送", "conn", k.cs.info.ID, "event", string(ev.Event), "err", err)
