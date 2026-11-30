@@ -13,7 +13,7 @@ import (
 )
 
 // SchemaVersion 是本程序支持的最高数据库版本（SPEC §13.2）。由 P01 维护。
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // 错误（SPEC §16 F8、F9）。调用方用 errors.Is 判断。
 var (
@@ -27,6 +27,9 @@ var (
 	ErrTooNew = errors.New("store: database version too new")
 	// ErrMigration：迁移失败并已回滚（§13.2），进入降级模式。
 	ErrMigration = errors.New("store: migration failed")
+	// ErrUnavailable：权限不足、目录不可访问等非损坏原因导致无法打开数据文件（§16 F8、AM-006 P01-2），
+	// 服务进入降级模式，原因为「无法访问数据目录」。文件本身没有被判为损坏。
+	ErrUnavailable = errors.New("store: database unavailable")
 	// ErrDuplicate：唯一约束冲突（例如同名 pending/approved 客户端、重复路由）。
 	ErrDuplicate = errors.New("store: duplicate")
 	// ErrNotImplemented：第 0b 波骨架占位。
@@ -49,7 +52,8 @@ type Options struct {
 // Open 打开（必要时创建）数据库：WAL、外键、busy_timeout=5000ms、secure_delete=ON，
 // PRAGMA quick_check，版本检查，迁移前 VACUUM INTO 备份（SPEC §13.1、§13.2、§18.1）。
 // 首次创建时写入 Meta：schema_version、instance_id（"inst_" + ULID）、next_item_seq=1、event_cursor=0。
-// 失败时返回包装了 ErrCorrupt、ErrTooNew 或 ErrMigration 的错误，调用方据此进入降级模式。
+// 失败时返回包装了 ErrCorrupt、ErrTooNew、ErrMigration 或 ErrUnavailable（权限不足等非损坏原因）的错误，
+// 调用方据此进入降级模式。
 func Open(ctx context.Context, opts Options) (Store, error) {
 	return openWith(ctx, opts, migrations)
 }
@@ -321,6 +325,9 @@ type Artifact struct {
 	State            ArtifactState
 	Missing          bool
 	CreatedAt        time.Time
+	// OrphanedAt 是成果变为 orphaned 的时间（迁移 v3，AM-006 P01-3）；nil 表示未作废。
+	// 物理删除时机为 OrphanedAt + undo.window_ms + 60 秒，撤销时清空（§5.7、§13.3）。
+	OrphanedAt *time.Time
 }
 
 // Upload 是进行中的上传（SPEC §13.1 uploads 表、§6.5.2、§13.3）。

@@ -53,6 +53,10 @@ var migrations = []migration{
 		`CREATE UNIQUE INDEX exchanges_open ON exchanges(item_seq) WHERE answer IS NULL AND withdrawn = 0`,
 		`CREATE INDEX uploads_item ON uploads(item_seq)`,
 	)},
+	// v3（AM-006 P01-3）：成果作废时间，P09 据此在撤销窗口之后物理删除（§5.7、§13.3）。NULL 表示未作废。
+	{name: "v3 artifacts.orphaned_at", up: execAll(
+		`ALTER TABLE artifacts ADD COLUMN orphaned_at TEXT`,
+	)},
 }
 
 // schemaV1 覆盖 SPEC §4 的全部实体，另加 agent_events（§6.7）、uploads（§13.1）、file_deletions（§13.4）。
