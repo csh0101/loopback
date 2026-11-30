@@ -2,12 +2,14 @@ package artifacts
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/csh0101/loopback/server/internal/config"
 	"github.com/csh0101/loopback/server/internal/core"
@@ -137,7 +139,7 @@ func (s *Service) heldUpload(ctx context.Context, tx store.ReadTx, p core.Princi
 	if u.ClaimGen != item.ClaimGen {
 		return nil, nil, errInvalid("上传属于更早的一次领取")
 	}
-	if !within(s.uploadsDir(), u.PartPath) {
+	if u.PartPath != s.partPath(u.ID) || !within(s.uploadsDir(), u.PartPath) {
 		return nil, nil, errInvalid("上传路径不合法")
 	}
 	return u, item, nil
@@ -192,10 +194,7 @@ func (s *Service) chunk(ctx context.Context, tx store.WriteTx, p core.Principal,
 	if int64(len(data)) > u.Size-u.Received {
 		return nil, errInvalid("数据超过声明的大小")
 	}
-	if err := os.MkdirAll(s.uploadsDir(), dirPerm); err != nil {
-		return nil, fsErr(err)
-	}
-	if err := writeChunk(u.PartPath, u.Received, data); err != nil {
+	if err := s.writeChunk(u.PartPath, u.Received, data); err != nil {
 		return nil, err
 	}
 	u.Received += int64(len(data))
@@ -233,33 +232,8 @@ func (s *Service) commit(ctx context.Context, tx store.WriteTx, p core.Principal
 		return nil, err
 	}
 	now := s.core.Clock.Now()
-	_, partErr := os.Lstat(u.PartPath)
-	switch {
-	case partErr == nil:
-		if err := s.verifyAndFinalize(u, final, now); err != nil {
-			return nil, err
-		}
-	case !errors.Is(partErr, fs.ErrNotExist):
-		return nil, partErr
-	default:
-		if _, err := os.Lstat(final); err == nil {
-			// 上次 commit 已重命名但事务没提交（§13.3 两阶段写入）：最终文件仍在，校验后补写记录。
-			if err := verify(final, u); err != nil {
-				return nil, err
-			}
-		} else if u.Size == 0 {
-			if err := os.MkdirAll(s.uploadsDir(), dirPerm); err != nil {
-				return nil, fsErr(err)
-			}
-			if err := writeEmpty(u.PartPath); err != nil {
-				return nil, err
-			}
-			if err := s.verifyAndFinalize(u, final, now); err != nil {
-				return nil, err
-			}
-		} else {
-			return nil, errInvalid("上传数据已丢失，请重新上传")
-		}
+	if err := s.finishUpload(u, final); err != nil {
+		return nil, err
 	}
 	uti := UTIForName(u.Name)
 	a := &store.Artifact{ID: artID, ItemSeq: item.Seq, Round: item.Round, ClaimGen: item.ClaimGen,
@@ -275,32 +249,42 @@ func (s *Service) commit(ctx context.Context, tx store.WriteTx, p core.Principal
 	return &protocol.ArtifactsCommitResult{ArtifactID: artID}, nil
 }
 
-func (s *Service) verifyAndFinalize(u *store.Upload, final string, now time.Time) error {
-	if err := verify(u.PartPath, u); err != nil {
+// finishUpload handles both a normal commit and a retry after rename.
+func (s *Service) finishUpload(u *store.Upload, final string) error {
+	path := u.PartPath
+	f, err := s.openFile(path, os.O_RDONLY, false)
+	if errors.Is(err, fs.ErrNotExist) {
+		path = final
+		f, err = s.openFile(path, os.O_RDONLY, false)
+		if errors.Is(err, fs.ErrNotExist) {
+			if u.Size != 0 {
+				return errInvalid("上传数据已丢失，请重新上传")
+			}
+			path = u.PartPath
+			f, err = s.openFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, true)
+		}
+	}
+	if err != nil {
 		return err
 	}
-	return finalize(u.PartPath, final, now)
+	defer f.Close()
+	if err := verify(f, u); err != nil {
+		return err
+	}
+	return s.finalize(f, u.PartPath, final, s.core.Clock.Now())
 }
 
-// verify 校验文件大小与 sha256（§13.3 第 1 步）。
-func verify(path string, u *store.Upload) error {
-	sum, n, err := hashFile(path)
+func verify(f *os.File, u *store.Upload) error {
+	h := sha256.New()
+	n, err := io.Copy(h, f)
 	if err != nil {
 		return err
 	}
 	if n != u.Size {
 		return errInvalid("文件大小与声明不符")
 	}
-	if sum != u.SHA256 {
+	if hex.EncodeToString(h.Sum(nil)) != u.SHA256 {
 		return errInvalid("sha256 与声明不符")
 	}
 	return nil
-}
-
-func writeEmpty(path string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, partPerm)
-	if err != nil {
-		return fsErr(err)
-	}
-	return fsErr(f.Close())
 }

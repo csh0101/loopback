@@ -72,9 +72,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 	return s.reconcile(ctx)
 }
 
-// ExpireUploads 由计时器在巡检事务里调用（§18.7、timers.UploadExpirer）：先删上一轮已提交登记的待删除文件；
-// 再删除超过 UploadExpiry 未 commit 的上传（§13.3、F2）；最后把过了 OrphanedAt + undo.window_ms + 60 秒的
-// orphaned 成果删除记录、文件进入待删除表（AM-002 P00-21、AM-006 P01-3），文件在下一次调用时删除。
+// ExpireUploads 登记过期上传与作废成果的清理。调用方在提交之后调用 DeletePendingFiles。
 func (s *Service) ExpireUploads(ctx context.Context, tx store.WriteTx, now time.Time) error {
 	return s.expireUploads(ctx, tx, now)
 }

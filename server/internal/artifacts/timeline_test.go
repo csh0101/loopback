@@ -3,6 +3,7 @@ package artifacts
 import (
 	"bytes"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -140,7 +141,7 @@ func TestP09_OrphanRestoreExpireTimeline(t *testing.T) {
 	}
 	snap2 := e.snapshot(seq)
 	e.clk.SetWall(deadline)
-	e.expire()
+	e.write(func(tx store.WriteTx) error { return e.svc.ExpireUploads(e.ctx, tx, deadline) })
 	if e.artifactOrNil(id) != nil {
 		t.Fatal("到期后记录应删除")
 	}
@@ -261,7 +262,7 @@ func TestP09_ArtifactPath(t *testing.T) {
 	wantCode(t, err, protocol.CodeNotFound)
 	_, err = path("")
 	wantCode(t, err, protocol.CodeBadRequest)
-	if err := removeFile(res.Path); err != nil {
+	if err := os.Remove(res.Path); err != nil {
 		t.Fatal(err)
 	}
 	_, err = path(att)
@@ -295,7 +296,7 @@ func TestP09_DeletePendingFiles(t *testing.T) {
 	}
 	var left []string
 	e.read(func(tx store.ReadTx) error { var err error; left, err = tx.PendingFileDeletions(); return err })
-	if len(left) != 0 {
+	if len(left) != 1 || left[0] != outside {
 		t.Fatalf("登记未清：%v", left)
 	}
 	// 没有待删除文件时不产生空事务。

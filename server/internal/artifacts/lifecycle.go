@@ -3,11 +3,16 @@ package artifacts
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/csh0101/loopback/server/internal/protocol"
 	"github.com/csh0101/loopback/server/internal/store"
+
+	"golang.org/x/sys/unix"
 )
 
 // OrphanGrace 是作废成果在撤销窗口之外再保留的时间（SPEC §13.3、AM-002 P00-21、AM-006 P01-3）：
@@ -31,7 +36,7 @@ func (s *Service) attach(_ context.Context, tx store.WriteTx, item *store.Item, 
 			return nil, err
 		}
 		if a.UploaderClientID != clientID || a.ItemSeq != item.Seq || a.ClaimGen != item.ClaimGen ||
-			a.State != store.ArtifactCommitted || a.Missing {
+			a.State != store.ArtifactCommitted || !s.available(a.StoredPath) {
 			return nil, errInvalid("成果不属于这次领取，或已被使用、作废")
 		}
 		out = append(out, a)
@@ -45,7 +50,7 @@ func (s *Service) attach(_ context.Context, tx store.WriteTx, item *store.Item, 
 		return nil, errTooLarge("一次提交的文件总大小超过上限")
 	}
 	for _, a := range out {
-		a.State, a.OrphanedAt = store.ArtifactAttached, nil
+		a.State, a.OrphanedAt, a.Missing = store.ArtifactAttached, nil, false
 		if err := tx.UpdateArtifact(a); err != nil {
 			return nil, err
 		}
@@ -108,7 +113,7 @@ func (s *Service) dropUpload(tx store.WriteTx, u *store.Upload) error {
 	}
 	artID := artifactPrefix + strings.TrimPrefix(u.ID, uploadPrefix)
 	final, err := s.finalPath(it, artID, u.Name)
-	if err != nil || !regularFile(final) {
+	if err != nil || !s.available(final) {
 		return nil
 	}
 	if _, err := tx.Artifact(artID); !errors.Is(err, store.ErrNotFound) {
@@ -127,7 +132,18 @@ func (s *Service) restoreOrphaned(_ context.Context, tx store.WriteTx, item *sto
 		return err
 	}
 	for _, a := range arts {
-		a.State, a.OrphanedAt = store.ArtifactCommitted, nil
+		if !within(s.artifactsDir(), a.StoredPath) {
+			continue
+		}
+		f, err := s.openFile(a.StoredPath, os.O_RDONLY, false)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if f != nil {
+			f.Close()
+		}
+		// An inaccessible file may still exist. Undo cancels its deletion deadline.
+		a.State, a.OrphanedAt, a.Missing = store.ArtifactCommitted, nil, err != nil
 		if err := tx.UpdateArtifact(a); err != nil {
 			return err
 		}
@@ -166,20 +182,7 @@ func (s *Service) orphanEnded(tx store.WriteTx, now time.Time) error {
 	return nil
 }
 
-// orphanDeadline 返回作废成果可以物理删除的时间（AM-006 P01-3）。OrphanedAt 缺失时按 CreatedAt 计。
-func (s *Service) orphanDeadline(a *store.Artifact) time.Time {
-	at := a.CreatedAt
-	if a.OrphanedAt != nil {
-		at = *a.OrphanedAt
-	}
-	return at.Add(time.Duration(s.core.Config.UndoWindowMS)*time.Millisecond + OrphanGrace)
-}
-
 func (s *Service) expireUploads(ctx context.Context, tx store.WriteTx, now time.Time) error {
-	// 先删先前事务已提交登记的文件，再登记本轮的（§13.4 删除顺序：提交之后才删文件）。
-	if _, err := s.flushDeletions(ctx, tx); err != nil {
-		return err
-	}
 	// ListUploads 按 created_at < 截止时间筛选（毫秒精度）；多取 1 毫秒，恰好满 1 小时的也算过期。
 	ups, err := tx.ListUploads(now.Add(-UploadExpiry + time.Millisecond))
 	if err != nil {
@@ -200,7 +203,17 @@ func (s *Service) expireUploads(ctx context.Context, tx store.WriteTx, now time.
 		return err
 	}
 	for _, a := range arts {
-		if now.Before(s.orphanDeadline(a)) {
+		// Older rows can predate the OrphanedAt migration. Start their grace
+		// period on first observation, since creation may long precede orphaning.
+		if a.OrphanedAt == nil {
+			at := now
+			a.OrphanedAt = &at
+			if err := tx.UpdateArtifact(a); err != nil {
+				return err
+			}
+			continue
+		}
+		if now.Before(a.OrphanedAt.Add(time.Duration(s.core.Config.UndoWindowMS)*time.Millisecond + OrphanGrace)) {
 			continue
 		}
 		if err := tx.DeleteArtifact(a.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -215,46 +228,68 @@ func (s *Service) expireUploads(ctx context.Context, tx store.WriteTx, now time.
 	return nil
 }
 
-// flushDeletions 删除待删除表里、已经由先前事务提交的文件（§13.4 删除顺序：提交之后才删文件）。
-// 同一个写事务里刚登记的（例如同一次巡检里保留期清理登记的）不在已提交快照里，这次不删，留到下次：
-// 否则这个事务回滚时，记录恢复了，文件却已经没了。已提交快照用独立的只读连接读取（store.Read 不等待写入通道）。
-// 只删数据目录之内的路径；之外的登记直接清掉、不碰文件。删除失败（不是“不存在”）的留到下次。返回清掉的条数。
-func (s *Service) flushDeletions(ctx context.Context, tx store.WriteTx) (int, error) {
-	var committed []string
-	if err := s.core.Store.Read(ctx, func(r store.ReadTx) error {
-		var err error
-		committed, err = r.PendingFileDeletions()
-		return err
-	}); err != nil {
-		return 0, err
+// deleteRegistered removes a single queued file. An absent component below a
+// verified directory is success. A symlink is never treated as an absent target.
+func (s *Service) deleteRegistered(path string) error {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || !(within(s.artifactsDir(), path) || within(s.uploadsDir(), path)) {
+		return os.ErrInvalid
 	}
-	pending, err := tx.PendingFileDeletions()
+	d, err := s.dir(filepath.Dir(path), false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return 0, err
+		return err
 	}
-	still := make(map[string]bool, len(pending))
-	for _, p := range pending {
-		still[p] = true
+	defer d.Close()
+	name := filepath.Base(path)
+	var st unix.Stat_t
+	err = unix.Fstatat(int(d.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	n := 0
-	for _, p := range committed {
-		if !still[p] {
-			continue // 本事务里已经清掉
-		}
-		if within(s.dataDir, p) {
-			if err := removeFile(p); err != nil {
-				continue
-			}
-			if within(s.artifactsDir(), p) {
-				pruneEmptyDirs(s.artifactsDir(), filepathDir(p))
-			}
-		}
-		if err := tx.ClearFileDeletion(p); err != nil {
-			return n, err
-		}
-		n++
+	if err != nil {
+		return err
 	}
-	return n, nil
+	switch st.Mode & unix.S_IFMT {
+	case unix.S_IFREG:
+	case unix.S_IFLNK:
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return err
+		}
+		base, err := filepath.EvalSymlinks(s.dataDir)
+		if err != nil {
+			return err
+		}
+		if !within(filepath.Join(base, "uploads"), resolved) && !within(filepath.Join(base, "artifacts"), resolved) {
+			return os.ErrInvalid
+		}
+	default:
+		return os.ErrInvalid
+	}
+	err = unix.Unlinkat(int(d.Fd()), name, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// Prune only empty directories, anchored to their verified parents.
+func (s *Service) pruneArtifactDirs(path string) {
+	for within(s.artifactsDir(), path) {
+		parent := filepath.Dir(path)
+		d, err := s.dir(parent, false)
+		if err != nil {
+			return
+		}
+		err = unix.Unlinkat(int(d.Fd()), filepath.Base(path), unix.AT_REMOVEDIR)
+		d.Close()
+		if err != nil {
+			return
+		}
+		path = parent
+	}
 }
 
 // errNoChange 让没有任何数据库改动的系统事务回滚，避免空推进 event_cursor。
@@ -262,9 +297,21 @@ var errNoChange = errors.New("artifacts: no change")
 
 func (s *Service) deletePendingFiles(ctx context.Context) error {
 	_, err := s.core.Write(ctx, func(tx store.WriteTx) error {
-		n, err := s.flushDeletions(ctx, tx)
+		pending, err := tx.PendingFileDeletions()
 		if err != nil {
 			return err
+		}
+		n := 0
+		for _, p := range pending {
+			if err := s.deleteRegistered(p); err != nil {
+				slog.Warn("保留待删除文件登记", "path", p, "error", err)
+				continue
+			}
+			s.pruneArtifactDirs(filepath.Dir(p))
+			if err := tx.ClearFileDeletion(p); err != nil {
+				return err
+			}
+			n++
 		}
 		if n == 0 {
 			return errNoChange
@@ -291,7 +338,7 @@ func (s *Service) path(_ context.Context, tx store.ReadTx, in *protocol.ItemsArt
 	if a.State != store.ArtifactAttached {
 		return nil, protocol.NewError(protocol.CodeNotFound, "")
 	}
-	if a.Missing || !within(s.artifactsDir(), a.StoredPath) || !regularFile(a.StoredPath) {
+	if a.Missing || !s.available(a.StoredPath) {
 		return nil, protocol.NewError(protocol.CodeNotFound, "成果文件缺失")
 	}
 	return &protocol.ItemsArtifactPathResult{Path: a.StoredPath, OpenPolicy: a.OpenPolicy}, nil

@@ -14,9 +14,6 @@ const MaxNameBytes = 120
 // DefaultName 是规范化结果为空时使用的文件名（SPEC §4.2）。
 const DefaultName = "artifact"
 
-// maxExtBytes 是截断时会被保留的扩展名（含点）的最大字节数；更长的“扩展名”不当作扩展名。
-const maxExtBytes = 16
-
 func normalizeFileName(name string) string {
 	name = strings.ToValidUTF8(name, "")
 	// 只取 basename：最后一个 / 之后的部分（§4.2）。
@@ -38,7 +35,7 @@ func normalizeFileName(name string) string {
 		return name
 	}
 	ext := ""
-	if i := strings.LastIndexByte(name, '.'); i > 0 && len(name)-i <= maxExtBytes {
+	if i := strings.LastIndexByte(name, '.'); i > 0 && len(name)-i <= MaxNameBytes {
 		ext = name[i:]
 	}
 	base := truncateUTF8(name[:len(name)-len(ext)], MaxNameBytes-len(ext))

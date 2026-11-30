@@ -1,12 +1,9 @@
 package artifacts
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
+
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,6 +13,8 @@ import (
 
 	"github.com/csh0101/loopback/server/internal/protocol"
 	"github.com/csh0101/loopback/server/internal/store"
+
+	"golang.org/x/sys/unix"
 )
 
 // 目录与文件权限（SPEC §13.3、§17.5、§3.6 数据目录 0700）。
@@ -76,8 +75,8 @@ func errTooLarge(msg string) *protocol.Error {
 
 // writeChunk 把 data 写到 .part 文件的 offset 处。文件先截到 offset：之前回滚的事务可能多写了字节（§13.3）。
 // 文件比 offset 短说明数据已丢失，返回 ARTIFACT_INVALID。
-func writeChunk(part string, offset int64, data []byte) error {
-	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, partPerm)
+func (s *Service) writeChunk(part string, offset int64, data []byte) error {
+	f, err := s.openFile(part, os.O_WRONLY|os.O_CREATE, true)
 	if err != nil {
 		return fsErr(err)
 	}
@@ -101,84 +100,56 @@ func writeChunk(part string, offset int64, data []byte) error {
 	return fsErr(f.Close())
 }
 
-// hashFile 返回普通文件的 sha256（hex）与字节数。
-func hashFile(path string) (string, int64, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return "", 0, err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return "", 0, err
-	}
-	if !st.Mode().IsRegular() {
-		return "", 0, errInvalid("上传数据不是普通文件")
-	}
-	h := sha256.New()
-	n, err := io.Copy(h, f)
-	if err != nil {
-		return "", 0, err
-	}
-	return hex.EncodeToString(h.Sum(nil)), n, nil
-}
-
 // finalize 执行 §13.3 第 2 步：fsync、加 quarantine、改为 0400，再原子重命名到最终路径并 fsync 目录。
-func finalize(part, final string, now time.Time) error {
-	f, err := os.OpenFile(part, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
+func (s *Service) finalize(f *os.File, part, final string, now time.Time) error {
+	if err := f.Sync(); err != nil {
+		return fsErr(err)
+	}
+	if err := f.Chmod(partPerm); err != nil {
+		return err
+	}
+	if err := setQuarantine(int(f.Fd()), now); err != nil {
+		return fsErr(err)
+	}
+	if err := f.Chmod(finalPerm); err != nil {
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
 		return fsErr(err)
 	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	// 上次 finalize 可能在 chmod 0400 之后中断（重命名失败、进程终止）：先恢复可写，否则加扩展属性会 EACCES。
-	if err := os.Chmod(part, partPerm); err != nil {
-		return err
-	}
-	if err := setQuarantine(part, now); err != nil {
-		return fsErr(err)
-	}
-	if err := os.Chmod(part, finalPerm); err != nil {
-		return err
-	}
-	dir := filepath.Dir(final)
-	if err := os.MkdirAll(dir, dirPerm); err != nil {
-		return fsErr(err)
-	}
-	if err := os.Rename(part, final); err != nil {
-		return fsErr(err)
-	}
-	return syncDir(dir)
-}
-
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
+	to, err := s.dir(filepath.Dir(final), true)
 	if err != nil {
 		return err
 	}
-	defer d.Close()
-	return fsErr(d.Sync())
-}
-
-// removeFile 删除普通文件或符号链接本身；不存在视为成功。
-func removeFile(p string) error {
-	if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	defer to.Close()
+	from, err := s.dir(filepath.Dir(part), false)
+	if err != nil && !(f.Name() == final && errors.Is(err, os.ErrNotExist)) {
 		return err
 	}
-	return nil
-}
-
-// pruneEmptyDirs 自 dir 起向上删除空目录，直到 root（不含）。失败（目录非空等）即停。
-func pruneEmptyDirs(root, dir string) {
-	for within(root, dir) {
-		if err := os.Remove(dir); err != nil {
-			return
-		}
-		dir = filepath.Dir(dir)
+	if from != nil {
+		defer from.Close()
 	}
+	if f.Name() != final {
+		if err := unix.Renameat(int(from.Fd()), filepath.Base(part), int(to.Fd()), filepath.Base(final)); err != nil {
+			return fsErr(err)
+		}
+	}
+	// Confirm the name still identifies the file whose contents and metadata we checked.
+	var src, dst unix.Stat_t
+	if err := unix.Fstat(int(f.Fd()), &src); err != nil {
+		return err
+	}
+	if err := unix.Fstatat(int(to.Fd()), filepath.Base(final), &dst, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return err
+	}
+	if src.Dev != dst.Dev || src.Ino != dst.Ino || dst.Nlink != 1 {
+		return errInvalid("成果路径已变化")
+	}
+	if err := to.Sync(); err != nil {
+		return fsErr(err)
+	}
+	if from != nil {
+		return fsErr(from.Sync())
+	}
+	return nil
 }

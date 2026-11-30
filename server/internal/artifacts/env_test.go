@@ -277,6 +277,9 @@ func (e *env) submit(seq int64, who, lease string, ids ...string) error {
 func (e *env) expire() {
 	e.t.Helper()
 	e.write(func(tx store.WriteTx) error { return e.svc.ExpireUploads(e.ctx, tx, e.clk.Now()) })
+	if err := e.svc.DeletePendingFiles(e.ctx); err != nil {
+		e.t.Fatal(err)
+	}
 }
 
 func codeOf(err error) protocol.ErrorCode {
