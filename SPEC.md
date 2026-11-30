@@ -1,6 +1,6 @@
 # 回环（Loopback）规格说明
 
-Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-008）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
+Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-011）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
 
 Purpose: 定义「回环」：一个 macOS 菜单栏应用加一个本机常驻任务服务，专门管理“还没闭环的事”。它把消息来源里的事情变成事项，供外部智能体通过命令行领取、执行、提问和提交成果；只有用户验收后，事项才算闭环。
 
@@ -756,7 +756,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 |---|---|
 | `artifacts.begin({task_id, lease, name, size, sha256, exec_bit}) → {upload_id, chunk_bytes}` | 预占配额：每个客户端还没挂到提交上的成果，总量不超过 `artifacts.max_pending_bytes_per_client`，超出返回 `QUOTA_EXCEEDED` |
 | `artifacts.chunk({upload_id, lease, offset, data /*base64*/}) → {received}` | `offset` 必须等于已经收到的字节数 |
-| `artifacts.commit({upload_id, lease}) → {artifact_id}` | 校验大小和 sha256；绑定当前的 `claim_gen` |
+| `artifacts.commit({upload_id, lease}) → {artifact_id}` | 校验大小和 sha256；绑定当前的 `claim_gen`。校验失败返回 `ARTIFACT_INVALID`，该上传在过期前仍占配额；CLI 收到后用新的 `artifacts.begin` 重新上传，最多重试一次（AM-011） |
 
 上传、chunk、commit 都校验 `lease` 和 `claim_gen`。领取代数变化后（被收回、接手、释放），这一轮还没挂接的成果作废，并被清理。
 
@@ -1713,6 +1713,7 @@ App、服务、CLI 三端 MUST 使用同一份路径解析代码（Go 端实现�
 - 文件权限 0400，并加 quarantine 属性。
 - 只有 UTI 白名单内、且不带执行位的文件，才提供 Quick Look 预览和「用默认应用打开」。其余（包括 `.terminal`、`.command`、`.webloc`、`.inetloc`、`.fileloc`、`.workflow`、`.app`、`.pkg`、`.dmg`、`.mobileconfig`、`.jar`、`.zip`、`.html`）只提供「在访达中显示」。
 - HTML 一律只显示源码。回环永远不执行成果文件。
+- 即使属于白名单类型的子类型，脚本类（`public.script` 及其子类型）、SVG（`public.svg-image`）、HTML（`public.html`）也只提供「在访达中显示」。服务端用静态 UTI 表按扩展名判断，不调用系统 UTType（AM-011）。
 
 ### 17.6 Untrusted Content
 
