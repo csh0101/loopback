@@ -167,3 +167,9 @@
 | P03-7 approval 通知意图由谁登记 | 同意 | 由 `Transitions.RaiseAlert` 在首次产生 `CLIENT_APPROVAL` 时登记（collapse_key `approval:<client_id>`），P12 不再重复登记。`SOURCE_*` 的 blocked 意图仍由 `Sources.SetStatus`（P14）登记。 |
 | P03-8 提醒的 origin，removed 的客户端 | 同意 | 提醒的 `channel_label` 为「系统提醒」，来源类提醒取该来源的 source_id、source_type，`CLIENT_APPROVAL` 的 source_type 按客户端类型取 agent 或 cli（§8.4 补注）。ClientView 遇到 removed 时兜底为 rejected；ClientRef.removed 在 removed，或已批准后被拒绝时为 true。 |
 | P03-9 `tracked_open_count` 的口径 | 同意 | 按有效状态 `in_progress`、`waiting_input`、`awaiting_review` 计数，搁置中的按 resume_state 计（§6.4 补注）。 |
+
+## 主控裁决（AM-009，2026-12-01，I1 评审后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| I1 评审：两个数据目录配置同一个显式 socket 路径 | 同意，交给 I1 评审 | `rpc.bindSocket` 发现同名 socket 时先短超时拨号：拨通说明正在被使用，不删除，返回 `rpc.ErrSocketInUse`，loopbackd 改走诊断通道（原因「无法绑定 socket：socket 正被另一个进程使用」）；ECONNREFUSED 才视为残留并删除（§16 F7 补充）。拨号与删除之间的极短竞态不处理，登记为残留风险。 |
