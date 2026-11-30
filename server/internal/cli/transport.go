@@ -138,7 +138,7 @@ func (t *transport) handshakeLocked(ctx context.Context) error {
 	if err := checkProtocol(res.Protocol); err != nil {
 		return err
 	}
-	t.instanceID = res.InstanceID
+	t.instanceID = derefInstanceID(res.InstanceID)
 	t.helloDone = true
 	return nil
 }
@@ -264,10 +264,10 @@ func (t *transport) verifyInstance(ctx context.Context) error {
 	if err := checkProtocol(res.Protocol); err != nil {
 		return err
 	}
-	if res.InstanceID == "" {
+	if derefInstanceID(res.InstanceID) == "" {
 		return ErrDegraded
 	}
-	if res.InstanceID != t.instanceID {
+	if derefInstanceID(res.InstanceID) != t.instanceID {
 		return &ExitError{Exit: protocol.ExitUnavailable, Err: errors.New("回环服务实例已更换")}
 	}
 	return nil
@@ -551,4 +551,12 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+// derefInstanceID 把 hello 结果里可为 null 的 instance_id 转成字符串；null 记为 ""（降级模式，AM-005）。
+func derefInstanceID(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }

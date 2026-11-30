@@ -119,3 +119,10 @@
 | P05-1 诊断 socket 写进 SPEC | 已处理 | 见 AM-003。 |
 | P05-2 本地错误没有错误码 | 采纳评审意见 | CLI 使用专用显示码：`CLI_UNAVAILABLE`、`CLI_SOCKET_DENIED`、`CLI_SERVER_IDENTITY`、`CLI_SERVICE_DEGRADED`、`CLI_OUTCOME_UNKNOWN`、`CLI_CREDENTIALS_WRITE`。它们出现在 stderr 首行和 `--json` 的 `error.code` 里，不进入协议错误码枚举；`ExitError.Code` 的冻结语义不变（§7.3 补表）。P15 编写 Skill 时，按显示码写退出码处理表。 |
 | P05 评审：register 丢响应 | 确认 | `clients.register` 不走幂等缓存，所以丢了响应不能重放，CLI 报 `CLI_OUTCOME_UNKNOWN`，由用户在设置里「重新发放凭据」恢复（与 §6.3 一致）。 |
+
+## 主控裁决（AM-005，2026-12-01，P02 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P02-1 `HelloResult.instance_id` 无法为 null | 同意，由主控修改冻结接口 | Go 端改为 `InstanceID *string`（必填，可为 null），Swift 端改为 `@Nullable var instanceID: String?`；新增金样例 `methods/hello@degraded.json`；CLI 用 `derefInstanceID` 处理 null。P02 的 `helloWire` 临时改写在合并 P02 时删除。 |
+| P02 其余 7 条 | 第 1 波结束后统一裁决 | go.mod 整理、CLI 的 uid 校验与分层、F20 与 CLIENT_REJECTED、降级时的错误优先级、请求 id 长度、连接计数口径、cmd/loopbackd 接线。 |
