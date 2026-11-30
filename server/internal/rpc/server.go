@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -71,6 +72,12 @@ func NewServerWith(opts Options, ex ServerExtras) (Server, error) {
 	if ex.SelfUID != nil {
 		s.selfUID = *ex.SelfUID
 	}
+	// Keep room for storage, logging, and accepting a UI socket under the OS fd limit.
+	s.maxConns = MaxConnsTotal
+	var limits syscall.Rlimit
+	if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &limits) == nil && limits.Cur/2 < uint64(s.maxConns) {
+		s.maxConns = max(1, int(limits.Cur/2))
+	}
 	s.maxLine = opts.Config.RPCMaxLineBytes
 	if s.maxLine <= 0 {
 		s.maxLine = DefaultMaxLineBytes
@@ -92,6 +99,7 @@ type server struct {
 	now       func() time.Time
 	idle      time.Duration
 	selfUID   uint32
+	maxConns  int
 	maxLine   int
 	subBuffer int
 	limiter   *RateLimiter
@@ -120,8 +128,7 @@ type connState struct {
 
 	writeMu sync.Mutex
 
-	uiOnce sync.Once
-	uiOK   bool
+	oversized atomic.Bool
 
 	limitKey string // 当前计入 perClient 的键（§17.8）
 }
@@ -223,7 +230,12 @@ func (s *server) startConn(ctx context.Context, c *net.UnixConn) {
 		return
 	}
 	s.mu.Lock()
-	if s.closing || len(s.conns) >= MaxConnsTotal {
+	candidate := &connState{conn: c, info: ConnInfo{Peer: peer}}
+	nearCapacity := len(s.conns) >= s.maxConns-min(MaxConnsPerClient, max(1, s.maxConns/4))
+	s.mu.Unlock()
+	uiCandidate := nearCapacity && s.uiPeer(candidate)
+	s.mu.Lock()
+	if s.closing || len(s.conns) >= s.maxConns || (nearCapacity && !uiCandidate) {
 		s.mu.Unlock()
 		s.perClient.release(peerKey)
 		s.log.Warn("拒绝连接：连接数已满")
@@ -250,9 +262,11 @@ type frame struct {
 func (cs *connState) serve() {
 	s := cs.s
 	defer s.wg.Done()
+	readerDone := make(chan struct{})
 	defer func() {
 		cs.cancel()
 		_ = cs.conn.Close()
+		<-readerDone
 		if cs.limitKey != "" {
 			s.perClient.release(cs.limitKey)
 		}
@@ -261,22 +275,44 @@ func (cs *connState) serve() {
 		s.mu.Unlock()
 	}()
 
-	// 缓冲为 1：处理循环在阻塞方法里时，读循环不再卡在发送上（多出的那一行随后被丢弃并断开）。
+	// Keep one pending frame. Shutdown waits until the socket reader exits.
 	frames := make(chan frame, 1)
 	go func() {
+		defer close(readerDone)
 		r := newFrameReader(cs.conn, s.maxLine)
 		for {
-			line, err := r.next()
+			// After the first byte, even a partial frame has a fixed lifetime.
+			_, err := r.r.Peek(1)
+			var line []byte
+			if err == nil {
+				_ = cs.conn.SetReadDeadline(time.Now().Add(s.idle))
+				line, err = r.next()
+				_ = cs.conn.SetReadDeadline(time.Time{})
+			}
+			if errors.Is(err, ErrFrameTooLarge) {
+				cs.oversized.Store(true)
+			}
 			if err != nil {
 				// 对端关闭、超长行或读错误：结束阻塞中的方法，让它把错误答完后断开。
 				cs.blockCancel()
 			}
 			select {
 			case frames <- frame{line: line, err: err}:
-			case <-cs.ctx.Done():
-				return
+			default:
+				// A blocked handler must not pin a full read queue forever.
+				timer := time.NewTimer(s.idle)
+				select {
+				case frames <- frame{line: line, err: err}:
+				case <-timer.C:
+					cs.cancel()
+					return
+				case <-cs.ctx.Done():
+					timer.Stop()
+					return
+				}
+				timer.Stop()
 			}
-			if err != nil {
+			if cs.ctx.Err() != nil || err != nil {
 				return
 			}
 		}
@@ -307,6 +343,9 @@ func (cs *connState) serve() {
 				}
 			}
 			if !cs.handle(f.line) {
+				if cs.oversized.Load() {
+					cs.reply("", nil, protocol.NewError(protocol.CodePayloadTooLarge, ""))
+				}
 				return
 			}
 			idle.Reset(s.idle)
@@ -435,6 +474,9 @@ func (cs *connState) reply(id string, result json.RawMessage, e *protocol.Error)
 }
 
 func (cs *connState) write(b []byte) error {
+	if len(b)-1 > cs.s.maxLine {
+		return ErrFrameTooLarge
+	}
 	cs.writeMu.Lock()
 	defer cs.writeMu.Unlock()
 	_ = cs.conn.SetWriteDeadline(time.Now().Add(WriteTimeout))
@@ -459,7 +501,7 @@ func (cs *connState) stream(ctx context.Context, env envelope, e *Env, h Handler
 	sink := &connSink{cs: cs, ch: make(chan protocol.Event, cs.s.subBuffer), cancel: cancel, done: make(chan struct{})}
 	go sink.run(ctx)
 	err := h.Stream(ctx, e, params, sink)
-	sink.close()
+	sink.close(ctx)
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrSubscriberOverflow) {
 		cs.s.log.Warn("订阅结束", "conn", cs.info.ID, "err", err)
 	}
@@ -521,7 +563,8 @@ func (k *connSink) writeEvent(ev protocol.Event) bool {
 }
 
 // close 停止接收新事件，并在订阅仍有效时把已缓冲的事件写完。
-func (k *connSink) close() {
+func (k *connSink) close(ctx context.Context) {
+	drain := ctx.Err() == nil
 	k.mu.Lock()
 	k.closed = true
 	k.mu.Unlock()
@@ -530,7 +573,7 @@ func (k *connSink) close() {
 	for {
 		select {
 		case ev := <-k.ch:
-			if k.cs.ctx.Err() != nil || !k.writeEvent(ev) {
+			if !drain || k.cs.blockCtx.Err() != nil || !k.writeEvent(ev) {
 				return
 			}
 		default:
@@ -554,6 +597,9 @@ func (s *server) logRequest(cs *connState, method protocol.Method, requestID str
 	if !s.log.Enabled(ctx, level) {
 		return
 	}
+	if protocol.LookupMethod(method) == nil {
+		method = ""
+	}
 	attrs := []slog.Attr{slog.String("method", string(method)), slog.String("client", clientLabel(p)),
 		slog.Uint64("conn", cs.info.ID), slog.Int64("duration_ms", d.Milliseconds())}
 	if requestID != "" {
@@ -566,7 +612,7 @@ func (s *server) logRequest(cs *connState, method protocol.Method, requestID str
 		attrs = append(attrs, slog.String("code", string(code)))
 	}
 	if cause != nil && code == protocol.CodeInternal {
-		attrs = append(attrs, slog.String("err", cause.Error()))
+		attrs = append(attrs, slog.String("error_type", fmt.Sprintf("%T", cause)))
 	}
 	s.log.LogAttrs(ctx, level, "request", attrs...)
 }
@@ -594,8 +640,10 @@ func itemIDOf(params json.RawMessage) string {
 		return ""
 	}
 	for _, v := range []any{ids.ItemID, ids.TaskID} {
-		if s, ok := v.(string); ok && s != "" && len(s) <= 32 {
-			return s
+		if s, ok := v.(string); ok {
+			if seq, err := protocol.ParseItemID(s); err == nil {
+				return protocol.FormatItemID(seq)
+			}
 		}
 	}
 	return ""
@@ -766,27 +814,30 @@ func bindSocket(path string) (*net.UnixListener, error) {
 // ensurePrivateDir 保证 dir 属于 uid、权限 0700、不是符号链接（SPEC §6.1、§14.1、§17.2）。不存在时以 0700 创建；
 // 存在但权限不是 0700 时，fix 为 true 则收紧，否则返回错误。
 func ensurePrivateDir(dir string, uid int, fix bool) error {
-	fi, err := os.Lstat(dir)
+	f, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 	if errors.Is(err, os.ErrNotExist) {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if err = os.MkdirAll(dir, 0700); err != nil {
 			return err
 		}
-		return os.Chmod(dir, 0o700)
+		f, err = os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 	}
 	if err != nil {
 		return err
 	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
-		return fmt.Errorf("rpc: socket 目录 %s 不是普通目录", dir)
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != uid {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok || int(st.Uid) != uid {
 		return fmt.Errorf("rpc: socket 目录 %s 不属于本用户", dir)
 	}
-	if fi.Mode().Perm() != 0o700 {
+	if fi.Mode().Perm() != 0700 {
 		if !fix {
 			return fmt.Errorf("rpc: socket 目录 %s 权限为 %o，应为 0700", dir, fi.Mode().Perm())
 		}
-		return os.Chmod(dir, 0o700)
+		return f.Chmod(0700)
 	}
 	return nil
 }

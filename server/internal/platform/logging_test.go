@@ -140,7 +140,7 @@ func TestL01_SDKAdapter(t *testing.T) {
 	sdk.Warn(ctx, "Authorization: Bearer u-abcdefghijklmnop ", "retry", 3)
 	sdk.Error(ctx, `send failed: {"code":99991663,"msg":"x","content":"`+l01Secrets["body"]+`","secret":"`+l01Secrets["app_secret"]+`"}`)
 	sdk.Warn(ctx, `custom app tenantAccessToken cache, err:{ TenantAccessToken: "t-short1", AppSecret: "`+l01Secrets["app_secret"]+`" }`)
-	sdk.Error(ctx, strings.Repeat("长", SDKLogMaxLen+100))
+	sdk.Error(ctx, strings.Repeat("长", SDKLogMaxLen+100), "消息", l01Secrets["text"], "配对", l01Secrets["pairing_code"], "重新发放", l01Secrets["reissue_code"])
 	f.Close()
 	raw, _ := os.ReadFile(path)
 	for k, v := range l01Secrets {
@@ -157,11 +157,11 @@ func TestL01_SDKAdapter(t *testing.T) {
 	if len(lines) != 5 {
 		t.Fatalf("debug must be dropped; lines=%d\n%s", len(lines), raw)
 	}
-	if lines[0]["sdk"] != "feishu" || lines[0]["level"] != "info" || !strings.Contains(lines[0]["msg"].(string), "open.feishu.cn") {
+	if lines[0]["sdk"] != "feishu" || lines[0]["level"] != "info" || lines[0]["msg"] != "SDK 日志" {
 		t.Errorf("sdk line: %v", lines[0])
 	}
-	if !strings.Contains(lines[2]["msg"].(string), "99991663") {
-		t.Errorf("error code should survive scrubbing: %v", lines[2])
+	if strings.Contains(lines[2]["msg"].(string), "99991663") {
+		t.Errorf("unstructured SDK text retained: %v", lines[2])
 	}
 	if n := len([]rune(lines[4]["msg"].(string))); n > SDKLogMaxLen+10 {
 		t.Errorf("sdk line not truncated: %d runes", n)
@@ -236,5 +236,18 @@ func TestParseLogLevel(t *testing.T) {
 	}
 	if _, _, err := OpenServiceLog(LogOptions{Path: filepath.Join(t.TempDir(), "x.log"), Level: "loud"}); err == nil {
 		t.Errorf("OpenServiceLog accepted bad level")
+	}
+}
+
+func TestL01_CodeResultAndGroupedBody(t *testing.T) {
+	var out strings.Builder
+	log := NewJSONLogger(&out, slog.LevelDebug, nil)
+	log.Info("配对码已签发", "code", "012345")
+	log.WithGroup("message").With("detail", "嵌套正文").Warn("消息处理失败", "detail", "打回记录")
+	log.Error("处理失败", "err", errors.New("未标记的正文"))
+	for _, v := range []string{"012345", "嵌套正文", "打回记录", "未标记的正文"} {
+		if strings.Contains(out.String(), v) {
+			t.Errorf("日志出现敏感字段 %q", v)
+		}
 	}
 }

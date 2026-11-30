@@ -83,8 +83,8 @@ func (l *RateLimiter) Allow(key string) (bool, time.Duration) {
 	}
 	if elapsed := now.Sub(b.last).Seconds(); elapsed > 0 {
 		b.tokens = math.Min(l.burst, b.tokens+elapsed*l.rate)
+		b.last = now
 	}
-	b.last = now
 	if b.tokens >= 1 {
 		b.tokens--
 		return true, 0
@@ -106,8 +106,8 @@ func (l *RateLimiter) sweep(now time.Time) {
 // RateLimited 构造 RATE_LIMITED（SPEC §6.8：details.retry_after_ms 给出建议等待时间）。
 func RateLimited(retryAfter time.Duration) *protocol.Error {
 	ms := retryAfter.Milliseconds()
-	if retryAfter > 0 && ms == 0 {
-		ms = 1
+	if retryAfter%time.Millisecond > 0 {
+		ms++
 	}
 	return protocol.NewError(protocol.CodeRateLimited, "").WithDetail(protocol.DetailRetryAfterMS, ms)
 }

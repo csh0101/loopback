@@ -14,13 +14,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"unicode/utf16"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
 
 // 对端校验（SPEC §6.1、§6.3、§17.2）：服务端用 getpeereid（LOCAL_PEERCRED）校验对端 uid，
-// 经 LOCAL_PEERPID 取对端 pid，再由 kern.procargs2 取可执行文件路径、读 bundle 的 Info.plist；
+// 经 LOCAL_PEERPID 取对端 pid，再按内核 vnode 取可执行文件路径、读 bundle 的 Info.plist；
 // 客户端用 VerifyServer 校验服务端 uid。
 
 func init() {
@@ -57,26 +59,70 @@ func systemPeer(conn *net.UnixConn) (PeerInfo, error) {
 	return info, opErr
 }
 
-// ExecutablePath 返回 pid 的可执行文件路径（kern.procargs2 的 exec_path，SPEC §6.3）。
-func ExecutablePath(pid int32) (string, error) {
+// procInfo reads Darwin proc_pidinfo data without cgo (SPEC §6.3).
+func procInfo(pid int32, flavor uintptr, buf []byte) error {
 	if pid <= 0 {
-		return "", fmt.Errorf("platform: bad pid %d", pid)
+		return errors.New("platform: invalid pid")
 	}
-	buf, err := unix.SysctlRaw("kern.procargs2", int(pid))
+	const procInfoCallPIDInfo = 2
+	_, _, errno := syscall.Syscall6(unix.SYS_PROC_INFO, procInfoCallPIDInfo, uintptr(pid), flavor, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if errno != 0 {
+		return errno
+	}
+
+	return nil
+}
+
+// ExecutablePath returns the kernel vnode path of the executable (SPEC §6.3).
+func ExecutablePath(pid int32) (string, error) {
+	const procPIDPathInfo = 11
+	var buf [4096]byte
+	if err := procInfo(pid, procPIDPathInfo, buf[:]); err != nil {
+		return "", err
+	}
+	path := unix.ByteSliceToString(buf[:])
+	if !filepath.IsAbs(path) {
+		return "", errors.New("platform: missing executable path")
+	}
+	return path, nil
+}
+
+// ConnectionBundleID binds the executable lookup to the socket's audit-token
+// PID generation. An exec or reused PID invalidates that generation (§6.3).
+func (SystemPeerVerifier) ConnectionBundleID(conn *net.UnixConn, pid int32) (string, error) {
+	raw, err := conn.SyscallConn()
 	if err != nil {
-		return "", fmt.Errorf("platform: kern.procargs2: %w", err)
+		return "", err
 	}
-	if len(buf) < 5 {
-		return "", errors.New("platform: kern.procargs2 too short")
+	var token [8]uint32
+	size := uint32(32)
+	var opErr syscall.Errno
+	err = raw.Control(func(fd uintptr) {
+		_, _, opErr = syscall.Syscall6(unix.SYS_GETSOCKOPT, fd, unix.SOL_LOCAL, unix.LOCAL_PEERTOKEN, uintptr(unsafe.Pointer(&token[0])), uintptr(unsafe.Pointer(&size)), 0)
+	})
+	if err != nil {
+		return "", err
 	}
-	rest := buf[4:] // argc (int32) 之后是以 NUL 结尾的 exec_path
-	if i := bytes.IndexByte(rest, 0); i >= 0 {
-		rest = rest[:i]
+	if opErr != 0 {
+		return "", opErr
 	}
-	if len(rest) == 0 {
-		return "", errors.New("platform: empty exec path")
+	if size != 32 || int32(token[5]) != pid {
+		return "", errors.New("platform: invalid peer audit token")
 	}
-	return string(rest), nil
+	id, err := systemBundleID(pid)
+	if err != nil {
+		return id, err
+	}
+	// proc_uniqidentifierinfo.p_idversion follows uuid and two uint64s.
+	const procPIDUniqueIdentifierInfo = 17
+	var ident [56]byte
+	if err := procInfo(pid, procPIDUniqueIdentifierInfo, ident[:]); err != nil {
+		return "", err
+	}
+	if binary.NativeEndian.Uint32(ident[32:36]) != token[7] {
+		return "", errors.New("platform: peer process changed")
+	}
+	return id, nil
 }
 
 func systemBundleID(pid int32) (string, error) {
@@ -146,7 +192,14 @@ func BundleOfExecutable(exe string) string {
 // BundleIDOfExecutable 返回 exe 所在 bundle 的 CFBundleIdentifier（SPEC §6.3）：
 // 不在 `.app/Contents/MacOS/` 下时返回空串和 nil；Info.plist 读不到或不合法时返回错误。
 func BundleIDOfExecutable(exe string) (string, error) {
-	bundle := BundleOfExecutable(exe)
+	if !filepath.IsAbs(exe) {
+		return "", nil
+	}
+	resolved, err := filepath.EvalSymlinks(exe)
+	if err != nil {
+		return "", nil
+	}
+	bundle := BundleOfExecutable(resolved)
 	if bundle == "" {
 		return "", nil
 	}
@@ -158,11 +211,18 @@ func BundleIDOfExecutable(exe string) (string, error) {
 }
 
 func readLimited(path string, max int64) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, ErrPlist
+	}
 	data, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
 		return nil, err
@@ -187,56 +247,64 @@ func PlistString(data []byte, key string) (string, error) {
 
 func xmlPlistString(data []byte, key string) (string, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
-	dec.Strict = false
-	depth := 0     // depth relative to the top-level <dict>
-	inTop := false // inside the top-level dict
-	expectValue := false
+	depth := 0
+	root, dict, matched, pending, seen := false, false, false, false, false
+	var result string
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
-			if !inTop {
+			if !root || !dict || depth != 0 || pending {
 				return "", ErrPlist
 			}
-			return "", nil
+			return result, nil
 		}
 		if err != nil {
-			return "", fmt.Errorf("%w: %v", ErrPlist, err)
+			return "", ErrPlist
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			if !inTop {
-				if t.Name.Local == "dict" {
-					inTop, depth = true, 0
-				}
-				continue
-			}
-			if depth == 0 && t.Name.Local == "key" {
-				var k string
-				if err := dec.DecodeElement(&k, &t); err != nil {
-					return "", fmt.Errorf("%w: %v", ErrPlist, err)
-				}
-				expectValue = k == key
-				continue
-			}
-			if depth == 0 && expectValue {
-				if t.Name.Local != "string" {
-					return "", nil
-				}
-				var v string
-				if err := dec.DecodeElement(&v, &t); err != nil {
-					return "", fmt.Errorf("%w: %v", ErrPlist, err)
-				}
-				return v, nil
-			}
 			depth++
+			switch depth {
+			case 1:
+				if root || t.Name.Local != "plist" {
+					return "", ErrPlist
+				}
+				root = true
+			case 2:
+				if dict || t.Name.Local != "dict" {
+					return "", ErrPlist
+				}
+				dict = true
+			case 3:
+				if !pending {
+					var k string
+					if t.Name.Local != "key" || dec.DecodeElement(&k, &t) != nil {
+						return "", ErrPlist
+					}
+					depth--
+					pending, matched = true, k == key
+				} else {
+					pending = false
+					if matched {
+						if seen {
+							return "", ErrPlist
+						}
+						seen = true
+						if t.Name.Local == "string" {
+							if dec.DecodeElement(&result, &t) != nil {
+								return "", ErrPlist
+							}
+							depth--
+						}
+					}
+				}
+			}
 		case xml.EndElement:
-			if !inTop {
-				continue
-			}
-			if depth == 0 {
-				return "", nil // end of top-level dict
-			}
 			depth--
+		case xml.CharData:
+			if depth <= 2 && len(bytes.TrimSpace(t)) != 0 {
+				return "", ErrPlist
+			}
 		}
 	}
 }
@@ -275,6 +343,18 @@ func bplistString(data []byte, key string) (string, error) {
 	}
 	for i := uint64(0); i < count; i++ {
 		kref := p.uint(data[start+i*uint64(refSize):], refSize)
+		off, err := p.offset(kref)
+		if err != nil {
+			return "", err
+		}
+		n, _, err := p.length(off)
+		if err != nil {
+			return "", err
+		}
+		// ASCII bytes and UTF-16 code units each fit in len(key).
+		if n > uint64(len(key)) {
+			continue
+		}
 		k, isStr, err := p.str(kref)
 		if err != nil {
 			return "", err

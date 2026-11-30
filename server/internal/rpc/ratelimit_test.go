@@ -59,7 +59,7 @@ func TestRateLimiter_BurstAndRefill(t *testing.T) {
 
 func TestRateLimited_Details(t *testing.T) {
 	e := RateLimited(1500 * time.Microsecond)
-	if e.Code != protocol.CodeRateLimited || !e.Retryable || e.Details[protocol.DetailRetryAfterMS] != int64(1) {
+	if e.Code != protocol.CodeRateLimited || !e.Retryable || e.Details[protocol.DetailRetryAfterMS] != int64(2) {
 		t.Fatalf("%+v", e)
 	}
 }

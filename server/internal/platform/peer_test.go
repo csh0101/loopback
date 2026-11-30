@@ -132,6 +132,9 @@ func TestP09_SystemPeerAndVerifyServer(t *testing.T) {
 			t.Fatalf("peer = %+v, %v", info, err)
 		}
 	}
+	if id, err := (SystemPeerVerifier{}).ConnectionBundleID(srv, int32(os.Getpid())); err != nil || id != "" {
+		t.Fatalf("self audit identity = %q, %v", id, err)
+	}
 	if err := VerifyServer(c, nil, SelfUID()); err != nil {
 		t.Fatalf("VerifyServer: %v", err)
 	}

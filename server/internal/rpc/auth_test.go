@@ -55,6 +55,13 @@ func TestP13_UIIdentityNeedsTokenAndBundle(t *testing.T) {
 			t.Errorf("%s: status leaked authenticated fields: %s", tc.name, r.Result)
 		}
 	}
+	h.peers.set(appPID, config.UIBundleIDDefault)
+	existing := h.dial()
+	if !existing.call(uiToken, protocol.MethodSettingsGet, `{}`).OK {
+		t.Fatal("initial UI identity")
+	}
+	h.peers.set(appPID, "")
+	mustCode(t, existing.call(uiToken, protocol.MethodSettingsGet, `{}`), protocol.CodeUnauthenticated)
 	// 配置的 ui.bundle_id 生效。
 	h2 := newHarness(t, harnessOpt{reg: reg, cfg: func(c *config.Static) { c.UIBundleID = "dev.loopback.app.beta" }})
 	h2.peers.set(appPID, config.UIBundleIDDefault)

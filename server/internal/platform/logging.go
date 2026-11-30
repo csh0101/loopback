@@ -12,8 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
-	"unicode/utf8"
 )
 
 // 服务日志（SPEC §15、§17.4、CR-3、L-01；归属见 AM-002 P00-13）：
@@ -83,6 +83,9 @@ func NewJSONLogger(w io.Writer, level slog.Leveler, now func() time.Time) *slog.
 		}
 		switch a.Key {
 		case slog.TimeKey:
+			if a.Value.Kind() != slog.KindTime {
+				return a
+			}
 			t := a.Value.Time()
 			if now != nil {
 				t = now()
@@ -136,7 +139,8 @@ func SensitiveKey(key string) bool {
 var (
 	// key=value / "key":"value" / Key: value 形式里的敏感值（SDK 自由文本、Prettify 输出、错误信息里夹带的请求体）。
 	// 键名可带前缀（tenant_access_token、TenantAccessToken、AppSecret 都算）。
-	reKV = regexp.MustCompile(`(?i)("?[A-Za-z_]*?(?:secret|token|lease|password|authorization|pairing_?code|reissue_?code|text|content|answer|feedback|reply|body)"?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|[^\s,}&;]+)`)
+	sixDigits = regexp.MustCompile(`\b[0-9]{6}\b`)
+	reKV      = regexp.MustCompile(`(?i)("?[A-Za-z_]*?(?:secret|token|lease|password|authorization|pairing_?code|reissue_?code|text|content|answer|feedback|reply|body)"?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|[^\s,}&;]+)`)
 	// Authorization: Bearer xxx
 	reBearer = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+`)
 	// 32 字符以上的随机串（token、租约是 32 字节的 base64url，43 字符；飞书 token 形如 t-xxxx）。
@@ -147,14 +151,20 @@ var (
 // 敏感键的值、Bearer 凭据、32 字符以上的随机串。
 func ScrubText(s string) string {
 	s = reBearer.ReplaceAllString(s, `${1} `+Redacted)
-	s = reKV.ReplaceAllString(s, `${1}`+Redacted)
+	if reKV.MatchString(s) {
+		return Redacted
+	}
+	s = sixDigits.ReplaceAllString(s, Redacted)
 	s = reOpaque.ReplaceAllString(s, Redacted)
 	return s
 }
 
 // RedactHandler 在交给下游 Handler 之前对记录脱敏（SPEC §15、CR-3）：敏感键（SensitiveKey）的值整体替换为 Redacted；
 // 其余字符串值与 msg 经 ScrubText 处理；分组与 WithAttrs 同样适用。
-type RedactHandler struct{ next slog.Handler }
+type RedactHandler struct {
+	next         slog.Handler
+	privateGroup bool
+}
 
 // NewRedactHandler 用脱敏包装 next（SPEC §15）。
 func NewRedactHandler(next slog.Handler) *RedactHandler { return &RedactHandler{next: next} }
@@ -168,7 +178,7 @@ func (h *RedactHandler) Enabled(ctx context.Context, l slog.Level) bool {
 func (h *RedactHandler) Handle(ctx context.Context, r slog.Record) error {
 	out := slog.NewRecord(r.Time, r.Level, ScrubText(r.Message), r.PC)
 	r.Attrs(func(a slog.Attr) bool {
-		out.AddAttrs(redactAttr(a))
+		out.AddAttrs(h.attr(a))
 		return true
 	})
 	return h.next.Handle(ctx, out)
@@ -178,17 +188,27 @@ func (h *RedactHandler) Handle(ctx context.Context, r slog.Record) error {
 func (h *RedactHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	red := make([]slog.Attr, len(attrs))
 	for i, a := range attrs {
-		red[i] = redactAttr(a)
+		red[i] = h.attr(a)
 	}
-	return &RedactHandler{next: h.next.WithAttrs(red)}
+	return &RedactHandler{next: h.next.WithAttrs(red), privateGroup: h.privateGroup}
 }
 
 // WithGroup 实现 slog.Handler。
 func (h *RedactHandler) WithGroup(name string) slog.Handler {
-	return &RedactHandler{next: h.next.WithGroup(name)}
+	return &RedactHandler{next: h.next.WithGroup(name), privateGroup: h.privateGroup || SensitiveKey(name)}
+}
+
+func (h *RedactHandler) attr(a slog.Attr) slog.Attr {
+	if h.privateGroup {
+		return slog.String(a.Key, Redacted)
+	}
+	return redactAttr(a)
 }
 
 func redactAttr(a slog.Attr) slog.Attr {
+	if (strings.EqualFold(a.Key, "code") && sixDigits.MatchString(a.Value.String())) || a.Key == "err" || a.Key == "error" {
+		return slog.String(a.Key, Redacted)
+	}
 	if SensitiveKey(a.Key) {
 		return slog.String(a.Key, Redacted)
 	}
@@ -204,11 +224,9 @@ func redactAttr(a slog.Attr) slog.Attr {
 	case slog.KindString:
 		return slog.String(a.Key, ScrubText(v.String()))
 	case slog.KindAny:
-		switch x := v.Any().(type) {
-		case error:
-			return slog.String(a.Key, ScrubText(x.Error()))
-		case fmt.Stringer:
-			return slog.String(a.Key, ScrubText(x.String()))
+		switch v.Any().(type) {
+		case error, fmt.Stringer:
+			return slog.String(a.Key, Redacted)
 		case []byte:
 			return slog.String(a.Key, Redacted)
 		}
@@ -237,7 +255,7 @@ const SDKLogMaxLen = 1024
 
 // SDKLogger 把第三方 SDK（飞书 oapi-sdk-go 的 larkcore.Logger 接口：Debug/Info/Warn/Error(ctx, ...any)）
 // 的日志脱敏后写入服务日志（SPEC §15）。Debug 级整体丢弃（SDK 在该级别输出完整的请求与响应体）；
-// 其余级别经 ScrubText 并截断到 SDKLogMaxLen。
+// 其余级别只保留 SDK 名称和严重性。
 type SDKLogger struct {
 	l    *slog.Logger
 	name string
@@ -272,12 +290,9 @@ func (s *SDKLogger) log(ctx context.Context, level slog.Level, args []interface{
 	if !s.l.Enabled(ctx, level) {
 		return
 	}
-	text := ScrubText(strings.TrimSuffix(fmt.Sprintln(args...), "\n"))
-	if utf8.RuneCountInString(text) > SDKLogMaxLen {
-		r := []rune(text)
-		text = string(r[:SDKLogMaxLen]) + "…"
-	}
-	s.l.Log(ctx, level, "sdk: "+text, "sdk", s.name)
+	// SDK arguments include unstructured message text and six-digit codes.
+	// Retain the subsystem and severity without serializing opaque arguments.
+	s.l.Log(ctx, level, "SDK 日志", "sdk", s.name)
 }
 
 // ---- 按大小轮转的文件（SPEC §15、§14.1 log.max_size_mb、log.max_files） ----
@@ -315,12 +330,20 @@ func OpenRotatingFile(path string, maxBytes int64, maxFiles int) (*RotatingFile,
 }
 
 func (r *RotatingFile) open() error {
-	f, err := os.OpenFile(r.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(r.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
 		return err
 	}
 	st, err := f.Stat()
 	if err != nil {
+		f.Close()
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		f.Close()
+		return errors.New("platform: log must be a regular file")
+	}
+	if err := f.Chmod(0600); err != nil {
 		f.Close()
 		return err
 	}

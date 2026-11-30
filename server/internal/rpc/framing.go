@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,21 +42,26 @@ func newFrameReader(r io.Reader, max int) *frameReader {
 func (f *frameReader) next() ([]byte, error) {
 	var line []byte
 	for {
-		chunk, err := f.r.ReadSlice('\n')
-		if len(line)+len(chunk) > f.max+1 || (len(line)+len(chunk) > f.max && (len(chunk) == 0 || chunk[len(chunk)-1] != '\n')) {
+		if _, err := f.r.Peek(1); err != nil {
+			if errors.Is(err, io.EOF) && len(line) > 0 {
+				return nil, io.ErrUnexpectedEOF
+			}
+			return nil, err
+		}
+		chunk, _ := f.r.Peek(f.r.Buffered())
+		end := bytes.IndexByte(chunk, '\n')
+		if end >= 0 {
+			chunk = chunk[:end]
+		}
+		if len(chunk) > f.max-len(line) {
 			return nil, ErrFrameTooLarge
 		}
 		line = append(line, chunk...)
-		switch {
-		case err == nil:
-			return line[:len(line)-1], nil
-		case errors.Is(err, bufio.ErrBufferFull):
-			continue
-		case errors.Is(err, io.EOF) && len(line) > 0:
-			return nil, io.ErrUnexpectedEOF
-		default:
-			return nil, err
+		if end >= 0 {
+			_, _ = f.r.Discard(end + 1)
+			return line, nil
 		}
+		_, _ = f.r.Discard(len(chunk))
 	}
 }
 
@@ -110,14 +116,6 @@ func parseEnvelope(line []byte) (envelope, *protocol.Error) {
 	if id, err := str("id", false); err == nil {
 		env.ID = id
 	}
-	vRaw, ok := fields["v"]
-	if !ok {
-		return env, protocol.BadRequest("v", "信封缺少 v")
-	}
-	v, err := strconv.ParseInt(string(vRaw), 10, 64)
-	if err != nil {
-		return env, protocol.BadRequest("v", "信封字段 v 应为整数")
-	}
 	if _, perr := str("id", true); perr != nil {
 		return env, perr
 	}
@@ -125,6 +123,14 @@ func parseEnvelope(line []byte) (envelope, *protocol.Error) {
 		id := env.ID
 		env.ID = ""
 		return env, protocol.BadRequest("id", fmt.Sprintf("信封字段 id 过长（%d 字节，上限 %d）", len(id), MaxRequestIDBytes))
+	}
+	vRaw, ok := fields["v"]
+	if !ok {
+		return env, protocol.BadRequest("v", "信封缺少 v")
+	}
+	v, err := strconv.ParseInt(string(vRaw), 10, 64)
+	if err != nil {
+		return env, protocol.BadRequest("v", "信封字段 v 应为整数")
 	}
 	method, perr := str("method", true)
 	if perr != nil {

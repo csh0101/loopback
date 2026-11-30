@@ -1039,6 +1039,7 @@ func TestP01_OversizedLineDuringBlockingCall(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatalf("subscribe not ended by oversized line")
 	}
+	mustCode(t, s.readResp(), protocol.CodePayloadTooLarge)
 	s.expectClosed()
 }
 
@@ -1217,4 +1218,55 @@ func TestAM003_ListenFallbackDirIsCheckedNotFixed(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(wide, "s.sock")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("socket created in unsafe fallback dir")
 	}
+}
+
+func TestConn_UIReserve(t *testing.T) {
+	h := newHarness(t, harnessOpt{})
+	s := h.srv.(*server)
+	s.mu.Lock()
+	s.maxConns = 4
+	s.mu.Unlock()
+	h.peers.set(311, "")
+	for i := 0; i < 3; i++ {
+		if !h.dial().call("", protocol.MethodStatus, nil).OK {
+			t.Fatal("normal admission")
+		}
+	}
+	h.dial().expectClosed()
+	h.peers.set(appPID, config.UIBundleIDDefault)
+	if !h.dial().call(uiToken, protocol.MethodStatus, nil).OK {
+		t.Fatal("UI admission")
+	}
+}
+
+func TestP01_TinyWriteBudget(t *testing.T) {
+	h := newHarness(t, harnessOpt{cfg: func(c *config.Static) { c.RPCMaxLineBytes = 8 }})
+	c := h.dial()
+	c.send("123456789")
+	if b, err := c.r.ReadByte(); err == nil {
+		t.Fatalf("unexpected response byte %x", b)
+	}
+}
+
+func TestConn_PartialFrameDeadlineDuringWait(t *testing.T) {
+	reg := NewRegistry()
+	started := make(chan struct{})
+	RegisterCall(reg, protocol.MethodTasksWait, func(ctx context.Context, _ *Env, _ *protocol.TasksWaitParams) (*protocol.TasksWaitResult, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	h := newHarness(t, harnessOpt{reg: reg, extras: ServerExtras{IdleTimeout: 150 * time.Millisecond}})
+	c := h.dial()
+	c.send(`{"v":1,"id":"wait","method":"tasks.wait","token":"` + agentToken + `","params":{"timeout_s":30}}`)
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("handler did not start")
+	}
+	if _, err := c.c.Write([]byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.readResp()
+	c.expectClosed()
 }

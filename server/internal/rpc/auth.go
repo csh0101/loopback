@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"errors"
+	"net"
 	"strings"
 
 	"github.com/csh0101/loopback/server/internal/config"
@@ -96,24 +97,22 @@ func (s *server) identify(ctx context.Context, cs *connState, token string) (cor
 	return anonymous, verdictInvalid, nil
 }
 
-// uiPeer 报告连接对端是否是回环 App（§6.3 第 2 条）。结果按连接缓存（pid 在连接期间不变）。
+// uiPeer rechecks the executable for every UI request (§6.3).
 func (s *server) uiPeer(cs *connState) bool {
-	cs.uiOnce.Do(func() {
-		want := s.opts.Config.UIBundleID
-		if want == "" {
-			want = config.UIBundleIDDefault
-		}
-		id, err := s.peers.BundleID(cs.info.Peer.PID)
-		if err != nil {
-			s.log.Info("无法确认对端 bundle，按匿名处理", "conn", cs.info.ID, "pid", cs.info.Peer.PID, "err", err)
-			return
-		}
-		cs.uiOK = id != "" && id == want
-		if !cs.uiOK {
-			s.log.Warn("UI token 来自非 App 进程，按匿名处理", "conn", cs.info.ID, "pid", cs.info.Peer.PID)
-		}
-	})
-	return cs.uiOK
+	want := s.opts.Config.UIBundleID
+	if want == "" {
+		want = config.UIBundleIDDefault
+	}
+	var id string
+	var err error
+	if verifier, ok := s.peers.(interface {
+		ConnectionBundleID(*net.UnixConn, int32) (string, error)
+	}); ok {
+		id, err = verifier.ConnectionBundleID(cs.conn, cs.info.Peer.PID)
+	} else {
+		id, err = s.peers.BundleID(cs.info.Peer.PID)
+	}
+	return err == nil && id == want
 }
 
 // CheckPermission 是 §6.3 权限矩阵与 §5.10 第 2–3 级的身份部分：身份不在方法允许的集合里时，
