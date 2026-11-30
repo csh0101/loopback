@@ -477,13 +477,10 @@ func (t *Timers) retention(tx store.WriteTx, now time.Time, force bool, set sett
 }
 
 // RetentionSpec 返回 now 时刻保留期清理的截止时间（SPEC §13.4）：retention 为 privacy.retention
-// （7d、30d、90d；forever 时跳过保留期删除）；resolved 提醒与通知意图 7 天、活动记录 30 天、
+// （7d、30d、90d；forever 时保留所有 done 事项）；resolved 提醒与通知意图 7 天、活动记录 30 天、
 // 幂等记录与 agent_events 24 小时、过期的撤销记录；通知意图最多保留 1000 条（§12.4）。
 // 上传残留由成果服务的 ExpireUploads 清理。
 func RetentionSpec(now time.Time, retention string) store.PurgeSpec {
-	if retention == "forever" {
-		return store.PurgeSpec{}
-	}
 	const day = 24 * time.Hour
 	spec := store.PurgeSpec{
 		ResolvedBefore:        now.Add(-7 * day),

@@ -359,9 +359,94 @@ func (e *env) awakeLoose(d time.Duration) {
 	}
 }
 
-func TestForeverRetentionHasNoDeletionCutoffs(t *testing.T) {
-	if got := RetentionSpec(p10T0, "forever"); got != (store.PurgeSpec{}) {
-		t.Fatalf("forever purge: %+v", got)
+func TestForeverRetentionKeepsDoneAndPurgesExpiredRecords(t *testing.T) {
+	e := newEnv(t, nil)
+	e.setSetting(protocol.SettingPrivacyRetention, "forever")
+	now := e.clk.Now()
+	const day = 24 * time.Hour
+	closedAt := func(at time.Time) func(*store.Item) {
+		return func(it *store.Item) {
+			it.ClosedAt = &at
+			if it.Kind == protocol.KindAlert {
+				it.Alert = &store.Alert{Code: protocol.AlertSourceError}
+			}
+		}
+	}
+	done := e.newItem(protocol.KindTask, protocol.StateDone, "keep", closedAt(now.Add(-365*day)))
+	artifact := e.artifactFile(done, "keep.txt")
+	oldAlert := e.newItem(protocol.KindAlert, protocol.StateResolved, "old", closedAt(now.Add(-7*day-time.Millisecond)))
+	boundaryAlert := e.newItem(protocol.KindAlert, protocol.StateResolved, "boundary", closedAt(now.Add(-7*day)))
+	e.write(func(tx store.WriteTx) error {
+		for _, row := range []struct {
+			name   string
+			offset time.Duration
+		}{
+			{"old", -time.Millisecond}, {"boundary", 0},
+		} {
+			if err := tx.AppendEventLog(now.Add(-30*day+row.offset), row.name); err != nil {
+				return err
+			}
+			_, err := tx.InsertNotifyIntent(&store.NotifyIntent{ID: row.name, CollapseKey: row.name, Category: protocol.NotifyReview, State: store.IntentPending, CreatedAt: now.Add(-7*day + row.offset)})
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	e.startup()
+	if !e.exists(done) || e.exists(oldAlert) || !e.exists(boundaryAlert) {
+		t.Fatal("unexpected done or resolved retention")
+	}
+	e.read(func(tx store.ReadTx) error {
+		if _, err := tx.Artifact(filepath.Base(artifact)); err != nil {
+			return err
+		}
+		paths, err := tx.PendingFileDeletions()
+		if err != nil {
+			return err
+		}
+		if len(paths) != 0 {
+			t.Fatalf("queued files: %v", paths)
+		}
+		logs, err := tx.EventLog(10)
+		if err != nil {
+			return err
+		}
+		if len(logs) != 1 || logs[0].Text != "boundary" {
+			t.Fatalf("remaining logs: %v", logs)
+		}
+		intents, err := tx.ListNotifyIntents(store.NotifyQuery{})
+		if err != nil {
+			return err
+		}
+		if len(intents) != 1 || intents[0].ID != "boundary" {
+			t.Fatalf("remaining intents: %v", intents)
+		}
+		return nil
+	})
+	if got := RetentionSpec(now, "forever").NotifyIntentsKeepLast; got != 1000 {
+		t.Errorf("intent limit = %d", got)
+	}
+}
+
+func TestDoneRetentionCutoffs(t *testing.T) {
+	for _, tc := range []struct {
+		setting string
+		days    int
+	}{{"7d", 7}, {"30d", 30}, {"90d", 90}} {
+		t.Run(tc.setting, func(t *testing.T) {
+			e := newEnv(t, nil)
+			e.setSetting(protocol.SettingPrivacyRetention, tc.setting)
+			cutoff := e.clk.Now().AddDate(0, 0, -tc.days)
+			create := func(at time.Time) int64 {
+				return e.newItem(protocol.KindTask, protocol.StateDone, "done", func(it *store.Item) { it.ClosedAt = &at })
+			}
+			expired, boundary := create(cutoff.Add(-time.Millisecond)), create(cutoff)
+			e.startup()
+			if e.exists(expired) || !e.exists(boundary) {
+				t.Fatalf("wrong done retention at %v", cutoff)
+			}
+		})
 	}
 }
 
