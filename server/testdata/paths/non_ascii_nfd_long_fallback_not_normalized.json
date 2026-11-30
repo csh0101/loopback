@@ -1,0 +1,15 @@
+{
+  "name": "non_ascii_nfd_long_fallback_not_normalized",
+  "env": {
+    "LOOPBACK_DATA_DIR": "/Volumes/Work/projects/café-loopback-unicode-normalization-test/loopback-data-directory"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect": {
+    "data_dir": "/Volumes/Work/projects/café-loopback-unicode-normalization-test/loopback-data-directory",
+    "socket": "/tmp/loopback-501-4d96a9c5/s.sock",
+    "ui_token": "/Volumes/Work/projects/café-loopback-unicode-normalization-test/loopback-data-directory/ui.token",
+    "config_dir": "/Users/alice/.config/loopback",
+    "socket_fallback": true
+  }
+}

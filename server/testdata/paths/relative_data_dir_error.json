@@ -1,0 +1,9 @@
+{
+  "name": "relative_data_dir_error",
+  "env": {
+    "LOOPBACK_DATA_DIR": "relative/data"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect_error": "paths.data_dir"
+}

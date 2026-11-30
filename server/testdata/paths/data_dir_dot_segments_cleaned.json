@@ -1,0 +1,15 @@
+{
+  "name": "data_dir_dot_segments_cleaned",
+  "env": {
+    "LOOPBACK_DATA_DIR": "/Volumes/Work/./x/../loopback-data//sub"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect": {
+    "data_dir": "/Volumes/Work/loopback-data/sub",
+    "socket": "/Volumes/Work/loopback-data/sub/run/loopbackd.sock",
+    "ui_token": "/Volumes/Work/loopback-data/sub/ui.token",
+    "config_dir": "/Users/alice/.config/loopback",
+    "socket_fallback": false
+  }
+}

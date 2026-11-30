@@ -1,0 +1,10 @@
+{
+  "name": "explicit_socket_too_long_with_long_data_dir_error",
+  "env": {
+    "LOOPBACK_DATA_DIR": "/Volumes/External Drive/Projects/very-long-directory-name-for-testing-socket-fallback/loopback-data-a",
+    "LOOPBACK_SOCKET": "/Volumes/External Drive/Projects/very-long-directory-name-for-testing-socket-fallback/loopback-data-a/run/loopbackd.sock"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect_error": "paths.socket"
+}

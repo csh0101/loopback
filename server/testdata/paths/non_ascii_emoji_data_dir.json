@@ -1,0 +1,15 @@
+{
+  "name": "non_ascii_emoji_data_dir",
+  "env": {
+    "LOOPBACK_DATA_DIR": "/Users/alice/🔁 Loopback"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect": {
+    "data_dir": "/Users/alice/🔁 Loopback",
+    "socket": "/Users/alice/🔁 Loopback/run/loopbackd.sock",
+    "ui_token": "/Users/alice/🔁 Loopback/ui.token",
+    "config_dir": "/Users/alice/.config/loopback",
+    "socket_fallback": false
+  }
+}

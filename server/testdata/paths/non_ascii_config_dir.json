@@ -1,0 +1,15 @@
+{
+  "name": "non_ascii_config_dir",
+  "env": {
+    "LOOPBACK_CONFIG_DIR": "/Users/张三/配置/loopback"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect": {
+    "data_dir": "/Users/alice/Library/Application Support/Loopback",
+    "socket": "/Users/alice/Library/Application Support/Loopback/run/loopbackd.sock",
+    "ui_token": "/Users/alice/Library/Application Support/Loopback/ui.token",
+    "config_dir": "/Users/张三/配置/loopback",
+    "socket_fallback": false
+  }
+}

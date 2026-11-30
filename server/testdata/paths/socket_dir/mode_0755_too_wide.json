@@ -1,0 +1,6 @@
+{
+  "name": "mode_0755_too_wide",
+  "setup": "mode_0755",
+  "note": "权限过宽",
+  "expect_error": "paths.socket"
+}

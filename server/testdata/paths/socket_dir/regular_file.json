@@ -1,0 +1,6 @@
+{
+  "name": "regular_file",
+  "setup": "file",
+  "note": "同名普通文件",
+  "expect_error": "paths.socket"
+}

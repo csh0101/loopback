@@ -1,0 +1,6 @@
+{
+  "name": "mode_0777_too_wide",
+  "setup": "mode_0777",
+  "note": "所有人可写",
+  "expect_error": "paths.socket"
+}

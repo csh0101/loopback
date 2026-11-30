@@ -1,0 +1,6 @@
+{
+  "name": "mode_0500_not_0700",
+  "setup": "mode_0500",
+  "note": "权限必须恰好是 0700",
+  "expect_error": "paths.socket"
+}

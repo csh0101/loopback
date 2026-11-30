@@ -1,0 +1,13 @@
+{
+  "name": "default_paths_uid_0",
+  "env": {},
+  "home": "/var/root",
+  "uid": 0,
+  "expect": {
+    "data_dir": "/var/root/Library/Application Support/Loopback",
+    "socket": "/var/root/Library/Application Support/Loopback/run/loopbackd.sock",
+    "ui_token": "/var/root/Library/Application Support/Loopback/ui.token",
+    "config_dir": "/var/root/.config/loopback",
+    "socket_fallback": false
+  }
+}

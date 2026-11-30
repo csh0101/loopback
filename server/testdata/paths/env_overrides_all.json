@@ -1,0 +1,17 @@
+{
+  "name": "env_overrides_all",
+  "env": {
+    "LOOPBACK_DATA_DIR": "/private/tmp/lb-test/data",
+    "LOOPBACK_SOCKET": "/private/tmp/lb-test/sock/s.sock",
+    "LOOPBACK_CONFIG_DIR": "/private/tmp/lb-test/config"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect": {
+    "data_dir": "/private/tmp/lb-test/data",
+    "socket": "/private/tmp/lb-test/sock/s.sock",
+    "ui_token": "/private/tmp/lb-test/data/ui.token",
+    "config_dir": "/private/tmp/lb-test/config",
+    "socket_fallback": false
+  }
+}
