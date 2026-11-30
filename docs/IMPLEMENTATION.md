@@ -19,7 +19,6 @@
 | 被禁用的检测（用 `launchctl disable` 模拟） | `bootstrap` 返回 `rc=5 Input/output error`；`launchctl print-disabled gui/<uid>` 中有 `"<label>" => disabled` | 检测方法：bootstrap 失败时，再查 print-disabled。在“系统设置 › 登录项”里关掉的情况是否表现一致，留到 RI-2 验证 |
 | 钥匙串：经 `/usr/bin/security` 读写 | 前台写、读正常；重新编译出的新二进制也能直接读到，不弹框；作为 LaunchAgent 在后台读也正常 | 关闭 O-5，选方案 (b)。每次调用设 15 秒超时，超时视为 `secret_unavailable` |
 | Unix socket 放在 `~/Library/Application Support/<App>/run/…` | 路径 78 字节，可以绑定；权限 0600；客户端能连上 | 默认路径可用；超长时的回退规则不变 |
-
 | `swift test`（只有 CLT，第 0b 波发现） | 编译测试目标时，约一半概率报 `plugin for module 'TestingMacros' not found`，同一份代码时好时坏；改用 `--build-system native` 则完全找不到 Testing | `check.sh` 先执行 `swift build --build-tests`，只在出现这条错误时重试（最多 6 次），再执行 `swift test --skip-build` |
 
 ### 1.1 由此对 SPEC 的修改（变更 AM-001）
