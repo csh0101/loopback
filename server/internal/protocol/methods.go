@@ -823,3 +823,9 @@ type LogTailParams struct {
 type LogTailResult struct {
 	Lines List[LogLine] `json:"lines"`
 }
+
+// CursorSetter 由所有嵌入 MutationResult 的结果类型实现；变更执行器在事务内用它填写 cursor（SPEC §6.2、§6.7）。
+type CursorSetter interface{ SetCursor(cursor int64) }
+
+// SetCursor 实现 CursorSetter。
+func (r *MutationResult) SetCursor(cursor int64) { r.Cursor = cursor }
