@@ -81,7 +81,10 @@ func (e *p3Env) claimOnce(who string, in *protocol.TasksClaimParams) (*store.Ite
 	return item, lease, err
 }
 
-func claimID(seq int64) *protocol.TasksClaimParams { s := id(seq); return &protocol.TasksClaimParams{TaskID: &s} }
+func claimID(seq int64) *protocol.TasksClaimParams {
+	s := id(seq)
+	return &protocol.TasksClaimParams{TaskID: &s}
+}
 
 func claimNext() *protocol.TasksClaimParams { t := true; return &protocol.TasksClaimParams{Next: &t} }
 
