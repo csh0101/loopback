@@ -185,6 +185,8 @@ func UsageErrorf(format string, args ...any) error {
 
 // EmitTaskLease 输出 tasks.claim、tasks.track 的成功结果（SPEC §7.2）：
 // 人类可读模式的最后两行固定为 `TASK=<id>` 和 `LEASE=<lease>`，方便智能体提取。
+//
+// Deprecated: 不转义标题、摘要等不可信文本，也不输出 CURSOR=（§17.6、AM-012）。命令应使用 commands 包的安全输出（AM-014）。
 func (c *Context) EmitTaskLease(res protocol.TaskLeaseResult) error {
 	return c.Emit(res, func(w io.Writer) {
 		writeTaskLines(w, res.Task)
@@ -194,6 +196,8 @@ func (c *Context) EmitTaskLease(res protocol.TaskLeaseResult) error {
 }
 
 // EmitTask 输出单个事项的成功结果（SPEC §7.2）。
+//
+// Deprecated: 不转义不可信文本（§17.6）。命令应使用 commands 包的安全输出（AM-014）。
 func (c *Context) EmitTask(res protocol.TaskResult) error {
 	return c.Emit(res, func(w io.Writer) { writeTaskLines(w, res.Task) })
 }
