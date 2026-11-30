@@ -1,0 +1,7 @@
+{
+  "name": "missing_home_error",
+  "env": {},
+  "home": "",
+  "uid": 501,
+  "expect_error": "paths.data_dir"
+}

@@ -21,11 +21,14 @@ const (
 // FallbackSocketName 是回退目录里的 socket 文件名（SPEC §14.1）。
 const FallbackSocketName = "s.sock"
 
+// fallbackRoot 是回退 socket 目录的父目录（§14.1 规定为 /tmp）。只有本包测试会替换它，以免在真实 /tmp 下建目录。
+var fallbackRoot = "/tmp"
+
 // FallbackSocketDir 返回 data_dir 对应的回退 socket 目录：/tmp/loopback-<uid>-<hex8(sha256(data_dir))>（SPEC §14.1）。
 // dataDir 应是 ResolvePaths 解析出的（已 Clean 的绝对路径）；哈希按其 UTF-8 字节计算，不做 Unicode 规范化。
 func FallbackSocketDir(dataDir string, uid int) string {
 	sum := sha256.Sum256([]byte(dataDir))
-	return "/tmp/loopback-" + strconv.Itoa(uid) + "-" + hex.EncodeToString(sum[:4])
+	return fallbackRoot + "/loopback-" + strconv.Itoa(uid) + "-" + hex.EncodeToString(sum[:4])
 }
 
 // getenv 读取环境变量；Getenv 为 nil 时视为全部未设置，空串等同未设置（§14.1）。

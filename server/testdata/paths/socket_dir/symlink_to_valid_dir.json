@@ -1,0 +1,6 @@
+{
+  "name": "symlink_to_valid_dir",
+  "setup": "symlink",
+  "note": "符号链接，即使指向本用户的 0700 目录也拒绝",
+  "expect_error": "paths.socket"
+}

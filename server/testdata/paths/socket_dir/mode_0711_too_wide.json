@@ -1,0 +1,6 @@
+{
+  "name": "mode_0711_too_wide",
+  "setup": "mode_0711",
+  "note": "其他人可进入",
+  "expect_error": "paths.socket"
+}

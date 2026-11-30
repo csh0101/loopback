@@ -1,0 +1,13 @@
+{
+  "name": "long_home_default_data_dir_fallback",
+  "env": {},
+  "home": "/Users/averyveryverylongusernamethatkeepsgoingaveryveryverylongusernamethatkeepsgoing",
+  "uid": 501,
+  "expect": {
+    "data_dir": "/Users/averyveryverylongusernamethatkeepsgoingaveryveryverylongusernamethatkeepsgoing/Library/Application Support/Loopback",
+    "socket": "/tmp/loopback-501-54b70826/s.sock",
+    "ui_token": "/Users/averyveryverylongusernamethatkeepsgoingaveryveryverylongusernamethatkeepsgoing/Library/Application Support/Loopback/ui.token",
+    "config_dir": "/Users/averyveryverylongusernamethatkeepsgoingaveryveryverylongusernamethatkeepsgoing/.config/loopback",
+    "socket_fallback": true
+  }
+}

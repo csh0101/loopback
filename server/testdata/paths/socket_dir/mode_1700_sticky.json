@@ -1,0 +1,6 @@
+{
+  "name": "mode_1700_sticky",
+  "setup": "mode_1700",
+  "note": "带 sticky 位",
+  "expect_error": "paths.socket"
+}
