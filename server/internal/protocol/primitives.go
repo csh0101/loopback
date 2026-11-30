@@ -70,6 +70,42 @@ func (o Object) MarshalJSON() ([]byte, error) {
 	return json.Marshal(map[string]any(o))
 }
 
+// NullableField 是“必填但可为 null”且需要区分缺省的字段（SPEC §6.4 `T | null`，例如 items.assign 的 client_id）。
+// Present 表示 JSON 里出现了这个键（包括值为 null）；Value 为 nil 表示 null。序列化时 nil 输出 null。
+type NullableField[T any] struct {
+	Present bool
+	Value   *T
+}
+
+// Null 返回出现且为 null 的字段。
+func Null[T any]() NullableField[T] { return NullableField[T]{Present: true} }
+
+// Some 返回出现且有值的字段。
+func Some[T any](v T) NullableField[T] { return NullableField[T]{Present: true, Value: &v} }
+
+// MarshalJSON 实现 json.Marshaler。
+func (f NullableField[T]) MarshalJSON() ([]byte, error) {
+	if f.Value == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(*f.Value)
+}
+
+// UnmarshalJSON 实现 json.Unmarshaler；只要键出现就会被调用（包括 null）。
+func (f *NullableField[T]) UnmarshalJSON(b []byte) error {
+	f.Present = true
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		f.Value = nil
+		return nil
+	}
+	var v T
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	f.Value = &v
+	return nil
+}
+
 // Ptr 返回 v 的指针，方便填写可空、可选字段。
 func Ptr[T any](v T) *T { return &v }
 

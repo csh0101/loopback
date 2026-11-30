@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"sync"
 	"time"
@@ -322,7 +323,9 @@ type MutationFunc func(ctx context.Context, tx store.WriteTx) (result any, err e
 
 // Mutator 执行一次变更（SPEC §18.2 mutation 分支）：同事务幂等（§5.6）→ 业务 → 填 cursor →
 // 写幂等记录 → 提交 → PublishCommit。返回序列化后的 result（幂等重放时原样返回已存结果）。
-// requestID 为空时不做幂等。info.Idempotent=false 的方法（clients.register）不做幂等。
+// requestID 为空时不做幂等。info.Idempotent=false 的方法（clients.register、items.reply_source）不做幂等。
+// fn 返回 Uncached 包装的错误时：回滚、不缓存。字段级参数校验在调用 Mutate 之前完成（rpc Handler.Validate），
+// 所以 BAD_REQUEST 不会进缓存（§5.10 第 5 级先于第 6 级）。
 // 由 P08（idempotency.go）实现；空实现是不带幂等的基本执行器，保证第 1 波能跑通。
 type Mutator interface {
 	Mutate(ctx context.Context, p Principal, info *protocol.MethodInfo, requestID string, rawParams json.RawMessage, fn MutationFunc) (json.RawMessage, error)
@@ -491,6 +494,10 @@ func New(d Deps) *Core {
 	c.DataLife = newDataLife(c)
 	c.AddCommitListener(CommitListenerFunc(c.Waits.OnCommit))
 	c.AddCommitListener(CommitListenerFunc(c.Clients.OnCommit))
+	if d.Store != nil {
+		// 提交回调在写入通道内执行，事件与唤醒严格按 cursor 顺序（§6.6 第 5 步、§18.4）。
+		d.Store.SetAfterCommit(c.PublishCommit)
+	}
 	return c
 }
 
@@ -502,6 +509,7 @@ func (c *Core) AddCommitListener(l CommitListener) {
 }
 
 // PublishCommit 在提交之后通知全部监听者（SPEC §5 末段：提交之后才广播事件、唤醒等待者）。
+// 由 store 在写入通道内回调（见 store.Store.SetAfterCommit），调用方不要自己再调。
 func (c *Core) PublishCommit(commit store.Commit) {
 	c.mu.Lock()
 	ls := append([]CommitListener(nil), c.listeners...)
@@ -510,6 +518,26 @@ func (c *Core) PublishCommit(commit store.Commit) {
 		l.OnCommit(commit)
 	}
 }
+
+// Write 在单写事务里执行系统发起的变更（计时器、来源适配器、启动对账）；提交回调由 store 触发。
+// 协议请求的变更走 Mutator（带幂等），不要用它。
+func (c *Core) Write(ctx context.Context, fn func(tx store.WriteTx) error) (store.Commit, error) {
+	return c.Store.Write(ctx, fn)
+}
+
+// uncached 标记“不进幂等缓存、并回滚事务”的错误。
+type uncached struct{ err *protocol.Error }
+
+func (u uncached) Error() string { return u.err.Error() }
+func (u uncached) Unwrap() error { return u.err }
+
+// Uncached 包装一个业务错误，让 Mutator 既不缓存它也不提交事务（§5.6 只缓存最终结果）。
+// 用于同一 request_id 会重复尝试的场景，例如 tasks.claim next+wait_s 循环中间的 NO_TASK_AVAILABLE（§18.3）。
+// 线上仍表现为被包装的错误（errors.As 可取出 *protocol.Error）。
+func Uncached(e *protocol.Error) error { return uncached{e} }
+
+// IsUncached 报告 err 是否由 Uncached 包装。
+func IsUncached(err error) bool { var u uncached; return errors.As(err, &u) }
 
 // ---- 公共工具（无业务语义） ----
 
@@ -713,10 +741,10 @@ func (m basicMutator) Mutate(ctx context.Context, _ Principal, _ *protocol.Metho
 		out, err = json.Marshal(res)
 		return err
 	})
+	_ = commit // 提交回调已由 store 触发
 	if err != nil {
 		return nil, err
 	}
-	m.c.PublishCommit(commit)
 	return out, nil
 }
 

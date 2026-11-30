@@ -6,18 +6,37 @@ import (
 
 	"github.com/csh0101/loopback/server/internal/core"
 	"github.com/csh0101/loopback/server/internal/protocol"
+	"github.com/csh0101/loopback/server/internal/store"
 )
 
 // JumpThreshold 是墙钟与单调时钟偏差被视为时间跳变的阈值（SPEC §18.7、§16 F16）。
 const JumpThreshold = 60 * time.Second
 
+// NotifyTicker 是通知策略的周期入口（由 notify.Policy 实现）：免打扰结束汇总、合并摘要（§12.3）。
+type NotifyTicker interface {
+	Tick(ctx context.Context, tx store.WriteTx, now time.Time) error
+}
+
+// UploadExpirer 删除超时未 commit 的上传（由 artifacts.Service 实现，§13.3）。
+type UploadExpirer interface {
+	ExpireUploads(ctx context.Context, tx store.WriteTx, now time.Time) error
+}
+
+// Deps 是计时器需要的其他服务；nil 字段跳过对应步骤。
+type Deps struct {
+	Notify    NotifyTicker
+	Artifacts UploadExpirer
+	Presence  *Presence
+}
+
 // Timers 是计时器巡检器。
 type Timers struct {
 	core *core.Core
+	deps Deps
 }
 
-// New 构造计时器（周期为 config 的 clock.tick_seconds）。
-func New(c *core.Core) *Timers { return &Timers{core: c} }
+// New 构造计时器（周期为 config 的 clock.tick_seconds）。巡检在一个事务里通过 core.Write 提交（§18.7）。
+func New(c *core.Core, d Deps) *Timers { return &Timers{core: c, deps: d} }
 
 // Run 每个 clock.tick_seconds 调用一次 Tick，直到 ctx 结束（SPEC §18.1 start timers.loop）。
 func (t *Timers) Run(ctx context.Context) error { return protocol.ErrNotImplemented("timers.Run") }

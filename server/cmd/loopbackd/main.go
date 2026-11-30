@@ -96,8 +96,9 @@ func run() int {
 	var fs *feishu.Adapter
 	if degraded == "" {
 		clock := core.NewSystemClock(nil)
+		presence := timers.NewPresence(clock, time.Duration(cfg.AgentOfflineAfterSeconds)*time.Second)
 		c := core.New(core.Deps{Store: st, Config: cfg, Clock: clock, Version: Version, Snooze: timers.SnoozeUntil,
-			Presence: timers.NewPresence(clock, time.Duration(cfg.AgentOfflineAfterSeconds)*time.Second)})
+			Presence: presence})
 		pol := notify.New(c)
 		c.Notifier = pol
 		c.AddCommitListener(pol)
@@ -110,7 +111,19 @@ func run() int {
 		opts.Core = c
 		opts.Services = &rpc.Services{Notify: pol, Artifacts: arts, Feishu: fs, Outbound: ob}
 
-		// §18.1 reconcile。
+		// §18.1 ensure_instance_id（store.Open 首次创建时生成）与 reconcile。
+		_ = st.Read(ctx, func(tx store.ReadTx) error {
+			opts.InstanceID, _, err = tx.Meta(store.MetaInstanceID)
+			return err
+		})
+		if _, err := c.Write(ctx, func(tx store.WriteTx) error {
+			if err := c.Sources.EnsureBuiltin(ctx, tx); err != nil {
+				return err
+			}
+			return c.Clients.ExpirePending(ctx, tx, clock.Now())
+		}); err != nil {
+			log.Warn("启动对账失败", "step", "sources/clients", "err", err)
+		}
 		for name, f := range map[string]func(context.Context) error{
 			"artifacts.Reconcile":         arts.Reconcile,
 			"outbound.MarkPendingUnknown": ob.MarkPendingUnknown,
@@ -119,7 +132,7 @@ func run() int {
 				log.Warn("启动对账失败", "step", name, "err", err)
 			}
 		}
-		tm = timers.New(c)
+		tm = timers.New(c, timers.Deps{Notify: pol, Artifacts: arts, Presence: presence})
 	}
 
 	ln, err := rpc.Listen(cfg.Paths.Socket, cfg.Paths.SocketFallback)

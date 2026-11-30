@@ -274,17 +274,23 @@ func TestMinimalFlow(t *testing.T) {
 	}
 
 	// 7. 验收：智能体不能闭环（I-1）；过期 version → VERSION_CONFLICT；正确 version → done。
-	c.mustErr(agentTok, protocol.MethodItemsAccept, protocol.ItemActionParams{ItemID: "task_001", ExpectedVersion: 1}, protocol.CodeForbidden)
+	c.mustErr(agentTok, protocol.MethodItemsAccept, protocol.ItemActionParams{ItemID: "task_001", ExpectedVersion: protocol.Ptr[int64](1)}, protocol.CodeForbidden)
 	var got protocol.ItemsGetResult
 	c.mustOK(ui, protocol.MethodItemsGet, protocol.ItemsGetParams{ItemID: "task_001"}, &got)
 	if got.Item.State != protocol.StateAwaitingReview || got.Item.Group != protocol.GroupNeed || got.Item.Executor == nil ||
 		got.Item.Executor.ID != agentID || len(got.Item.Submissions) != 1 {
 		t.Fatalf("item before accept: %+v", got.Item)
 	}
-	c.mustErr(ui, protocol.MethodItemsAccept, protocol.ItemActionParams{ItemID: "task_001", ExpectedVersion: got.Item.Version - 1}, protocol.CodeVersionConflict)
+	c.mustErr(ui, protocol.MethodItemsAccept, protocol.ItemActionParams{ItemID: "task_001", ExpectedVersion: protocol.Ptr(got.Item.Version - 1)}, protocol.CodeVersionConflict)
+	if e := c.mustErr(ui, protocol.MethodItemsAccept, protocol.ItemActionParams{ItemID: "task_001"}, protocol.CodeBadRequest); e.Details[protocol.DetailField] != "expected_version" {
+		t.Fatalf("missing expected_version: %v", e.Details)
+	}
+	if e := c.mustErr(ui, protocol.MethodItemsAccept, protocol.ItemActionParams{ExpectedVersion: protocol.Ptr[int64](1)}, protocol.CodeBadRequest); e.Details[protocol.DetailField] != "item_id" {
+		t.Fatalf("validator: %v", e.Details)
+	}
 	var undo protocol.UndoResult
 	c.mustOK(ui, protocol.MethodItemsAccept, protocol.ItemActionParams{MutationParams: protocol.MutationParams{RequestID: "ui-9"},
-		ItemID: "task_001", ExpectedVersion: got.Item.Version}, &undo)
+		ItemID: "task_001", ExpectedVersion: protocol.Ptr(got.Item.Version)}, &undo)
 	if undo.UndoToken == "" {
 		t.Fatal("accept must return undo_token")
 	}

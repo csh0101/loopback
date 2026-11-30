@@ -1,0 +1,14 @@
+{
+  "params": {
+    "request_id": "op9-2",
+    "ref": "wait-1",
+    "title": "等李雷回复报价",
+    "kind": "wait",
+    "wait_on_label": "李雷"
+  },
+  "result": {
+    "item_id": "task_017",
+    "deduplicated": false,
+    "cursor": 145
+  }
+}

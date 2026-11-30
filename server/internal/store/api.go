@@ -48,6 +48,7 @@ type Options struct {
 
 // Open 打开（必要时创建）数据库：WAL、外键、busy_timeout=5000ms、secure_delete=ON，
 // PRAGMA quick_check，版本检查，迁移前 VACUUM INTO 备份（SPEC §13.1、§13.2、§18.1）。
+// 首次创建时写入 Meta：schema_version、instance_id（"inst_" + ULID）、next_item_seq=1、event_cursor=0。
 // 失败时返回包装了 ErrCorrupt、ErrTooNew 或 ErrMigration 的错误，调用方据此进入降级模式。
 func Open(ctx context.Context, opts Options) (Store, error) {
 	return nil, ErrNotImplemented
@@ -56,12 +57,16 @@ func Open(ctx context.Context, opts Options) (Store, error) {
 // Store 是数据库句柄（SPEC §5 第 1–7 步、§13.1）。
 type Store interface {
 	// Write 在单写入通道里执行 fn（BEGIN IMMEDIATE，全局串行）。
-	// fn 返回 nil：event_cursor 加 1（取值即 tx.Cursor()），提交，返回本次的 Commit。
+	// fn 返回 nil：event_cursor 加 1（取值即 tx.Cursor()），提交，调用 SetAfterCommit 登记的回调
+	// （仍持有写入通道，保证回调按 cursor 递增的顺序执行，§6.6 第 5 步、§18.4），然后返回本次的 Commit。
 	// fn 返回错误：回滚，event_cursor 不变，原样返回该错误。
 	// 磁盘满时返回包装 ErrFull 的错误（§16 F9）。降级模式下不会有 Store。
 	Write(ctx context.Context, fn func(tx WriteTx) error) (Commit, error)
 	// Read 在只读事务里执行 fn，读到的是一个一致的快照（§6.6 snapshot.begin 的 rev = tx.Cursor()）。
 	Read(ctx context.Context, fn func(tx ReadTx) error) error
+	// SetAfterCommit 登记提交回调（core.New 登记 Core.PublishCommit）。回调在写入通道内同步执行，MUST 快速返回、
+	// 不得再调用 Write。只能登记一次，之后的调用替换前一个。
+	SetAfterCommit(fn func(Commit))
 	// Checkpoint 执行 wal_checkpoint(TRUNCATE) 与 VACUUM（§13.4 清除全部数据之后）。
 	Checkpoint(ctx context.Context) error
 	// Close 关闭数据库。
@@ -198,12 +203,15 @@ type NotifyQuery struct {
 
 // Item 是事项行（SPEC §4.1.1）。时间均为 UTC。
 type Item struct {
-	Seq              int64
-	Kind             protocol.Kind
-	State            protocol.State
-	Title            string
-	Summary          string
-	Origin           protocol.Origin
+	Seq     int64
+	Kind    protocol.Kind
+	State   protocol.State
+	Title   string
+	Summary string
+	Origin  protocol.Origin
+	// RefKey 是来源内的去重键，与 Origin.SourceID 组成唯一键（§5.6、§9.1 ref_key、F12）：
+	// 命令行来源为 items.push 的 ref；飞书为 message_id（表情事件用原消息的）；手动记录与自登记为空串（不参与去重）。
+	RefKey           string
 	AssigneeClientID *string
 	HolderClientID   *string
 	ExecutorClientID *string
@@ -358,6 +366,10 @@ type Client struct {
 	ApprovedAt       *time.Time
 	LastSeenAt       *time.Time
 	ClientVersion    string
+	// OfflineSince 是当前离线时段的开始时间（在线时为 nil），OfflineNotified 表示这一段已经发过 blocked 通知。
+	// 持久化以保证“同一段离线只通知一次”跨服务重启成立（§12.2、§12.4、N-07）。由 P10 维护。
+	OfflineSince    *time.Time
+	OfflineNotified bool
 }
 
 // Source 是来源行（SPEC §4.1.9）。StatusSince 是进入当前状态的时间（blocked 通知 collapse_key 用，§12.2）。
@@ -479,7 +491,7 @@ type ReadTx interface {
 	Meta(key string) (value string, ok bool, err error)
 
 	Item(seq int64) (*Item, error)
-	// ItemByRef 按 (origin.source_id, origin.ref 去重键) 查事项（§5.6 items.push、§9.5.2）。
+	// ItemByRef 按 (origin.source_id, ref_key) 查事项（§5.6 items.push、§9.5.2）。refKey 为空时返回 ErrNotFound。
 	ItemByRef(sourceID, refKey string) (*Item, error)
 	ListItems(q ItemQuery) ([]*Item, error)
 	// CountGroups 返回各分组计数（§6.4 Counts）。

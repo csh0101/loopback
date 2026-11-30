@@ -174,7 +174,8 @@ var Methods = []MethodInfo{
 	m[ItemsRejectParams, UndoResult](MethodItemsReject, RoleUI, true, true),
 	m[ItemsSnoozeParams, UndoResult](MethodItemsSnooze, RoleUI, true, true),
 	m[ItemsUndoParams, MutationResult](MethodItemsUndo, RoleUI, true, true),
-	m[ItemsReplySourceParams, ItemsReplySourceResult](MethodItemsReplySource, RoleUI, true, true),
+	// reply_source 的幂等由 Outbound 记录（id=request_id）承担，不走 §5.6 的幂等缓存（§9.7、§18.11）。
+	m[ItemsReplySourceParams, ItemsReplySourceResult](MethodItemsReplySource, RoleUI, true, false),
 	m[ItemsArtifactPathParams, ItemsArtifactPathResult](MethodItemsArtifactPath, RoleUI, false, false),
 	m[ClientIDParams, MutationResult](MethodClientsApprove, RoleUI, true, true),
 	m[ClientIDParams, MutationResult](MethodClientsReject, RoleUI, true, true),
@@ -211,6 +212,9 @@ var methodIndex = func() map[Method]*MethodInfo {
 func LookupMethod(name Method) *MethodInfo { return methodIndex[name] }
 
 // ---- 通用参数与结果 ----
+//
+// 必填且“零值有意义”的标量（expected_version、accepting、paused、accept）用不带 omitempty 的指针：
+// 缺省解析为 nil，handler 的参数校验据此返回 BAD_REQUEST(field=…)，而不是把缺省当成 0 或 false（§6.4、§5.10 第 5 级）。
 
 // EmptyParams 是无参数方法的参数 `{}`（SPEC §6.5）。
 type EmptyParams struct{}
@@ -636,19 +640,20 @@ type ItemsCreateResult struct {
 	MutationResult
 }
 
-// ItemsAssignParams 是 items.assign 的参数（SPEC §6.5.4、T4）：client_id 为 null 表示取消指派。
+// ItemsAssignParams 是 items.assign 的参数（SPEC §6.5.4、T4）：client_id 必填，为 null 表示取消指派；
+// 缺省时 ClientID.Present=false，handler 返回 BAD_REQUEST(field=client_id)。
 type ItemsAssignParams struct {
 	MutationParams
-	ItemID          string  `json:"item_id"`
-	ClientID        *string `json:"client_id"`
-	ExpectedVersion int64   `json:"expected_version"`
+	ItemID          string                `json:"item_id"`
+	ClientID        NullableField[string] `json:"client_id"`
+	ExpectedVersion *int64                `json:"expected_version"`
 }
 
 // ItemActionParams 是 items.take_over/release/accept/dismiss/wake/reopen 的参数（SPEC §6.5.4）。
 type ItemActionParams struct {
 	MutationParams
 	ItemID          string `json:"item_id"`
-	ExpectedVersion int64  `json:"expected_version"`
+	ExpectedVersion *int64 `json:"expected_version"`
 }
 
 // ItemsAnswerParams 是 items.answer 的参数（SPEC §6.5.4、T11）：text 1–2000。
@@ -656,7 +661,7 @@ type ItemsAnswerParams struct {
 	MutationParams
 	ItemID          string `json:"item_id"`
 	Text            string `json:"text"`
-	ExpectedVersion int64  `json:"expected_version"`
+	ExpectedVersion *int64 `json:"expected_version"`
 }
 
 // ItemsRejectParams 是 items.reject 的参数（SPEC §6.5.4、T16）：feedback 1–1000。
@@ -664,7 +669,7 @@ type ItemsRejectParams struct {
 	MutationParams
 	ItemID          string `json:"item_id"`
 	Feedback        string `json:"feedback"`
-	ExpectedVersion int64  `json:"expected_version"`
+	ExpectedVersion *int64 `json:"expected_version"`
 }
 
 // ItemsSnoozeParams 是 items.snooze 的参数（SPEC §6.5.4、T17、§5.5）。
@@ -672,7 +677,7 @@ type ItemsSnoozeParams struct {
 	MutationParams
 	ItemID          string       `json:"item_id"`
 	Option          SnoozeOption `json:"option"`
-	ExpectedVersion int64        `json:"expected_version"`
+	ExpectedVersion *int64       `json:"expected_version"`
 }
 
 // ItemsUndoParams 是 items.undo 的参数（SPEC §6.5.4、§5.7）。
@@ -723,7 +728,7 @@ type RouteParams struct {
 // ServiceSetAcceptingParams 是 service.set_accepting 的参数（SPEC §6.5.4、§5.4）。
 type ServiceSetAcceptingParams struct {
 	MutationParams
-	Accepting bool `json:"accepting"`
+	Accepting *bool `json:"accepting"`
 }
 
 // SettingsResult 是 settings.get 的结果（SPEC §6.5.4）。
@@ -760,21 +765,21 @@ type FeishuTestResult struct {
 // FeishuPauseParams 是 feishu.pause 的参数（SPEC §6.5.4）。
 type FeishuPauseParams struct {
 	MutationParams
-	Paused bool `json:"paused"`
+	Paused *bool `json:"paused"`
 }
 
 // FeishuConfirmOwnerParams 是 feishu.confirm_owner 的参数（SPEC §6.5.4、§9.4.2）。
 type FeishuConfirmOwnerParams struct {
 	MutationParams
 	OpenID string `json:"open_id"`
-	Accept bool   `json:"accept"`
+	Accept *bool  `json:"accept"`
 }
 
 // SourcesPauseParams 是 sources.pause 的参数（SPEC §6.5.4、§9.3）。
 type SourcesPauseParams struct {
 	MutationParams
 	SourceID string `json:"source_id"`
-	Paused   bool   `json:"paused"`
+	Paused   *bool  `json:"paused"`
 }
 
 // SourceIDParams 是 sources.remove 的参数（SPEC §6.5.4）。

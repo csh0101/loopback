@@ -6,7 +6,7 @@
 #   3. go test -race ./...（跳过 TestFull_ 前缀的完整规模测试）
 #   4. scripts/layering.sh（§3.5 分层约束）
 #   5. app/ 下 swift build
-#   6. app/ 下 swift test（swift-testing；含金样例 P-10S）
+#   6. app/ 下编译测试目标并 swift test（swift-testing；含金样例 P-10S）
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 LOG=${LOOPBACK_CHECK_LOG:-/tmp/loopback-check.log}
@@ -31,17 +31,20 @@ gofmt_clean() {
   if [ -n "$out" ]; then echo "gofmt 需要格式化：" ; echo "$out"; return 1; fi
 }
 
-# swift build 偶发 “plugin for module 'TestingMacros' not found”（缓存状态问题），遇到时清掉 .build 重试一次。
-swift_in_app() {
+# 只有 Command Line Tools 的 swift-testing 有一个工具链缺陷：编译测试目标时偶发
+# “plugin for module 'TestingMacros' not found”（同一份代码时好时坏，约一半概率）。
+# 因此先单独编译测试目标，只在遇到这条错误时重试（最多 6 次），再用 --skip-build 运行测试。
+# 其他编译错误不重试，测试失败也不重试。
+swift_build_tests() {
   local tmp; tmp=$(mktemp)
-  if (cd "$ROOT/app" && swift "$@") >"$tmp" 2>&1; then cat "$tmp"; rm -f "$tmp"; return 0; fi
-  cat "$tmp"
-  if grep -q "TestingMacros" "$tmp"; then
-    rm -f "$tmp"; echo "检测到 TestingMacros 插件缓存问题，清理 app/.build 后重试"
-    rm -rf "$ROOT/app/.build"
-    (cd "$ROOT/app" && swift "$@")
-    return $?
-  fi
+  for i in 1 2 3 4 5 6; do
+    if (cd "$ROOT/app" && swift build --build-tests) >"$tmp" 2>&1; then
+      cat "$tmp"; rm -f "$tmp"; return 0
+    fi
+    cat "$tmp"
+    if ! grep -q "plugin for module 'TestingMacros' not found" "$tmp"; then rm -f "$tmp"; return 1; fi
+    echo "第 $i 次编译测试目标遇到 TestingMacros 插件缺陷，重试"
+  done
   rm -f "$tmp"; return 1
 }
 
@@ -49,6 +52,7 @@ step "gofmt -l" gofmt_clean
 step "go vet ./..." bash -c "cd '$ROOT/server' && go vet ./..."
 step "go test -race ./...（不含 TestFull_）" bash -c "cd '$ROOT/server' && go test -race -count=1 -skip '^TestFull_' ./..."
 step "scripts/layering.sh" "$ROOT/scripts/layering.sh"
-step "swift build" swift_in_app build
-step "swift test" swift_in_app test
+step "swift build" bash -c "cd '$ROOT/app' && swift build"
+step "swift build --build-tests" swift_build_tests
+step "swift test" bash -c "cd '$ROOT/app' && swift test --skip-build"
 echo "check: all passed" | tee -a "$LOG"

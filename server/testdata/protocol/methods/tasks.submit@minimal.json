@@ -1,13 +1,13 @@
 {
   "params": {
-    "task_id": "task_007",
-    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2",
+    "task_id": "task_008",
+    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2Q",
     "summary": "只有文字说明"
   },
   "result": {
     "task": {
       "id": "task_008",
-      "state": "pending",
+      "state": "awaiting_review",
       "round": 1,
       "title": "写周报",
       "summary": "",
@@ -21,7 +21,7 @@
         "trust": "owner"
       },
       "assignee": null,
-      "held_by_me": false,
+      "held_by_me": true,
       "plan": [],
       "progress_text": "",
       "exchanges": [],

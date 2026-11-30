@@ -2,7 +2,7 @@
   "params": {
     "request_id": "op4-1",
     "task_id": "task_007",
-    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2",
+    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2Q",
     "title": "整理上线检查清单（v2）",
     "summary": ""
   },
@@ -11,8 +11,8 @@
       "id": "task_007",
       "state": "in_progress",
       "round": 2,
-      "title": "整理上线检查清单",
-      "summary": "把群里提到的上线检查项整理成清单",
+      "title": "整理上线检查清单（v2）",
+      "summary": "",
       "untrusted_fields": [
         "title",
         "summary",

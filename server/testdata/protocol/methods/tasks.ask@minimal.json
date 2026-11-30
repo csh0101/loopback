@@ -1,13 +1,13 @@
 {
   "params": {
-    "task_id": "task_007",
-    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2",
+    "task_id": "task_008",
+    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2Q",
     "question": "继续吗？"
   },
   "result": {
     "task": {
       "id": "task_008",
-      "state": "pending",
+      "state": "waiting_input",
       "round": 1,
       "title": "写周报",
       "summary": "",
@@ -21,10 +21,21 @@
         "trust": "owner"
       },
       "assignee": null,
-      "held_by_me": false,
+      "held_by_me": true,
       "plan": [],
       "progress_text": "",
-      "exchanges": [],
+      "exchanges": [
+        {
+          "round": 1,
+          "seq": 1,
+          "question": "继续吗？",
+          "choices": [],
+          "asked_at": "2026-12-01T08:05:30.250Z",
+          "answer": null,
+          "answered_at": null,
+          "withdrawn": false
+        }
+      ],
       "rework_feedback": null,
       "previous_submission": null,
       "created_at": "2026-12-01T08:00:00.000Z"

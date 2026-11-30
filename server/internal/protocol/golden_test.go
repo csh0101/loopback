@@ -36,6 +36,10 @@ var goldenTypes = map[string]func() any{
 	"LogLine":       func() any { return new(LogLine) },
 	"Notify":        func() any { return new(Notify) },
 	"Route":         func() any { return new(Route) },
+	"SnoozeView":    func() any { return new(SnoozeView) },
+	"AlertView":     func() any { return new(AlertView) },
+	"TaskOrigin":    func() any { return new(TaskOrigin) },
+	"FeishuView":    func() any { return new(FeishuView) },
 }
 
 // decodeStrict 解析 JSON，拒绝未知字段（保证金样例字段名与类型一致）。
@@ -157,7 +161,7 @@ func TestGoldenEvents(t *testing.T) {
 func TestGoldenMethods(t *testing.T) {
 	seen := map[Method]bool{}
 	for name, raw := range readGolden(t, "methods") {
-		method := Method(strings.TrimSuffix(name, ".minimal"))
+		method := Method(strings.SplitN(name, "@", 2)[0]) // <method>.json 或 <method>@<variant>.json
 		t.Run(name, func(t *testing.T) {
 			mi := LookupMethod(method)
 			if mi == nil {
@@ -351,5 +355,20 @@ func TestMethodTable(t *testing.T) {
 				t.Errorf("%s result lacks cursor", mi.Name)
 			}
 		}
+	}
+}
+
+func TestRequiredFieldsDetectable(t *testing.T) {
+	var a ItemsAssignParams
+	if err := json.Unmarshal([]byte(`{"item_id":"task_1"}`), &a); err != nil || a.ClientID.Present || a.ExpectedVersion != nil {
+		t.Fatalf("absent fields must be detectable: %+v %v", a, err)
+	}
+	if err := json.Unmarshal([]byte(`{"item_id":"task_1","client_id":null,"expected_version":0}`), &a); err != nil ||
+		!a.ClientID.Present || a.ClientID.Value != nil || a.ExpectedVersion == nil {
+		t.Fatalf("null must be present: %+v %v", a, err)
+	}
+	var s ServiceSetAcceptingParams
+	if err := json.Unmarshal([]byte(`{}`), &s); err != nil || s.Accepting != nil {
+		t.Fatalf("accepting absent must be nil")
 	}
 }

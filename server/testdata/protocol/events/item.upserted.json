@@ -4,7 +4,7 @@
   "seq": 119,
   "data": {
     "item": {
-      "id": "task_007",
+      "id": "task_005",
       "kind": "task",
       "state": "done",
       "group": "done",
@@ -54,59 +54,20 @@
             "letter": "Cx",
             "removed": true
           }
-        },
-        {
-          "round": 1,
-          "summary": "已整理 12 项检查，附清单和脚本",
-          "artifacts": [
-            {
-              "id": "art_01JDQ95CCCCCCCCCCCCCCCCCCC",
-              "round": 1,
-              "name": "checklist.md",
-              "size": 2048,
-              "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-              "uti": "net.daringfireball.markdown",
-              "open_policy": "preview",
-              "missing": false
-            },
-            {
-              "id": "art_01JDQ96DDDDDDDDDDDDDDDDDDD",
-              "round": 1,
-              "name": "deploy.sh",
-              "size": 512,
-              "sha256": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752",
-              "uti": "public.shell-script",
-              "open_policy": "reveal_only",
-              "missing": true
-            }
-          ],
-          "submitted_at": "2026-12-01T09:12:00.000Z",
-          "by": {
-            "id": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0",
-            "name": "cindy",
-            "display_name": "Cindy",
-            "letter": "C",
-            "removed": false
-          }
         }
       ],
       "resume": null,
-      "snooze": {
-        "until": null,
-        "option": null,
-        "label": "已搁置",
-        "resume_state": "awaiting_review"
-      },
+      "snooze": null,
       "wait_on_label": null,
       "alert": null,
       "tracked": false,
       "eligibility_label": null,
-      "close_reason": "dismissed",
+      "close_reason": "accepted",
       "created_at": "2026-12-01T08:00:00.000Z",
-      "updated_at": "2026-12-01T08:00:00.000Z",
-      "state_entered_at": "2026-12-01T08:00:00.000Z",
-      "group_entered_at": "2026-12-01T08:00:00.000Z",
-      "closed_at": "2026-12-01T12:00:00.000Z",
+      "updated_at": "2026-12-01T11:00:00.000Z",
+      "state_entered_at": "2026-12-01T11:00:00.000Z",
+      "group_entered_at": "2026-12-01T11:00:00.000Z",
+      "closed_at": "2026-12-01T11:00:00.000Z",
       "version": 4
     }
   }

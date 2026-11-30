@@ -2,7 +2,7 @@
   "params": {
     "request_id": "op5-1",
     "task_id": "task_007",
-    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2",
+    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2Q",
     "question": "回滚步骤写到哪一级？",
     "choices": [
       "只写服务级",
@@ -12,7 +12,7 @@
   "result": {
     "task": {
       "id": "task_007",
-      "state": "in_progress",
+      "state": "waiting_input",
       "round": 2,
       "title": "整理上线检查清单",
       "summary": "把群里提到的上线检查项整理成清单",
@@ -64,6 +64,19 @@
           "asked_at": "2026-12-01T08:05:30.250Z",
           "answer": "写到数据库级",
           "answered_at": "2026-12-01T09:12:00.000Z",
+          "withdrawn": false
+        },
+        {
+          "round": 2,
+          "seq": 2,
+          "question": "清单发到哪个群？",
+          "choices": [
+            "产品群",
+            "上线群"
+          ],
+          "asked_at": "2026-12-01T09:12:00.000Z",
+          "answer": null,
+          "answered_at": null,
           "withdrawn": false
         }
       ],

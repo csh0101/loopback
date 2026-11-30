@@ -183,6 +183,11 @@ func (s *Server) handle(line []byte) protocol.Response {
 		return protocol.ErrorResponse(req.ID, rpc.ToProtocolError(err))
 	}
 	env := &rpc.Env{Principal: p, Token: req.Token, Method: info, RequestID: rid}
+	if h.Validate != nil {
+		if err := h.Validate(env, params); err != nil {
+			return protocol.ErrorResponse(req.ID, rpc.ToProtocolError(err))
+		}
+	}
 	res, err := h.Call(context.Background(), env, params)
 	if err != nil {
 		return protocol.ErrorResponse(req.ID, rpc.ToProtocolError(err))
@@ -233,7 +238,12 @@ func (s *Server) register() {
 	rpc.RegisterCall(r, protocol.MethodItemsPush, s.itemsPush)
 	rpc.RegisterCall(r, protocol.MethodTasksClaim, s.tasksClaim)
 	rpc.RegisterCall(r, protocol.MethodTasksSubmit, s.tasksSubmit)
-	rpc.RegisterCall(r, protocol.MethodItemsAccept, s.itemsAccept)
+	rpc.RegisterCall(r, protocol.MethodItemsAccept, s.itemsAccept, func(_ *rpc.Env, p *protocol.ItemActionParams) error {
+		if p.ItemID == "" {
+			return protocol.BadRequest("item_id", "")
+		}
+		return nil
+	})
 	rpc.RegisterCall(r, protocol.MethodItemsGet, s.itemsGet)
 }
 
@@ -467,7 +477,10 @@ func (s *Server) itemsAccept(_ context.Context, _ *rpc.Env, p *protocol.ItemActi
 	if it == nil {
 		return nil, protocol.NewError(protocol.CodeNotFound, "")
 	}
-	if p.ExpectedVersion != it.row.Version {
+	if p.ExpectedVersion == nil {
+		return nil, protocol.BadRequest("expected_version", "")
+	}
+	if *p.ExpectedVersion != it.row.Version {
 		return nil, protocol.NewError(protocol.CodeVersionConflict, "")
 	}
 	if it.row.State != protocol.StateAwaitingReview && it.row.State != protocol.StateTodo {

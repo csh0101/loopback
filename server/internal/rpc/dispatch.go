@@ -24,11 +24,16 @@ type CallFunc func(ctx context.Context, env *Env, params any) (any, error)
 // StreamFunc 是 subscribe 的 handler：服务先回 ok 信封，再由它持续写事件直到 ctx 结束或出错（§6.6）。
 type StreamFunc func(ctx context.Context, env *Env, params any, sink EventSink) error
 
-// Handler 是一个方法的实现，Tx、Call、Stream 恰好设置一个。
+// ValidateFunc 是字段级参数校验（§5.10 第 5 级）：在幂等重放（第 6 级）和事务之前执行，结果不进幂等缓存。
+// 返回 BAD_REQUEST 且 details.field 指明字段。
+type ValidateFunc func(env *Env, params any) error
+
+// Handler 是一个方法的实现，Tx、Call、Stream 恰好设置一个；Validate 可选。
 type Handler struct {
-	Tx     TxFunc
-	Call   CallFunc
-	Stream StreamFunc
+	Tx       TxFunc
+	Call     CallFunc
+	Stream   StreamFunc
+	Validate ValidateFunc
 }
 
 // Registry 是方法到 handler 的登记表。
@@ -85,23 +90,40 @@ func (r *Registry) Unregistered() []protocol.Method {
 	return out
 }
 
-// RegisterTx 以强类型登记普通变更方法到 r。
-func RegisterTx[P, R any](r *Registry, m protocol.Method, fn func(ctx context.Context, env *Env, tx store.WriteTx, p *P) (*R, error)) {
-	r.Register(m, Handler{Tx: func(ctx context.Context, env *Env, tx store.WriteTx, params any) (any, error) {
+// Validator 是强类型的字段级校验（见 ValidateFunc）。
+type Validator[P any] func(env *Env, p *P) error
+
+func toValidate[P any](v []Validator[P]) ValidateFunc {
+	if len(v) == 0 {
+		return nil
+	}
+	return func(env *Env, params any) error {
+		for _, f := range v {
+			if err := f(env, params.(*P)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+// RegisterTx 以强类型登记普通变更方法到 r；validate 可选（§5.10 第 5 级，先于幂等重放）。
+func RegisterTx[P, R any](r *Registry, m protocol.Method, fn func(ctx context.Context, env *Env, tx store.WriteTx, p *P) (*R, error), validate ...Validator[P]) {
+	r.Register(m, Handler{Validate: toValidate(validate), Tx: func(ctx context.Context, env *Env, tx store.WriteTx, params any) (any, error) {
 		return fn(ctx, env, tx, params.(*P))
 	}})
 }
 
-// RegisterCall 以强类型登记只读、阻塞或自行编排的方法到 r。
-func RegisterCall[P, R any](r *Registry, m protocol.Method, fn func(ctx context.Context, env *Env, p *P) (*R, error)) {
-	r.Register(m, Handler{Call: func(ctx context.Context, env *Env, params any) (any, error) {
+// RegisterCall 以强类型登记只读、阻塞或自行编排的方法到 r；validate 可选。
+func RegisterCall[P, R any](r *Registry, m protocol.Method, fn func(ctx context.Context, env *Env, p *P) (*R, error), validate ...Validator[P]) {
+	r.Register(m, Handler{Validate: toValidate(validate), Call: func(ctx context.Context, env *Env, params any) (any, error) {
 		return fn(ctx, env, params.(*P))
 	}})
 }
 
-// RegisterStream 以强类型登记 subscribe 到 r。
-func RegisterStream[P any](r *Registry, m protocol.Method, fn func(ctx context.Context, env *Env, p *P, sink EventSink) error) {
-	r.Register(m, Handler{Stream: func(ctx context.Context, env *Env, params any, sink EventSink) error {
+// RegisterStream 以强类型登记 subscribe 到 r；validate 可选。
+func RegisterStream[P any](r *Registry, m protocol.Method, fn func(ctx context.Context, env *Env, p *P, sink EventSink) error, validate ...Validator[P]) {
+	r.Register(m, Handler{Validate: toValidate(validate), Stream: func(ctx context.Context, env *Env, params any, sink EventSink) error {
 		return fn(ctx, env, params.(*P), sink)
 	}})
 }
@@ -127,13 +149,18 @@ func DecodeParams(info *protocol.MethodInfo, raw json.RawMessage) (params any, r
 	return params, requestID, nil
 }
 
-// Dispatch 执行 Tx 或 Call 类 handler 并返回序列化的 result（SPEC §18.2 第 6–14 级与业务部分）。
+// Dispatch 先执行 Validate（第 5 级字段校验），再执行 Tx 或 Call 类 handler 并返回序列化的 result（SPEC §18.2 第 6–14 级与业务部分）。
 // 调用前，服务已完成帧、信封、身份、权限、限速检查（第 1–4 级），并填好 env（含 RequestID）。
 // Tx 类经 env.Core.Mutator 执行（同事务幂等）。Stream 类由服务自己处理，这里返回 INTERNAL。
 func (r *Registry) Dispatch(ctx context.Context, env *Env, params any, raw json.RawMessage) (json.RawMessage, error) {
 	h, ok := r.Lookup(env.Method.Name)
 	if !ok {
 		return nil, protocol.ErrNotImplemented(string(env.Method.Name))
+	}
+	if h.Validate != nil {
+		if err := h.Validate(env, params); err != nil {
+			return nil, err
+		}
 	}
 	switch {
 	case h.Tx != nil:

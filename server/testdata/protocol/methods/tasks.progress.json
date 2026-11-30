@@ -2,9 +2,9 @@
   "params": {
     "request_id": "op3-1",
     "task_id": "task_007",
-    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2",
+    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2Q",
     "text": "正在核对第 2 项",
-    "step": 0,
+    "step": 1,
     "done": false
   },
   "result": {

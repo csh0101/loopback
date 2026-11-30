@@ -205,7 +205,8 @@ struct GoldenTests {
 
     @Test("methods/*.json params and result round-trip", arguments: goldenNames("methods"))
     func methods(name: String) throws {
-        let methodName = name.hasSuffix(".minimal") ? String(name.dropLast(".minimal".count)) : name
+        // <method>.json 或 <method>@<variant>.json
+        let methodName = String(name.split(separator: "@", maxSplits: 1)[0])
         let method = try #require(MethodName(rawValue: methodName), "\(name): unknown method \(methodName)")
         let pair = try #require(try parse(try readGolden("methods", name)) as? [String: Any], "\(name): not an object")
         #expect(Set(pair.keys) == ["params", "result"], "\(name): expected exactly params and result")

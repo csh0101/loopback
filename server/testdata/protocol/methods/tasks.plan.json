@@ -2,7 +2,7 @@
   "params": {
     "request_id": "op2-1",
     "task_id": "task_007",
-    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2",
+    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2Q",
     "steps": [
       "收集检查项",
       "核对负责人",
@@ -38,12 +38,12 @@
         {
           "index": 0,
           "title": "收集检查项",
-          "status": "done"
+          "status": "todo"
         },
         {
           "index": 1,
           "title": "核对负责人",
-          "status": "doing"
+          "status": "todo"
         },
         {
           "index": 2,
@@ -52,21 +52,7 @@
         }
       ],
       "progress_text": "正在核对第 2 项",
-      "exchanges": [
-        {
-          "round": 2,
-          "seq": 1,
-          "question": "回滚步骤写到哪一级？",
-          "choices": [
-            "只写服务级",
-            "写到数据库级"
-          ],
-          "asked_at": "2026-12-01T08:05:30.250Z",
-          "answer": "写到数据库级",
-          "answered_at": "2026-12-01T09:12:00.000Z",
-          "withdrawn": false
-        }
-      ],
+      "exchanges": [],
       "rework_feedback": "补上回滚步骤",
       "previous_submission": {
         "round": 1,

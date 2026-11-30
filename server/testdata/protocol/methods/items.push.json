@@ -8,8 +8,7 @@
     "channel_label": "CI",
     "sender_label": "ci-bot",
     "url": "https://ci.example.com/b/1234",
-    "assign": "cindy",
-    "wait_on_label": "李雷"
+    "assign": "cindy"
   },
   "result": {
     "item_id": "task_014",

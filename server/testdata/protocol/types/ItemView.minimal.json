@@ -6,13 +6,13 @@
   "title": "整理上线检查清单",
   "summary": "",
   "origin": {
-    "source_id": null,
-    "source_type": "agent",
-    "channel_label": "Cindy 自登记",
+    "source_id": "src_manual",
+    "source_type": "manual",
+    "channel_label": "手动记录",
     "sender_label": null,
     "url": null,
     "ref": null,
-    "trust": "agent",
+    "trust": "owner",
     "content_trust": "owner",
     "received_at": "2026-12-01T08:00:00.000Z"
   },
