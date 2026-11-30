@@ -127,7 +127,8 @@ func (s *Service) expireUploads(_ context.Context, tx store.WriteTx, now time.Ti
 	if _, err := s.flushDeletions(tx); err != nil {
 		return err
 	}
-	ups, err := tx.ListUploads(now.Add(-UploadExpiry))
+	// ListUploads 按 created_at < 截止时间筛选（毫秒精度）；多取 1 毫秒，恰好满 1 小时的也算过期。
+	ups, err := tx.ListUploads(now.Add(-UploadExpiry + time.Millisecond))
 	if err != nil {
 		return err
 	}
