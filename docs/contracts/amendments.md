@@ -142,3 +142,14 @@
 | P01-2 无法访问数据文件 | 同意，交给 I1 | store 新增 `ErrUnavailable`（权限不足、目录不可访问等非损坏原因），`cmd/loopbackd` 据此给出降级原因「无法访问数据目录」。 |
 | P01-3 作废成果的删除时机 | 同意，交给 I1 | store 的 Artifact 行增加 `OrphanedAt`（迁移 v3）。P09 按 `OrphanedAt + undo.window_ms + 60 秒` 物理删除，撤销时清空。 |
 | P06-4 行长上限 | 修改后同意 | `rpc.max_line_bytes` 只约束服务端接收；服务端发出的每一行 MUST NOT 超过协议默认值 1 MiB（实际上限取两者较小值）。App 固定使用 1 MiB（§6.1、§14.1 补注；rpc 的改动交给 I1）。 |
+
+## 主控裁决（AM-007，2026-12-01，I1 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| I1-1 `Artifact.OrphanedAt` 读写不到 | 同意，交给 I1 评审 | 由 I1 评审修改 `store/tx.go`（主控授权，越出 I1 的 owns）：`artifactCols` 加 `orphaned_at`，`scanArtifact`、`InsertArtifact`、`UpdateArtifact` 一并读写（nil 写 NULL）；补一个“设置、读回、清空”的往返测试。 |
+| I1-2 `feishu.Options` 没有日志字段 | 同意，交给 P16 | P16 在 `feishu.Options` 增加 `Logger *platform.SDKLogger`，并用它调用飞书 SDK 的 WithLogger；loopbackd 只需补一行传参。第 3 波之前飞书适配器不运行，不影响现有功能。 |
+| I1-3 补登实现取舍 | 已处理 | 已写入 `docs/IMPLEMENTATION.md` §2：`LOOPBACK_DIAG_DIR` 仅供测试；正常 socket 无法绑定时走诊断通道；`d.sock` 无法绑定时以 78 退出，诊断通道被占用时以 0 退出。 |
+| I1-4 `rpc.ErrDiagBusy` | 同意，交给 I1 评审 | `BindDiag` 在诊断锁被占用时返回 `rpc.ErrDiagBusy`；loopbackd 改用 `errors.Is` 判断，去掉 `diagHeldElsewhere` 的二次探测。 |
+| I1-5 迁移时磁盘写满的原因丢失 | 同意，交给 I1 评审 | `store/migrate.go` 改用 `%w` 同时包装 `ErrMigration` 和 `mapErr(err)`，让 `ErrFull` 能被识别，降级原因显示“磁盘已满”。 |
+| I1-6 数据目录权限不是 0700 | 保持现状 | 不自动收紧，直接走诊断通道，由用户手动修正（安全优先）；已登记到 IMPLEMENTATION.md。SPEC 与 AM-003 不改。 |
