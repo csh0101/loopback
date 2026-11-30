@@ -144,8 +144,19 @@ func (c *Core) lastLeaseReason(tx store.ReadTx, item *store.Item, clientID strin
 	if err != nil || len(ls) == 0 {
 		return protocol.LeaseUnknown
 	}
-	last := ls[len(ls)-1]
-	if last.EndReason == nil {
+	// 取最晚结束的租约；同一时刻结束时，轮换留下的 reissued 让位于真正的结束原因。
+	var last *store.Lease
+	for i := range ls {
+		l := &ls[i]
+		if l.EndedAt == nil || l.EndReason == nil {
+			continue
+		}
+		if last == nil || l.EndedAt.After(*last.EndedAt) ||
+			(l.EndedAt.Equal(*last.EndedAt) && *last.EndReason == LeaseReissued) {
+			last = l
+		}
+	}
+	if last == nil {
 		return protocol.LeaseUnknown
 	}
 	return *last.EndReason
