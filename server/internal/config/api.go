@@ -5,9 +5,6 @@ import (
 	"fmt"
 
 	"github.com/csh0101/loopback/server/internal/protocol"
-
-	// config.toml 解析（SPEC §14.1）。
-	_ "github.com/pelletier/go-toml/v2"
 )
 
 // 环境变量（SPEC §14.1、§7.1）。
@@ -73,13 +70,20 @@ func (e *ConfigError) Error() string { return fmt.Sprintf("配置错误：%s %s"
 // 默认 socket 超过 SocketMaxBytes 时回退到带哈希的 /tmp 目录；显式指定的超长 socket 是配置错误。
 // 本函数不创建目录、不访问文件系统（回退目录的 lstat 校验见 CheckSocketDir）。
 func ResolvePaths(env Env) (Paths, error) {
-	return Paths{}, ErrNotImplemented
+	p, cerr := resolvePaths(env)
+	if cerr != nil {
+		return p, cerr
+	}
+	return p, nil
 }
 
 // CheckSocketDir 用 lstat 校验回退 socket 目录：属于本用户、权限 0700、不是符号链接（§14.1、P-12）。
 // 不存在时以 0700 创建。不合法时返回 *ConfigError。
 func CheckSocketDir(dir string, uid int) error {
-	return ErrNotImplemented
+	if cerr := checkSocketDir(dir, uid, true); cerr != nil {
+		return cerr
+	}
+	return nil
 }
 
 // Static 是静态配置（SPEC §14.1 表格）。字段与键一一对应。
@@ -138,7 +142,7 @@ func Defaults() Static {
 // Load 解析路径并加载配置：环境变量 > <data_dir>/config.toml（可选）> 默认值，然后逐键校验（§14.1）。
 // 返回的 *ConfigError 非 nil 时，Static 仍包含尽量解析出的路径，服务据此进入降级模式（§18.1）。
 func Load(env Env) (Static, *ConfigError) {
-	return Defaults(), &ConfigError{Key: "config", Reason: "not implemented"}
+	return load(env)
 }
 
 // DefaultSettings 返回用户设置的默认值（SPEC §14.2、§9.5.1、§12.2）。
@@ -181,7 +185,7 @@ func DefaultSettings() protocol.Settings {
 // 返回 BAD_REQUEST 且 details.field 指出字段；只读键（rules.require_review、notify.reply）修改时也是 BAD_REQUEST。
 // 合法时返回合并后的完整设置。
 func ValidateSettings(current, changes protocol.Settings) (protocol.Settings, *protocol.Error) {
-	return nil, protocol.ErrNotImplemented("config.ValidateSettings")
+	return validateSettings(current, changes)
 }
 
 // PathCase 是 server/testdata/paths/*.json 金样例的冻结格式（P-12，由 P04 编写样例，Swift 端共用）。
