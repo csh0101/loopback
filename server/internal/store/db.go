@@ -1,0 +1,373 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+)
+
+// BusyTimeoutMS 是每个连接的 busy_timeout（SPEC §13.1）。
+const BusyTimeoutMS = 5000
+
+// readPoolSize 是并发只读连接的上限（SPEC §13.1「读操作可以并发」）。
+const readPoolSize = 16
+
+// QuietWriter 是 Store 的可选扩展（AM-002 P00-05：heartbeat 的节流落库不推进 event_cursor）。
+// WriteQuiet 与 Write 走同一个单写入通道，但提交时不推进 event_cursor、不调用提交回调；
+// 期间 tx.Cursor() 返回当前已提交的值。只用于不产生任何用户可见变化的写入（例如 last_seen_at 节流）。
+// 调用方用类型断言取得：if q, ok := st.(store.QuietWriter); ok { ... }。
+type QuietWriter interface {
+	WriteQuiet(ctx context.Context, fn func(tx WriteTx) error) error
+}
+
+// sqlStore 是 Store 的 SQLite 实现（SPEC §5 第 1–7 步、§13.1）。
+type sqlStore struct {
+	opts Options
+
+	wdb   *sql.DB   // 写库：只有一个连接
+	wconn *sql.Conn // 单写入通道独占的连接，BEGIN IMMEDIATE / COMMIT 手动执行
+	rdb   *sql.DB   // 读库：query_only 的连接池
+
+	sem chan struct{} // 单写入通道（容量 1）
+
+	mu     sync.Mutex
+	after  func(Commit)
+	closed bool
+}
+
+var _ Store = (*sqlStore)(nil)
+var _ QuietWriter = (*sqlStore)(nil)
+
+// dsn 组装连接串（SPEC §13.1）：busy_timeout=5000ms、外键、secure_delete=ON、synchronous=FULL；
+// wal=true 时开启 WAL；readOnly=true 时连接设为 query_only。
+func dsn(path string, wal, readOnly bool) string {
+	q := url.Values{}
+	q.Add("_pragma", "busy_timeout("+strconv.Itoa(BusyTimeoutMS)+")")
+	q.Add("_pragma", "foreign_keys(1)")
+	q.Add("_pragma", "secure_delete(ON)")
+	q.Add("_pragma", "synchronous(FULL)")
+	if wal {
+		q.Add("_pragma", "journal_mode(WAL)")
+	}
+	if readOnly {
+		q.Add("_pragma", "query_only(1)")
+	}
+	return path + "?" + q.Encode()
+}
+
+// openWith 是 Open 的实现，migs 可由测试替换（SPEC §13.1、§13.2、§16 F8、§18.1）。
+func openWith(ctx context.Context, opts Options, migs []migration) (Store, error) {
+	if opts.Path == "" {
+		return nil, fmt.Errorf("%w: empty path", ErrCorrupt)
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.BackupDir == "" {
+		opts.BackupDir = filepath.Join(filepath.Dir(opts.Path), "backups")
+	}
+	if err := os.MkdirAll(filepath.Dir(opts.Path), 0o700); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
+	}
+	target := len(migs)
+
+	// 第一步：不改动文件，先做 quick_check 与版本检查（§16 F8：不覆盖、不删除原文件；§13.2 版本过新拒绝写入）。
+	version, fresh, err := probe(ctx, opts.Path)
+	if err != nil {
+		return nil, err
+	}
+	if version > target {
+		return nil, fmt.Errorf("%w: database version %d, program supports %d", ErrTooNew, version, target)
+	}
+
+	wdb, err := sql.Open("sqlite", dsn(opts.Path, true, false))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
+	}
+	wdb.SetMaxOpenConns(1)
+	wdb.SetMaxIdleConns(1)
+	wdb.SetConnMaxLifetime(0)
+	wdb.SetConnMaxIdleTime(0)
+	wconn, err := wdb.Conn(ctx)
+	if err != nil {
+		wdb.Close()
+		return nil, fmt.Errorf("%w: %v", ErrCorrupt, mapErr(err))
+	}
+	fail := func(e error) (Store, error) {
+		wconn.Close()
+		wdb.Close()
+		return nil, e
+	}
+	var mode string
+	if err := wconn.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
+		return fail(fmt.Errorf("%w: journal_mode=%q: %v", ErrCorrupt, mode, err))
+	}
+
+	if version < target {
+		if !fresh {
+			// §13.2：迁移前用 VACUUM INTO 生成一致备份（包括 WAL 中尚未 checkpoint 的事务）。
+			if _, err := backupConsistent(ctx, wconn, opts.BackupDir, version, opts.Now()); err != nil {
+				return fail(fmt.Errorf("%w: backup before migration: %v", ErrMigration, err))
+			}
+		}
+		if err := migrate(ctx, wconn, migs, version); err != nil {
+			return fail(err)
+		}
+	}
+
+	rdb, err := sql.Open("sqlite", dsn(opts.Path, false, true))
+	if err != nil {
+		return fail(fmt.Errorf("%w: %v", ErrCorrupt, err))
+	}
+	rdb.SetMaxOpenConns(readPoolSize)
+	rdb.SetMaxIdleConns(4)
+	if err := rdb.PingContext(ctx); err != nil {
+		rdb.Close()
+		return fail(fmt.Errorf("%w: %v", ErrCorrupt, mapErr(err)))
+	}
+	_ = os.Chmod(opts.Path, 0o600) // §17.2：数据文件只给本用户读写（尽力而为）
+	return &sqlStore{opts: opts, wdb: wdb, wconn: wconn, rdb: rdb, sem: make(chan struct{}, 1)}, nil
+}
+
+// probe 以只读方式打开数据库做 PRAGMA quick_check，返回 user_version 以及是否为全新的空库（SPEC §16 F8、§13.2）。
+// 只读连接不会写主文件（关闭时也不会把 WAL checkpoint 回主文件），所以损坏或版本过新的文件保持原样。
+func probe(ctx context.Context, path string) (version int, fresh bool, err error) {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return 0, true, nil
+	} else if err != nil {
+		return 0, false, fmt.Errorf("%w: %v", ErrCorrupt, err)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return 0, false, fmt.Errorf("%w: %v", ErrCorrupt, err)
+	}
+	q := url.Values{}
+	q.Set("mode", "ro")
+	q.Add("_pragma", "busy_timeout("+strconv.Itoa(BusyTimeoutMS)+")")
+	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: abs}).EscapedPath()+"?"+q.Encode())
+	if err != nil {
+		return 0, false, fmt.Errorf("%w: %v", ErrCorrupt, err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	rows, err := db.QueryContext(ctx, "PRAGMA quick_check")
+	if err != nil {
+		return 0, false, fmt.Errorf("%w: quick_check: %v", ErrCorrupt, err)
+	}
+	var results []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			rows.Close()
+			return 0, false, fmt.Errorf("%w: quick_check: %v", ErrCorrupt, err)
+		}
+		results = append(results, s)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, false, fmt.Errorf("%w: quick_check: %v", ErrCorrupt, err)
+	}
+	rows.Close()
+	if len(results) != 1 || results[0] != "ok" {
+		return 0, false, fmt.Errorf("%w: quick_check: %v", ErrCorrupt, results)
+	}
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return 0, false, fmt.Errorf("%w: user_version: %v", ErrCorrupt, err)
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master").Scan(&n); err != nil {
+		return 0, false, fmt.Errorf("%w: sqlite_master: %v", ErrCorrupt, err)
+	}
+	return version, version == 0 && n == 0, nil
+}
+
+// SetAfterCommit 登记提交回调（SPEC §6.6 第 5 步、§18.4）。
+func (s *sqlStore) SetAfterCommit(fn func(Commit)) {
+	s.mu.Lock()
+	s.after = fn
+	s.mu.Unlock()
+}
+
+func (s *sqlStore) acquire(ctx context.Context) error {
+	select {
+	case s.sem <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		<-s.sem
+		return errClosed
+	}
+	return nil
+}
+
+var errClosed = errors.New("store: closed")
+
+// Write 在单写入通道里执行 fn（SPEC §5 第 1–7 步、§6.7、§13.1）。
+func (s *sqlStore) Write(ctx context.Context, fn func(tx WriteTx) error) (Commit, error) {
+	return s.write(ctx, fn, false)
+}
+
+// WriteQuiet 见 QuietWriter（AM-002 P00-05）。
+func (s *sqlStore) WriteQuiet(ctx context.Context, fn func(tx WriteTx) error) error {
+	_, err := s.write(ctx, fn, true)
+	return err
+}
+
+func (s *sqlStore) write(ctx context.Context, fn func(tx WriteTx) error, quiet bool) (c Commit, err error) {
+	if err := s.acquire(ctx); err != nil {
+		return Commit{}, err
+	}
+	defer func() { <-s.sem }()
+	// 事务开始后不再响应取消：要么完整提交，要么在这里显式回滚（避免中途被中断而结果不明）。
+	bg := context.WithoutCancel(ctx)
+	if _, err := s.wconn.ExecContext(bg, "BEGIN IMMEDIATE"); err != nil {
+		return Commit{}, mapErr(err)
+	}
+	open := true
+	defer func() {
+		if open {
+			_, _ = s.wconn.ExecContext(bg, "ROLLBACK")
+		}
+	}()
+	tx := &writeTx{readTx: readTx{ctx: bg, q: s.wconn}, s: s}
+	cur, err := tx.metaInt(MetaEventCursor)
+	if err != nil {
+		return Commit{}, err
+	}
+	if quiet {
+		tx.cursor = cur
+	} else {
+		tx.cursor = cur + 1
+	}
+	if err := fn(tx); err != nil {
+		return Commit{}, err
+	}
+	if !quiet {
+		// §5 第 6 步：推进全局事件序号。
+		if err := tx.SetMeta(MetaEventCursor, strconv.FormatInt(tx.cursor, 10)); err != nil {
+			return Commit{}, err
+		}
+	}
+	if s.opts.BeforeCommit != nil {
+		if err := s.opts.BeforeCommit(); err != nil {
+			return Commit{}, err
+		}
+	}
+	if _, err := s.wconn.ExecContext(bg, "COMMIT"); err != nil {
+		return Commit{}, mapErr(err)
+	}
+	open = false
+	if quiet {
+		return Commit{}, nil
+	}
+	c = Commit{Cursor: tx.cursor, Changes: tx.changes}
+	s.mu.Lock()
+	after := s.after
+	s.mu.Unlock()
+	if after != nil {
+		// 仍持有写入通道：回调按 cursor 递增的顺序执行（§6.6、§18.4）。
+		after(c)
+	}
+	return c, nil
+}
+
+// Read 在只读事务里执行 fn（SPEC §6.6、§6.7、§13.1）。第一条语句读取 event_cursor，
+// 从这一刻起整个事务看到同一个 WAL 快照，Cursor() 与读到的数据对应同一时刻。
+func (s *sqlStore) Read(ctx context.Context, fn func(tx ReadTx) error) error {
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return errClosed
+	}
+	stx, err := s.rdb.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return mapErr(err)
+	}
+	defer stx.Rollback()
+	tx := &readTx{ctx: ctx, q: stx}
+	if tx.cursor, err = tx.metaInt(MetaEventCursor); err != nil {
+		return err
+	}
+	return fn(tx)
+}
+
+// Checkpoint 执行 wal_checkpoint(TRUNCATE)、VACUUM，再 TRUNCATE 一次（SPEC §13.4 清除全部数据之后）。
+// WAL 模式下 VACUUM 的结果先写进 WAL，所以最后一次 checkpoint 才把旧页彻底从磁盘上抹掉。
+func (s *sqlStore) Checkpoint(ctx context.Context) error {
+	if err := s.acquire(ctx); err != nil {
+		return err
+	}
+	defer func() { <-s.sem }()
+	if err := s.checkpointTruncate(ctx); err != nil {
+		return err
+	}
+	if _, err := s.wconn.ExecContext(ctx, "VACUUM"); err != nil {
+		return mapErr(err)
+	}
+	return s.checkpointTruncate(ctx)
+}
+
+func (s *sqlStore) checkpointTruncate(ctx context.Context) error {
+	var busy, logFrames, done int
+	if err := s.wconn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &done); err != nil {
+		return mapErr(err)
+	}
+	if busy != 0 {
+		return fmt.Errorf("store: wal_checkpoint(TRUNCATE) blocked by readers")
+	}
+	return nil
+}
+
+// Close 关闭数据库（SPEC §13.1）。会等待正在进行的写事务结束。
+func (s *sqlStore) Close() error {
+	s.sem <- struct{}{}
+	defer func() { <-s.sem }()
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	s.closed = true
+	s.mu.Unlock()
+	err := errors.Join(s.rdb.Close(), s.wconn.Close(), s.wdb.Close())
+	return err
+}
+
+// mapErr 把驱动错误折算为本包的哨兵错误（SPEC §16 F8、F9）：
+// 查无此行 → ErrNotFound；SQLITE_FULL、写文件出错 → ErrFull；唯一约束 → ErrDuplicate；损坏 → ErrCorrupt。
+func mapErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	var se *sqlite.Error
+	if errors.As(err, &se) {
+		code := se.Code()
+		switch {
+		case code&0xff == sqlite3.SQLITE_FULL, code == sqlite3.SQLITE_IOERR_WRITE, code == sqlite3.SQLITE_IOERR_FSYNC:
+			return fmt.Errorf("%w: %v", ErrFull, err)
+		case code == sqlite3.SQLITE_CONSTRAINT_UNIQUE, code == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY:
+			return fmt.Errorf("%w: %v", ErrDuplicate, err)
+		case code&0xff == sqlite3.SQLITE_CORRUPT, code&0xff == sqlite3.SQLITE_NOTADB:
+			return fmt.Errorf("%w: %v", ErrCorrupt, err)
+		}
+	}
+	return err
+}
