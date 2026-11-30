@@ -77,3 +77,37 @@
 | 测试文件归属（复核项 4） | 新规定 | 每个包可以在自己拥有的目录里新建 `*_test.go`。对于只拥有某个目录下部分文件的包，也可以新建与自有文件同名前缀的 `<名字>_test.go`，以及 `testdata/<包 ID>/**`。Swift 包的测试放在 `app/Tests/LoopbackAppTests/<目录名>/**`（PACKAGES meta.rules 已更新）。 |
 
 上方“待主控处理”和“P00 骨架复核待裁决项”两张表中的条目，均已在本表结清。
+
+## 主控裁决（AM-003，2026-12-01，合并 P04 后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P04-1 回退目录样例 | 同意 | 新增 `server/testdata/paths/socket_dir/*.json`（`config.SocketDirCase`），与纯解析的 PathCase 分开读取，说明见 `server/testdata/paths/README.md`。P06 按这份说明做双端对照。 |
+| P04-2 路径键 | 同意 | `paths.data_dir`、`paths.socket`、`paths.config_dir` 只取环境变量或默认值；写在 `config.toml` 里视为配置错误（§14.1 补注）。 |
+| P04-3 分块行长 | 修改后同意 | 一块成果编码后的整行 = base64(块) + 信封其余部分。信封其余部分的上界定为 4096 字节（`config.ChunkLineReserve`），要求 `Base64Len(chunk_bytes) + 4096 ≤ rpc.max_line_bytes`。收发两端仍按实际序列化后的字节数执行行长限制（§14.1 补注）。 |
+| P04-4 与复核阻断项：降级时的锁与监听地址 | 新规定 | 见下方“诊断通道”。 |
+| P04-5 收藏表情 | 采纳评审意见 | 用飞书官方的 `emoji_type` 枚举（`config` 包内置列表）校验；空串表示尚未挑定（O-7）。 |
+| P04-6 防溢出上限 | 采纳评审意见 | 只保留 MiB 换算字节、秒换算 Duration 所需的可证明上界；去掉 `rate.*` 的 int32 上限。 |
+| P04-7 只读键 | 同意 | `settings.patch` 里只读键带了与当前相同的值，视为未修改，予以接受。 |
+
+### 诊断通道（降级时的锁与监听地址）
+
+正常情况下的锁和 socket 都不变：锁为 `<data_dir>/loopbackd.lock`，socket 为 §14.1 解析出的路径。下面两种情况里，正常 socket 不能安全使用，服务改用诊断通道：
+
+1. `data_dir` 不可用（无法创建，或不是本用户所有、权限不是 0700）；
+2. 需要用回退目录，但回退目录没通过 lstat 校验。
+
+规则：
+
+- 诊断目录为 `/tmp/loopback-<uid>-diag/`，按回退目录同样的规则校验（本用户、0700、不是符号链接），不存在时创建。
+- 诊断目录下放两个文件：锁 `loopbackd.lock`，socket `d.sock`。
+- 诊断 socket 上只响应 `hello` 和 `status`：`mode=degraded`，`degraded_reason` 写明原因和相关路径；其他方法一律返回 `STORAGE_UNAVAILABLE`。
+- 诊断目录本身也不安全时，服务把原因写到 stderr（LaunchAgent 的 StandardErrorPath，与 `/tmp/loopback-<uid>-diag.stderr.log` 两处都写，前一处不可写就跳过），以退出码 78 退出。launchd 按 ThrottleInterval（10 秒）重试。
+- 客户端（App、CLI）连正常 socket 失败（ENOENT 或 ECONNREFUSED）时，再试一次诊断 socket：
+  - 诊断 socket 有响应：App 显示降级原因；CLI 输出「回环服务处于降级模式：<原因>」，退出码 2。
+  - 诊断 socket 也连不上：按“服务未运行”处理。
+- 落实分工：
+  - P02：服务端两种 socket 的绑定与诊断模式；绑定前在持锁状态下校验目录；
+  - P05：CLI 端的探测；
+  - P06：App 端的探测；
+  - 主控：`cmd/loopbackd` 的接线与集成测试。
