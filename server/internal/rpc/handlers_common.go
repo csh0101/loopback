@@ -2,7 +2,6 @@ package rpc
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/csh0101/loopback/server/internal/config"
@@ -33,7 +32,7 @@ func validateHello(_ *Env, p *protocol.HelloParams) error {
 }
 
 // handleHello 返回服务版本、实例与协议范围（SPEC §6.5.5、§6.9）。降级模式下 mode=degraded、accepting=false，
-// instance_id 读不到时为 null（AM-002；线上的 null 由 helloWire 写出）。
+// instance_id 读不到时为 null（AM-002、AM-005）。
 func handleHello(ctx context.Context, env *Env, _ *protocol.HelloParams) (*protocol.HelloResult, error) {
 	res := &protocol.HelloResult{
 		Protocol: protocol.ProtocolRange{Min: protocol.ProtocolMin, Max: protocol.ProtocolMax},
@@ -41,7 +40,9 @@ func handleHello(ctx context.Context, env *Env, _ *protocol.HelloParams) (*proto
 	}
 	if env.Server != nil {
 		res.ServerVersion = env.Server.ServerVersion
-		res.InstanceID = env.Server.InstanceID
+		if id := env.Server.InstanceID; id != "" {
+			res.InstanceID = &id
+		}
 	}
 	if env.Core != nil {
 		accepting, err := readAccepting(ctx, env)
@@ -51,24 +52,6 @@ func handleHello(ctx context.Context, env *Env, _ *protocol.HelloParams) (*proto
 		res.Service = protocol.HelloService{Accepting: accepting, Mode: protocol.ModeNormal}
 	}
 	return res, nil
-}
-
-// helloWire 把空的 instance_id 写成 null（AM-002：降级模式下读不到实例时为 null，MUST NOT 以空串作为实例）。
-// protocol.HelloResult.InstanceID 是 string，无法表达 null，见回报里的变更申请。
-func helloWire(raw json.RawMessage) json.RawMessage {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		return raw
-	}
-	if id, ok := fields["instance_id"]; !ok || string(id) != `""` {
-		return raw
-	}
-	fields["instance_id"] = json.RawMessage("null")
-	out, err := json.Marshal(fields)
-	if err != nil {
-		return raw
-	}
-	return out
 }
 
 // readAccepting 读取用户设置 service.accepting（§14.2，缺省为 true）。

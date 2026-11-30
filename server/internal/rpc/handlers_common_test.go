@@ -1,7 +1,9 @@
 package rpc
 
 import (
+	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/csh0101/loopback/server/internal/protocol"
@@ -75,14 +77,18 @@ func TestStatus_AnonymousAndAuthenticated(t *testing.T) {
 	}
 }
 
-func TestHelloWire_NullInstance(t *testing.T) {
-	got := helloWire(json.RawMessage(`{"server_version":"1","instance_id":"","protocol":{"min":1,"max":1}}`))
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(got, &m); err != nil || string(m["instance_id"]) != "null" || string(m["server_version"]) != `"1"` {
-		t.Fatalf("helloWire: %s", got)
+func TestAM005_HelloNullInstance(t *testing.T) {
+	ctx := context.Background()
+	res, err := handleHello(ctx, &Env{Server: &Options{}}, &protocol.HelloParams{})
+	if err != nil || res.InstanceID != nil {
+		t.Fatalf("empty instance must be null: %+v, %v", res, err)
 	}
-	in := json.RawMessage(`{"instance_id":"inst_1"}`)
-	if string(helloWire(in)) != string(in) {
-		t.Fatalf("helloWire changed a real instance id")
+	raw, err := json.Marshal(res)
+	if err != nil || !strings.Contains(string(raw), `"instance_id":null`) {
+		t.Fatalf("wire must carry null instance_id: %s, %v", raw, err)
+	}
+	res, err = handleHello(ctx, &Env{Server: &Options{InstanceID: "inst_1"}}, &protocol.HelloParams{})
+	if err != nil || res.InstanceID == nil || *res.InstanceID != "inst_1" {
+		t.Fatalf("instance id lost: %+v, %v", res, err)
 	}
 }

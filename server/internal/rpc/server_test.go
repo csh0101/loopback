@@ -752,7 +752,7 @@ func TestP15_HelloVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res.Protocol.Min != protocol.ProtocolMin || res.Protocol.Max != protocol.ProtocolMax || res.ServerVersion != "0.1.0-test" ||
-		res.InstanceID != "inst_01TEST" || res.Service.Mode != protocol.ModeNormal || !res.Service.Accepting {
+		res.InstanceID == nil || *res.InstanceID != "inst_01TEST" || res.Service.Mode != protocol.ModeNormal || !res.Service.Accepting {
 		t.Fatalf("hello = %+v", res)
 	}
 }

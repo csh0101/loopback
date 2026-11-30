@@ -430,9 +430,6 @@ func (cs *connState) handle(line []byte) bool {
 		s.logRequest(cs, env.Method, requestID, p, env.Params, code, s.now().Sub(start), err)
 		return !closing
 	}
-	if info.Name == protocol.MethodHello {
-		result = helloWire(result)
-	}
 	code, closing := cs.reply(env.ID, result, nil)
 	s.logRequest(cs, env.Method, requestID, p, env.Params, code, s.now().Sub(start), nil)
 	return !closing
