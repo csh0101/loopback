@@ -228,3 +228,12 @@
 | P13-5 快照范围 | 同意 | §6.6 补注：快照不含已解决的提醒；SourceView 包含 `status=removed`，由 App 隐藏；`data.clear` 后服务断开全部订阅，App 重新订阅。 |
 | P13-6 snapshot.meta 可能超出行长 | 限制客户端列表，不分片 | `clients` 包含全部 pending、approved，以及最近更新的 50 条 rejected、expired；仍超长时，先从最旧的 log 开始裁剪（§6.6 补注）。交给 P13 评审落实。 |
 | P13-7 活动记录 500 条上限没有执行 | 同意，交给 P13 评审 | `store` 的 `AppendEventLog` 在同一事务里删除第 500 条之前的记录（主控授权 P13 评审修改 `server/internal/store/tx.go` 中的这一处，并补测试）。 |
+
+## 主控裁决（AM-016，2026-12-01，P07 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P07-1 claim 带 task_id 时暂停与看不到的先后 | 同意 | 以 §5.10 为准：先查可见性（NOT_FOUND），再查暂停（SERVICE_PAUSED）；§18.3 补注。 |
+| P07-2 登记实现取舍 | 已处理 | 六项已写入 `docs/IMPLEMENTATION.md` §2。 |
+| P07-3 资格公式有两份 | 同意，交给 P07 评审 | P07 评审把 P03 的 `EligibleByRule`（`core/visibility.go`）改为委托 P07 的同一份实现，或删除这条退路，只保留一份公式（主控授权修改 visibility.go 的这一处）；E-01..E-03 与 P03 的测试都要通过。 |
+| P07-4 next --wait 查幂等记录的键 | 确认 | P08 按 `(Principal.IdemKey(), request_id)` 把成功结果与可缓存的错误写入 `store.IdempotencyRecord`；Uncached 的错误不写记录（与 core/api.go 的约定一致，已通知 P08）。 |
