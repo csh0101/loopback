@@ -421,3 +421,84 @@ func TestW02_ClientRemovedDuringTaskWait(t *testing.T) {
 		t.Fatalf("rejected during wait: %+v %v", o.res, o.err)
 	}
 }
+
+// A retry can finish with only a cached error in its commit. No task changed.
+func TestW01_IdempotencyOnlyCommit(t *testing.T) {
+	e := newP3(t)
+	p := e.agent("alpha")
+	ret := make(chan error, 1)
+	ctx, cancel := context.WithCancel(e.ctx)
+	defer cancel()
+	go func() {
+		ret <- WaitClaimableFor(ctx, e.c.Waits, p, "same", time.Now().Add(time.Minute))
+	}()
+	e.waitRegistered(1)
+	e.write(func(tx store.WriteTx) error {
+		return tx.PutIdempotency(&store.IdempotencyRecord{ClientKey: p.IdemKey(), RequestID: "same",
+			Method: protocol.MethodTasksClaim, IsError: true, CreatedAt: e.clk.Now()})
+	})
+	select {
+	case err := <-ret:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("cached outcome did not wake the blocked retry")
+	}
+}
+
+func TestW02_ReissuedCredentials(t *testing.T) {
+	e := newP3(t)
+	ch := e.waitAsync("alpha", &protocol.TasksWaitParams{TimeoutS: ip(10)}, 1)
+	e.write(func(tx store.WriteTx) error {
+		cl, err := tx.Client(e.ids["alpha"])
+		if err != nil {
+			return err
+		}
+		cl.CredentialGen++
+		return tx.UpdateClient(cl)
+	})
+	wantCode(t, recv(t, ch).err, protocol.CodeUnauthenticated)
+}
+
+func TestW02_TimeoutCursorIncludesConcurrentAnswer(t *testing.T) {
+	e := newP3(t)
+	seq := e.pushOwner(t)
+	lease := e.claim(seq, "alpha")
+	if err := e.ask(seq, "alpha", lease); err != nil {
+		t.Fatal(err)
+	}
+	in := taskWait(seq, lease, e.now())
+	in.TimeoutS = ip(1)
+	ch := e.waitAsync("alpha", in, 1)
+	// Simulate the timer winning the select before the commit signal arrives.
+	e.st.SetAfterCommit(nil)
+	if err := e.answer(seq); err != nil {
+		t.Fatal(err)
+	}
+	if out := recv(t, ch); out.err != nil || out.res.Reason != protocol.WaitAnswered {
+		t.Fatalf("timeout cursor skipped the answer: %+v, %v", out.res, out.err)
+	}
+}
+
+func TestW02_TaskBecomesPrivateBeforeDelivery(t *testing.T) {
+	e := newP3(t)
+	seq := e.pushOwner(t)
+	lease := e.claim(seq, "alpha")
+	ch := e.waitAsync("alpha", taskWait(seq, lease, e.now()), 1)
+	// Deliver the release signal after the user has already made the item private.
+	var deferredCommit store.Commit
+	e.st.SetAfterCommit(func(c store.Commit) {
+		if len(c.Changes.AgentEvents) > 0 {
+			deferredCommit = c
+		}
+	})
+	if err := e.uiAct(seq, e.c.Transitions.UserRelease); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.uiAct(seq, e.c.Transitions.TakeOver); err != nil {
+		t.Fatal(err)
+	}
+	e.hub().OnCommit(deferredCommit)
+	wantCode(t, recv(t, ch).err, protocol.CodeNotFound)
+}

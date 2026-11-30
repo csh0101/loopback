@@ -17,9 +17,10 @@ var ErrWaitDeadline = errors.New("core: wait deadline reached")
 
 // waiter 是一个挂起的等待者（SPEC §18.4 register waiter）。itemSeq 为 0 表示等待“可领”（kind=claimable）。
 type waiter struct {
-	clientID string
-	itemSeq  int64
-	ch       chan struct{} // 容量 1：唤醒信号可合并
+	clientID         string
+	watchIdempotency bool
+	itemSeq          int64
+	ch               chan struct{} // 容量 1：唤醒信号可合并
 }
 
 func (w *waiter) wake() {
@@ -99,8 +100,10 @@ func claimableChanged(ch *store.ChangeSet) bool {
 func (h *waitHub) OnCommit(c store.Commit) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if claimableChanged(&c.Changes) {
-		for w := range h.claimable {
+	changed := claimableChanged(&c.Changes)
+	for w := range h.claimable {
+		// 仅写幂等记录的提交也可能结束同 key 的等待。
+		if changed || w.watchIdempotency {
 			w.wake()
 		}
 	}
@@ -278,18 +281,19 @@ func (h *waitHub) Wait(ctx context.Context, p Principal, in *protocol.TasksWaitP
 		}
 		w.itemSeq = seq
 		check = func(tx store.ReadTx) (bool, error) {
-			if _, err := CurrentAgent(tx, p); err != nil {
+			cur, err := CurrentAgent(tx, p)
+			if err != nil {
 				return true, err // 等待途中被移除或拒绝：UNAUTHENTICATED（§16 F20）
 			}
 			evs, err := tx.AgentEvents(seq, p.ClientID(), after)
 			if err != nil || len(evs) == 0 {
 				return false, err
 			}
-			item, err := tx.Item(seq)
+			item, err := h.c.Visibility.GetVisible(ctx, tx, cur, *in.TaskID, lease)
 			if err != nil {
 				return true, err
 			}
-			tv, err := h.c.Views.TaskView(ctx, tx, item, p)
+			tv, err := h.c.Views.TaskView(ctx, tx, item, cur)
 			if err != nil {
 				return true, err
 			}
@@ -299,11 +303,17 @@ func (h *waitHub) Wait(ctx context.Context, p Principal, in *protocol.TasksWaitP
 	}
 	err := h.await(ctx, w, h.waitTimeout(in.TimeoutS), check)
 	if errors.Is(err, ErrWaitDeadline) {
-		var cur int64
-		if err := h.c.Store.Read(ctx, func(tx store.ReadTx) error { cur = tx.Cursor(); return nil }); err != nil {
+		// 最后一次判断与超时游标取自同一快照，防止跳过同时提交的事件。
+		if err := h.c.Store.Read(ctx, func(tx store.ReadTx) error {
+			done, err := check(tx)
+			if !done && err == nil {
+				res = &protocol.TasksWaitResult{Reason: protocol.WaitTimeout, Cursor: tx.Cursor()}
+			}
+			return err
+		}); err != nil {
 			return nil, err
 		}
-		return &protocol.TasksWaitResult{Reason: protocol.WaitTimeout, Cursor: cur}, nil
+		return res, nil
 	}
 	if err != nil {
 		return nil, err
@@ -312,38 +322,37 @@ func (h *waitHub) Wait(ctx context.Context, p Principal, in *protocol.TasksWaitP
 }
 
 // WaitClaimable 阻塞到“可能出现 A 可领的事项”或 deadline（SPEC §18.3 claim next 带 wait_s 的循环）：
-// 在与 OnCommit 互斥的临界区里判断“A 现在有可领事项，或服务已暂停，或 A 已不再是已批准的智能体”，
+// 在与 OnCommit 互斥的临界区里判断“A 现在有可领事项，或服务已暂停”，
 // 成立时返回 nil（调用方随后在写事务里重试领取，由它报告 SERVICE_PAUSED 等错误）；
-// 否则登记并挂起，被唤醒后重新判断。到达 deadline 返回 ErrWaitDeadline；ctx 结束返回 ctx.Err()。
+// 凭据作废时直接返回身份错误，否则登记并挂起，被唤醒后重新判断。到达 deadline 返回 ErrWaitDeadline；ctx 结束返回 ctx.Err()。
 func (h *waitHub) WaitClaimable(ctx context.Context, p Principal, deadline time.Time) error {
-	return h.waitClaimable(ctx, p, "", deadline)
+	return h.waitClaimable(ctx, p, "", deadline.Sub(h.c.Clock.Now()))
 }
 
 // WaitClaimableFor 与 Waits.WaitClaimable 相同（SPEC §18.3），另外在调用方 (client, requestID) 的幂等记录出现时立即返回
-// （AM-012：原请求与断线重发同时 next --wait，一方领到后另一方不必等到截止时间）。requestID 为空或 w 不是本包的实现时
+// （AM-012：原请求与断线重发同时 next --wait，一方领到后另一方不必等到截止时间）。deadline 使用 time.Now 的单调读数；w 不是本包的实现时
 // 退回 w.WaitClaimable。
 func WaitClaimableFor(ctx context.Context, w Waits, p Principal, requestID string, deadline time.Time) error {
 	if h, ok := w.(*waitHub); ok {
-		return h.waitClaimable(ctx, p, requestID, deadline)
+		return h.waitClaimable(ctx, p, requestID, time.Until(deadline))
 	}
 	return w.WaitClaimable(ctx, p, deadline)
 }
 
-func (h *waitHub) waitClaimable(ctx context.Context, p Principal, requestID string, deadline time.Time) error {
+func (h *waitHub) waitClaimable(ctx context.Context, p Principal, requestID string, d time.Duration) error {
 	if p.Role != protocol.RoleAgent || p.Client == nil {
 		return errForbidden()
 	}
-	d := deadline.Sub(h.c.Clock.Now())
 	if d <= 0 {
 		return ErrWaitDeadline
 	}
 	end := h.c.Presence.BeginWait(p.ClientID())
 	defer end()
-	w := &waiter{clientID: p.ClientID(), ch: make(chan struct{}, 1)}
+	w := &waiter{clientID: p.ClientID(), watchIdempotency: requestID != "", ch: make(chan struct{}, 1)}
 	return h.await(ctx, w, d, func(tx store.ReadTx) (bool, error) {
 		cur, err := CurrentAgent(tx, p)
 		if err != nil {
-			return true, nil
+			return true, err
 		}
 		if requestID != "" {
 			// 同一 (client, request_id) 的另一次尝试已经写下幂等记录（原请求与断线重发同时在等，AM-012）：

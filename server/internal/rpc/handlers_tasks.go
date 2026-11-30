@@ -190,7 +190,7 @@ func handleTasksClaim(ctx context.Context, env *Env, params any) (any, error) {
 	if p.Next != nil && *p.Next && p.WaitS != nil {
 		waitS = *p.WaitS
 	}
-	// 截止时间按单调时钟计（不受墙钟跳变影响，§18.7）；交给 WaitClaimable 时换算成注入时钟上的时刻。
+	// 截止时间按单调时钟计（不受墙钟跳变影响，§18.7）。
 	until := time.Now().Add(time.Duration(waitS) * time.Second)
 	final := waitS <= 0
 	for {
@@ -223,7 +223,7 @@ func handleTasksClaim(ctx context.Context, env *Env, params any) (any, error) {
 		if last || !core.IsUncached(err) || !core.IsNoTask(err) {
 			return nil, unwrapUncached(err)
 		}
-		switch werr := core.WaitClaimableFor(ctx, c.Waits, env.Principal, env.RequestID, c.Clock.Now().Add(time.Until(until))); {
+		switch werr := core.WaitClaimableFor(ctx, c.Waits, env.Principal, env.RequestID, until); {
 		case errors.Is(werr, core.ErrWaitDeadline):
 			final = true
 		case werr != nil:

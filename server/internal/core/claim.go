@@ -27,7 +27,7 @@ func CurrentAgent(tx store.ReadTx, p Principal) (Principal, error) {
 	if err != nil {
 		return p, err
 	}
-	if cl.Kind != protocol.ClientAgent || cl.State != protocol.ClientApproved {
+	if cl.Kind != protocol.ClientAgent || cl.State != protocol.ClientApproved || cl.CredentialGen != p.Client.CredentialGen {
 		return p, protocol.NewError(protocol.CodeUnauthenticated, "")
 	}
 	return Principal{Role: protocol.RoleAgent, Client: cl}, nil
@@ -100,8 +100,13 @@ func (cl *claims) ClaimOnce(ctx context.Context, tx store.WriteTx, p Principal, 
 		item = items[0]
 	} else {
 		if lease != "" && strEq(item.HolderClientID, p.ClientID()) {
-			if c.Leases.Check(ctx, tx, item, p, lease, false) == nil {
+			err := c.Leases.Check(ctx, tx, item, p, lease, false)
+			if err == nil {
 				return item, lease, nil
+			}
+			var pe *protocol.Error
+			if !errors.As(err, &pe) || pe.Code != protocol.CodeTaskNotHeld {
+				return nil, "", err
 			}
 		}
 		if item.State != protocol.StatePending {
