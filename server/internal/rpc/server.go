@@ -789,6 +789,9 @@ func listenSocket(path string, fallbackDir bool) (*net.UnixListener, error) {
 	return bindSocket(path)
 }
 
+// ErrSocketInUse 表示该路径已有活动监听器（SPEC §16 F7、AM-009）。
+var ErrSocketInUse = errors.New("socket 正被另一个进程使用")
+
 // bindSocket 删除残留的 socket（不是 socket 的同名文件不删）并绑定，随后把权限设为 0600（SPEC §6.1、§17.2）。
 // 调用方负责在此之前校验目录并持有单实例锁。
 func bindSocket(path string) (*net.UnixListener, error) {
@@ -796,7 +799,19 @@ func bindSocket(path string) (*net.UnixListener, error) {
 		if fi.Mode()&os.ModeSocket == 0 {
 			return nil, fmt.Errorf("rpc: %s 已存在且不是 socket", path)
 		}
-		if err := os.Remove(path); err != nil {
+		// 不同数据目录的实例可能共享显式 socket 路径（SPEC §16 F7、AM-009）。
+		conn, err := net.DialTimeout("unix", path, 200*time.Millisecond)
+		switch {
+		case err == nil:
+			_ = conn.Close()
+			return nil, fmt.Errorf("%w：%s", ErrSocketInUse, path)
+		case errors.Is(err, syscall.ECONNREFUSED):
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+		case errors.Is(err, os.ErrNotExist):
+			// 路径已消失，直接绑定。
+		default:
 			return nil, err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

@@ -129,6 +129,9 @@ func run(ctx context.Context, o options) int {
 	if err != nil {
 		// 例如同名的普通文件（§16 F7：只删除残留的 socket，别的文件不动）。正常 socket 用不了，改走诊断通道。
 		r.log.Error("无法绑定 socket", "path", sockPath, "detail", err.Error())
+		if errors.Is(err, rpc.ErrSocketInUse) {
+			return r.serveDiag(ctx, "无法绑定 socket："+rpc.ErrSocketInUse.Error(), sockPath)
+		}
 		return r.serveDiag(ctx, "无法绑定 socket："+err.Error(), sockPath)
 	}
 

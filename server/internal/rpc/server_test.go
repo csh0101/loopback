@@ -698,6 +698,19 @@ func TestP09_ListenReplacesStaleSocketOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if other, err := Listen(path, false); !errors.Is(err, ErrSocketInUse) {
+		if other != nil {
+			other.Close()
+		}
+		ln.Close()
+		t.Fatalf("Listen over active socket = %v, want ErrSocketInUse", err)
+	}
+	conn, err := net.DialTimeout("unix", path, time.Second)
+	if err != nil {
+		ln.Close()
+		t.Fatalf("original socket unavailable: %v", err)
+	}
+	conn.Close()
 	// 模拟残留：关闭但不删除 socket 文件。
 	ln.SetUnlinkOnClose(false)
 	ln.Close()

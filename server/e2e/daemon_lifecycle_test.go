@@ -243,3 +243,26 @@ func TestI1_SIGTERM_GracefulRestart(t *testing.T) {
 	}
 	mustNotExist(t, d.Socket)
 }
+
+func TestI1_F7_SharedExplicitSocket(t *testing.T) {
+	first, second := newDaemonDirs(t), newDaemonDirs(t)
+	second.Socket = first.Socket
+	owner := startDaemon(t, first)
+	initial := owner.waitDial(first.Socket).hello()
+	if initial.Service.Mode != protocol.ModeNormal || initial.InstanceID == nil {
+		t.Fatalf("first hello = %+v", initial)
+	}
+	verifyOwner := func() {
+		t.Helper()
+		current := owner.waitDial(first.Socket).hello()
+		if current.Service.Mode != protocol.ModeNormal || current.InstanceID == nil || *current.InstanceID != *initial.InstanceID {
+			t.Fatalf("shared socket hello = %+v, want first instance", current)
+		}
+	}
+	contender := startDaemon(t, second)
+	contender.waitDial(second.diagSocket()).expectDegraded("无法绑定 socket：socket 正被另一个进程使用（" + first.Socket + "）")
+	verifyOwner()
+	contender.stop()
+	verifyOwner()
+	owner.stop()
+}
