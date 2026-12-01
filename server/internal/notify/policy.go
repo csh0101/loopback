@@ -1,10 +1,12 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -692,8 +694,15 @@ func freeStamp(tx store.ReadTx, now time.Time) (time.Time, error) {
 	return at, nil
 }
 
-// distinctItems 返回意图对应的事项（去重，按意图顺序），找不到的跳过。
+// distinctItems 返回意图对应的事项（去重，按意图登记时刻、再按事项序号），找不到的跳过。
 func distinctItems(tx store.ReadTx, ns []*store.NotifyIntent) ([]*store.Item, error) {
+	ns = slices.Clone(ns)
+	slices.SortStableFunc(ns, func(a, b *store.NotifyIntent) int {
+		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(seqOf(a), seqOf(b))
+	})
 	seen := map[int64]bool{}
 	var out []*store.Item
 	for _, n := range ns {
@@ -711,6 +720,13 @@ func distinctItems(tx store.ReadTx, ns []*store.NotifyIntent) ([]*store.Item, er
 		out = append(out, it)
 	}
 	return out, nil
+}
+
+func seqOf(n *store.NotifyIntent) int64 {
+	if n.ItemSeq == nil {
+		return 0
+	}
+	return *n.ItemSeq
 }
 
 // titleList 列出最多 DigestMaxTitles 个标题，用「、」分隔，超出加「等」（§12.3）。
