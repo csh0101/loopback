@@ -73,6 +73,10 @@ type daemonDirs struct {
 	Config string // LOOPBACK_CONFIG_DIR
 	Diag   string // LOOPBACK_DIAG_DIR
 	Extra  []string
+	// proxy 是一个只接受连接就立即关闭的本机监听器，作为 HTTPS_PROXY/HTTP_PROXY 注入：
+	// Go 的 http 客户端与 WebSocket 拨号器都走 ProxyFromEnvironment，于是任何没有指向本地假服务的
+	// 外部 HTTPS 请求（例如真实飞书）都在本机被拒绝；127.0.0.1 上的假服务不经代理（loopback 从不走代理）。
+	proxy string
 }
 
 func newDaemonDirs(t *testing.T) *daemonDirs {
@@ -97,7 +101,38 @@ func newDaemonDirs(t *testing.T) *daemonDirs {
 	if err := os.Mkdir(d.Home, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	d.proxy = i2BlackholeProxy(t)
 	return d
+}
+
+// i2IsProxyEnv 判断 kv 是否是代理相关的环境变量（大小写都算），避免开发机的代理设置混进测试进程。
+func i2IsProxyEnv(kv string) bool {
+	for _, prefix := range []string{"HTTPS_PROXY=", "HTTP_PROXY=", "NO_PROXY=", "https_proxy=", "http_proxy=", "no_proxy="} {
+		if strings.HasPrefix(kv, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// i2BlackholeProxy 起一个接受后立即关闭连接的本机 TCP 监听器，返回 http://host:port。
+func i2BlackholeProxy(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	return "http://" + ln.Addr().String()
 }
 
 // mkData 预先建好 0700 的数据目录。
@@ -116,7 +151,7 @@ func (d *daemonDirs) diagSocket() string { return filepath.Join(d.Diag, "d.sock"
 func (d *daemonDirs) env() []string {
 	var out []string
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "LOOPBACK_") || strings.HasPrefix(kv, "HOME=") {
+		if strings.HasPrefix(kv, "LOOPBACK_") || strings.HasPrefix(kv, "HOME=") || i2IsProxyEnv(kv) {
 			continue
 		}
 		out = append(out, kv)
@@ -129,6 +164,9 @@ func (d *daemonDirs) env() []string {
 		out = append(out, config.EnvSocket+"="+d.Socket)
 	}
 	out = append(out, config.EnvConfigDir+"="+d.Config, "LOOPBACK_DIAG_DIR="+d.Diag)
+	if d.proxy != "" {
+		out = append(out, "HTTPS_PROXY="+d.proxy, "HTTP_PROXY="+d.proxy, "NO_PROXY=127.0.0.1,localhost")
+	}
 	return append(out, d.Extra...)
 }
 

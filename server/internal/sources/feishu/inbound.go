@@ -31,7 +31,10 @@ func feishuRules(tx store.ReadTx, src *store.Source) (RuleSettings, error) {
 	configured, _ := src.Config["secret_set"].(bool)
 	return RuleSettings{
 		Paused: paused, Unconfigured: !configured, OwnerOpenID: owner,
-		RulesMention: flag(protocol.SettingRulesMention), RulesFavorite: flag(protocol.SettingRulesFavorite), RulesQuietGroup: flag(protocol.SettingRulesQuietGroup),
+		// §9.5.2 的配对分支以「存在有效配对码」为条件；内存里的码由 feishuTryPairing 处理，
+		// 这里用持久化的 pairing_active 让事务内重判与 §9.5.2 一致。
+		PairingActive: src.Config["pairing_active"] == true,
+		RulesMention:  flag(protocol.SettingRulesMention), RulesFavorite: flag(protocol.SettingRulesFavorite), RulesQuietGroup: flag(protocol.SettingRulesQuietGroup),
 		ListenGroup: flag(protocol.SettingFeishuListenGroup), ListenDM: flag(protocol.SettingFeishuListenDM), ListenAt: flag(protocol.SettingFeishuListenAt),
 		ListenThread: flag(protocol.SettingFeishuListenThread), KeywordsEnabled: flag(protocol.SettingFeishuListenKeywordsOn),
 		Keywords: config.SplitKeywords(str(protocol.SettingFeishuKeywords)), FavoriteEmoji: str(protocol.SettingFeishuFavoriteEmoji),

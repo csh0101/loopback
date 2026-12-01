@@ -34,24 +34,7 @@ func (s *feishuSession) feishuSocket(ctx context.Context, ready func(), handle f
 	if logger == nil {
 		logger = platform.NewSDKLogger(nil, "feishu")
 	}
-	events := dispatcher.NewEventDispatcher("", "")
-	events.InitConfig(larkevent.WithLogger(logger))
-	events.OnP2MessageReceiveV1(func(ctx context.Context, e *larkim.P2MessageReceiveV1) error {
-		if e == nil || e.Event == nil || e.Event.Message == nil || e.Event.Sender == nil {
-			return nil
-		}
-		return handle(ctx, feishuLiveMessage(e.Event))
-	})
-	events.OnP2MessageReactionCreatedV1(func(ctx context.Context, e *larkim.P2MessageReactionCreatedV1) error {
-		if e == nil || e.Event == nil || e.Event.UserId == nil || e.Event.ReactionType == nil || feishuValue(e.Event.OperatorType) != "user" {
-			return nil
-		}
-		r := e.Event
-		return handle(ctx, feishuEvent{InboundMessage: sources.InboundMessage{
-			RefKey: feishuValue(r.MessageId), EventActorID: feishuValue(r.UserId.OpenId),
-			Trigger: sources.TriggerReaction, EmojiType: feishuValue(r.ReactionType.EmojiType), At: feishuTime(feishuValue(r.ActionTime)),
-		}})
-	})
+	events := s.adapter.feishuDispatcher(logger, handle)
 	client := ws.NewClient(s.appID, s.secret, ws.WithEventHandler(events), ws.WithLogger(logger), ws.WithAutoReconnect(false),
 		ws.WithDomain(s.adapter.feishuDomain()), ws.WithHttpClient(s.adapter.feishuHTTP()), ws.WithOnReady(ready))
 	err := client.Start(ctx)
@@ -66,6 +49,36 @@ func (s *feishuSession) feishuSocket(ctx context.Context, ready func(), handle f
 		return errors.New("飞书长连接已断开")
 	}
 	return nil
+}
+
+// feishuDispatcher 每个适配器只构造一次 SDK 的事件分发器，并把当前连接的处理函数换上去：
+// 重连不再反复注册处理器，SDK 构造时 unavoidable 的那行 stdout 日志也只出现一次。
+func (a *Adapter) feishuDispatcher(logger *platform.SDKLogger, handle func(context.Context, feishuEvent) error) *dispatcher.EventDispatcher {
+	a.dispatcherOnce.Do(func() {
+		events := dispatcher.NewEventDispatcher("", "")
+		events.InitConfig(larkevent.WithLogger(logger))
+		events.OnP2MessageReceiveV1(func(ctx context.Context, e *larkim.P2MessageReceiveV1) error {
+			h := a.dispatcherHandle.Load()
+			if h == nil || e == nil || e.Event == nil || e.Event.Message == nil || e.Event.Sender == nil {
+				return nil
+			}
+			return (*h)(ctx, feishuLiveMessage(e.Event))
+		})
+		events.OnP2MessageReactionCreatedV1(func(ctx context.Context, e *larkim.P2MessageReactionCreatedV1) error {
+			h := a.dispatcherHandle.Load()
+			if h == nil || e == nil || e.Event == nil || e.Event.UserId == nil || e.Event.ReactionType == nil || feishuValue(e.Event.OperatorType) != "user" {
+				return nil
+			}
+			r := e.Event
+			return (*h)(ctx, feishuEvent{InboundMessage: sources.InboundMessage{
+				RefKey: feishuValue(r.MessageId), EventActorID: feishuValue(r.UserId.OpenId),
+				Trigger: sources.TriggerReaction, EmojiType: feishuValue(r.ReactionType.EmojiType), At: feishuTime(feishuValue(r.ActionTime)),
+			}})
+		})
+		a.dispatcher = events
+	})
+	a.dispatcherHandle.Store(&handle)
+	return a.dispatcher
 }
 
 func feishuValue[T ~string](p *T) T {
@@ -87,7 +100,7 @@ func feishuLiveMessage(e *larkim.P2MessageReceiveV1Data) feishuEvent {
 	m, sender := e.Message, e.Sender
 	event := feishuEvent{threadID: feishuValue(m.ThreadId), InboundMessage: sources.InboundMessage{
 		RefKey: feishuValue(m.MessageId), ChatID: feishuValue(m.ChatId), ChatType: sources.ChatType(feishuValue(m.ChatType)),
-		SenderType: sources.SenderType(feishuValue(sender.SenderType)), Trigger: sources.TriggerMessage, RootID: feishuValue(m.RootId),
+		SenderType: feishuSenderType(feishuValue(sender.SenderType)), Trigger: sources.TriggerMessage, RootID: feishuValue(m.RootId),
 		IsThreadReply: feishuValue(m.RootId) != "" || feishuValue(m.ParentId) != "",
 		At:            feishuTime(feishuValue(m.CreateTime)), Text: feishuPlainText(feishuValue(m.MessageType), feishuValue(m.Content)),
 	}}
@@ -101,6 +114,16 @@ func feishuLiveMessage(e *larkim.P2MessageReceiveV1Data) feishuEvent {
 		}
 	}
 	return event
+}
+
+// feishuSenderType 把飞书的发送者类型规范化：实时事件用 "bot"，历史接口用 "app"，两者都是机器人；
+// 其余保持原值（配对只接受 "user"）。
+func feishuSenderType(kind string) sources.SenderType {
+	switch kind {
+	case "bot", "app":
+		return sources.SenderBot
+	}
+	return sources.SenderType(kind)
 }
 
 func feishuHistoryMessage(m *larkim.Message, chatType sources.ChatType) feishuEvent {
@@ -119,10 +142,7 @@ func feishuHistoryMessage(m *larkim.Message, chatType sources.ChatType) feishuEv
 		}
 		event.EventActorID = event.MessageSenderID
 		event.MessageSenderLabel = feishuValue(m.Sender.SenderName)
-		event.SenderType = sources.SenderType(feishuValue(m.Sender.SenderType))
-		if event.SenderType == "app" {
-			event.SenderType = sources.SenderBot
-		}
+		event.SenderType = feishuSenderType(feishuValue(m.Sender.SenderType))
 	}
 	for _, mention := range m.Mentions {
 		if mention != nil && (feishuValue(mention.IdType) == "open_id" || strings.HasPrefix(feishuValue(mention.Id), "ou_")) {

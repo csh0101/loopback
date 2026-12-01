@@ -173,6 +173,38 @@ func TestDiagDirFrom(t *testing.T) {
 	}
 }
 
+// 飞书地址覆盖只在测试模式（设置了 LOOPBACK_DIAG_DIR）下生效，且只接受 http(s) 地址（P16 评审）。
+func TestFeishuBaseURLFrom(t *testing.T) {
+	env := func(diag, url string) func(string) string {
+		return func(k string) string {
+			switch k {
+			case EnvDiagDir:
+				return diag
+			case EnvFeishuBaseURL:
+				return url
+			}
+			return ""
+		}
+	}
+	for _, c := range []struct {
+		diag, url, want string
+	}{
+		{"", "http://127.0.0.1:1/", ""},
+		{"/x/diag", "", ""},
+		{"/x/diag", " http://127.0.0.1:1/ ", "http://127.0.0.1:1"},
+		{"/x/diag", "https://example.invalid/", "https://example.invalid"},
+		{"/x/diag", "ftp://127.0.0.1/", ""},
+		{"/x/diag", "127.0.0.1:1", ""},
+	} {
+		if got := feishuBaseURLFrom(env(c.diag, c.url)); got != c.want {
+			t.Fatalf("feishuBaseURLFrom(diag=%q url=%q) = %q, want %q", c.diag, c.url, got, c.want)
+		}
+	}
+	if got := feishuBaseURLFrom(nil); got != "" {
+		t.Fatalf("nil getenv: %q", got)
+	}
+}
+
 func TestReasons(t *testing.T) {
 	db, bk := "/d/loopback.db", "/d/backups"
 	for _, tc := range []struct {

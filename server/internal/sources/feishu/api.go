@@ -4,12 +4,14 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/csh0101/loopback/server/internal/core"
 	"github.com/csh0101/loopback/server/internal/platform"
 	"github.com/csh0101/loopback/server/internal/protocol"
 	"github.com/csh0101/loopback/server/internal/sources"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 )
 
 // 常量（SPEC §9.4）。
@@ -60,6 +62,10 @@ type Adapter struct {
 	pairingMu    sync.Mutex
 	pairing      feishuPairing
 	pairingTimer *time.Timer
+	// SDK 的事件分发器只构造一次；dispatcherHandle 指向当前连接的处理函数（见 feishuDispatcher）。
+	dispatcherOnce   sync.Once
+	dispatcher       *dispatcher.EventDispatcher
+	dispatcherHandle atomic.Pointer[func(context.Context, feishuEvent) error]
 }
 
 // New 构造适配器（不连接；Start 后才连接）。

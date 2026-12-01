@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/csh0101/loopback/server/internal/config"
 	"github.com/csh0101/loopback/server/internal/protocol"
 	"github.com/csh0101/loopback/server/internal/sources"
 	"github.com/csh0101/loopback/server/internal/store"
@@ -33,7 +34,12 @@ func (a *Adapter) feishuBackfill(ctx context.Context, s *feishuSession, upper ti
 		if err != nil {
 			return err
 		}
-		includeReplies, _ = settings[protocol.SettingFeishuListenThread].(bool)
+		// 与 feishuRules 同一口径：未写入数据库的键取默认值，否则补齐与实时的可见性规则会分叉。
+		defaults := config.DefaultSettings()
+		for key, value := range settings {
+			defaults[key] = value
+		}
+		includeReplies, _ = defaults[protocol.SettingFeishuListenThread].(bool)
 		rows, err := tx.ListFeishuChats()
 		if err != nil {
 			return err

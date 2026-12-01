@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,6 +32,23 @@ const (
 
 // backgroundGrace 是关闭时等待计时器等后台任务退出的上限（之后仍会关闭数据库，Close 会等进行中的写事务）。
 const backgroundGrace = 10 * time.Second
+
+// EnvFeishuBaseURL 仅供测试：把飞书 OpenAPI 与长连接指向本地假服务，让端到端测试走真实的适配器路径
+// （配对、回复、补齐）而不连接真实飞书。只在同时设置了 LOOPBACK_DIAG_DIR（EnvDiagDir，仅测试）时生效，
+// 且必须是 http:// 或 https:// 地址；生产环境的 LaunchAgent 两个变量都不设置，始终连飞书默认地址。
+const EnvFeishuBaseURL = "LOOPBACK_FEISHU_BASE_URL"
+
+// feishuBaseURLFrom 返回测试用的飞书地址覆盖（EnvFeishuBaseURL）；非测试环境或值不合法时返回空串。
+func feishuBaseURLFrom(getenv func(string) string) string {
+	if getenv == nil || getenv(EnvDiagDir) == "" {
+		return ""
+	}
+	v := strings.TrimRight(strings.TrimSpace(getenv(EnvFeishuBaseURL)), "/")
+	if !strings.HasPrefix(v, "http://") && !strings.HasPrefix(v, "https://") {
+		return ""
+	}
+	return v
+}
 
 // run 是 loopbackd 的主流程（SPEC §18.1、§16 F7 F8、AM-003），返回进程退出码。ctx 结束即开始有序关闭。
 func run(ctx context.Context, o options) int {
@@ -219,7 +237,7 @@ func (r *runner) wireServices(startup, ctx context.Context, opts *rpc.Options, s
 	c.Artifacts = arts
 	secrets := platform.NewSecretStore(platform.SecretOptions{Service: platform.KeychainServiceFeishu,
 		FallbackDir: filepath.Join(cfg.Paths.DataDir, "secrets")})
-	fs := feishu.New(feishu.Options{Core: c, Secrets: secrets, Logger: r.feishuSDKLog})
+	fs := feishu.New(feishu.Options{Core: c, Secrets: secrets, Logger: r.feishuSDKLog, BaseURL: feishuBaseURLFrom(r.o.Getenv)})
 	ob := outbound.New(c, fs)
 	opts.Core = c
 	opts.Services = &rpc.Services{Notify: pol, Artifacts: arts, Feishu: fs, Outbound: ob}

@@ -239,7 +239,10 @@ func (a *Adapter) feishuLoop(ctx context.Context) {
 		if feishuAuthError(err) || errors.Is(err, feishuSocketAuth) {
 			status, message, delay = protocol.SourceAuthFailed, feishuBadSecret, AuthRetryInterval
 		} else {
-			if a.opts.Core.Clock.Now().Sub(disconnectedAt) >= DisconnectWarnAfter {
+			if errors.Is(err, feishuBotUnavailable) {
+				// 应用未开启机器人能力是配置问题：按退避继续重试，用户在开放平台开启后自动恢复；状态栏直接显示原因。
+				message = feishuBotUnavailable.Error()
+			} else if a.opts.Core.Clock.Now().Sub(disconnectedAt) >= DisconnectWarnAfter {
 				message = feishuOfflineWarning
 			}
 			backoff = min(2*backoff, ReconnectMax)
@@ -407,8 +410,14 @@ func (a *Adapter) ConfigureResult(ctx context.Context, in *protocol.FeishuConfig
 	if appID == "" || len(appID) > 128 {
 		return nil, protocol.BadRequest("app_id", "请填写 App ID")
 	}
-	if in.AppSecret != nil && (strings.TrimSpace(*in.AppSecret) == "" || len(*in.AppSecret) > 4096 || strings.ContainsAny(*in.AppSecret, "\r\n\x00")) {
-		return nil, protocol.BadRequest("app_secret", "App Secret 无效")
+	// 粘贴带来的首尾空白不应成为密钥的一部分：校验与保存都用去掉首尾空白后的值。
+	var appSecret *string
+	if in.AppSecret != nil {
+		trimmed := strings.TrimSpace(*in.AppSecret)
+		if trimmed == "" || len(trimmed) > 4096 || strings.ContainsAny(*in.AppSecret, "\r\n\x00") {
+			return nil, protocol.BadRequest("app_secret", "App Secret 无效")
+		}
+		appSecret = &trimmed
 	}
 	a.configMu.Lock()
 	defer a.configMu.Unlock()
@@ -435,14 +444,14 @@ func (a *Adapter) ConfigureResult(ctx context.Context, in *protocol.FeishuConfig
 	secretSet, _ := src.Config["secret_set"].(bool)
 	var saved bool
 	var oldSecret string
-	if !replay && in.AppSecret != nil {
+	if !replay && appSecret != nil {
 		if a.opts.Secrets == nil {
 			return nil, protocol.NewError(protocol.CodeSourceUnavailable, feishuNoSecret)
 		}
 		if secretSet {
 			oldSecret, _ = a.opts.Secrets.Get(ctx, SecretAccount)
 		}
-		if a.opts.Secrets.Set(ctx, SecretAccount, *in.AppSecret) != nil {
+		if a.opts.Secrets.Set(ctx, SecretAccount, *appSecret) != nil {
 			return nil, protocol.NewError(protocol.CodeSourceUnavailable, "无法保存飞书密钥")
 		}
 		saved = true
@@ -459,7 +468,7 @@ func (a *Adapter) ConfigureResult(ctx context.Context, in *protocol.FeishuConfig
 			// transaction. Require a fresh call rather than publish unstaged state.
 			return protocol.NewError(protocol.CodeSourceUnavailable, "请重新提交飞书配置")
 		}
-		if in.AppSecret == nil && !secretSet {
+		if appSecret == nil && !secretSet {
 			return protocol.BadRequest("app_secret", "请填写 App Secret")
 		}
 		if useFallback {

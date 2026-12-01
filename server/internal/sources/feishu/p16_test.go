@@ -23,6 +23,7 @@ import (
 	"github.com/csh0101/loopback/server/internal/protocol"
 	"github.com/csh0101/loopback/server/internal/sources"
 	"github.com/csh0101/loopback/server/internal/store"
+	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 )
 
 type feishuTestSecrets struct {
@@ -551,6 +552,40 @@ func TestP16X02LifecycleAlerts(t *testing.T) {
 	}
 }
 
+// P16 评审：应用未开启机器人能力（230006）不是鉴权错误：状态为 disconnected、不产生提醒、继续退避重试，
+// 状态栏直接显示原因；在开放平台开启后无需重新配置即自动恢复。
+func TestP16ReviewBotCapabilityUnavailable(t *testing.T) {
+	var enabled atomic.Bool
+	a, _, _ := feishuTestFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			fmt.Fprint(w, `{"code":0,"tenant_access_token":"fixture-token","expire":7200}`)
+			return
+		}
+		if enabled.Load() {
+			fmt.Fprint(w, `{"code":0,"bot":{"app_name":"MockBot"}}`)
+			return
+		}
+		fmt.Fprint(w, `{"code":230006,"msg":"bot capability not enabled"}`)
+	}, nil)
+	a.opts.Events = feishuTestEventSource{}
+	ctx := context.Background()
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	end := time.Now().Add(3 * time.Second)
+	for a.Status().Status != protocol.SourceDisconnected || a.Status().Message != feishuBotUnavailable.Error() {
+		if time.Now().After(end) {
+			t.Fatalf("want disconnected with reason, got %+v", a.Status())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if items := feishuTestItems(t, a); len(items) != 0 {
+		t.Fatalf("bot capability problem must not raise an alert: %+v", items)
+	}
+	enabled.Store(true)
+	feishuTestWaitStatus(t, a, protocol.SourceOK)
+}
+
 func TestP16X03ReplyLiteralAndX05SDKLog(t *testing.T) {
 	const marker = "payload-marker-for-privacy"
 	var logged bytes.Buffer
@@ -632,6 +667,98 @@ func TestP16ConfigureCredentialWritesOutsideSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// P16 评审：持久化的 pairing_active 必须进入规则快照，否则 §9.5.2 的配对分支在生产中永远不会生效，
+// 没被 feishuTryPairing 消费的 6 位私聊会按普通私聊建成事项，把数字当成正文落盘。
+func TestP16ReviewPairingActiveFromPersistedConfig(t *testing.T) {
+	a, _, _ := feishuTestFixture(t, nil, nil)
+	ctx := context.Background()
+	c := a.opts.Core
+	if _, err := c.Write(ctx, func(tx store.WriteTx) error {
+		src, err := tx.Source(protocol.SourceIDFeishu)
+		if err != nil {
+			return err
+		}
+		src.Config["owner_open_id"], src.Config["owner_label"], src.Config["pairing_active"] = "ou_owner", "当前 owner", true
+		return tx.UpsertSource(src)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var rules RuleSettings
+	if err := c.Store.Read(ctx, func(tx store.ReadTx) error {
+		src, err := tx.Source(protocol.SourceIDFeishu)
+		if err != nil {
+			return err
+		}
+		rules, err = feishuRules(tx, src)
+		return err
+	}); err != nil || !rules.PairingActive {
+		t.Fatalf("rules.PairingActive = %v, %v", rules.PairingActive, err)
+	}
+	// 内存里没有码（例如重启后尚未对账），消息也不在任何配对时间窗内：feishuTryPairing 不会消费它，
+	// 必须由 Decide 的配对分支拦住，不能按「私聊转给回环」落盘。
+	dm := feishuTestMessage(a, "om_digits")
+	dm.ChatType, dm.Text = sources.ChatP2P, "123456"
+	dm.MessageSenderID, dm.MessageSenderLabel = "ou_owner", "当前 owner"
+	if err := a.feishuInbound(ctx, &feishuSession{adapter: a}, dm, ""); err != nil {
+		t.Fatal(err)
+	}
+	if items := feishuTestItems(t, a); len(items) != 0 {
+		t.Fatalf("pairing-digit DM created %d items: %+v", len(items), items)
+	}
+	if a.pairing.code != "" {
+		t.Fatal("no code should be held in memory")
+	}
+}
+
+// P16 评审：实时事件与历史接口对机器人的 sender_type 取值不同（bot / app），两条路径必须得到同一个 SenderType；
+// 粘贴带来的首尾空白不能进入保存的 App Secret。
+func TestP16ReviewSenderTypeNormalizationAndSecretTrim(t *testing.T) {
+	live := feishuLiveMessage(&larkim.P2MessageReceiveV1Data{Sender: &larkim.EventSender{SenderType: ptrOf("app"), SenderId: &larkim.UserId{OpenId: ptrOf("ou_bot")}},
+		Message: &larkim.EventMessage{MessageId: ptrOf("om_1"), ChatId: ptrOf("oc_1"), ChatType: ptrOf("group"), MessageType: ptrOf("text"), Content: ptrOf(`{"text":"紧急"}`), CreateTime: ptrOf("1700000000000")}})
+	history := feishuHistoryMessage(&larkim.Message{MessageId: ptrOf("om_2"), ChatId: ptrOf("oc_1"), CreateTime: ptrOf("1700000000000"), MsgType: ptrOf("text"),
+		Body: &larkim.MessageBody{Content: ptrOf(`{"text":"紧急"}`)}, Sender: &larkim.Sender{Id: ptrOf("ou_bot"), SenderType: ptrOf("app")}}, sources.ChatGroup)
+	if live.SenderType != sources.SenderBot || history.SenderType != sources.SenderBot {
+		t.Fatalf("live=%q history=%q", live.SenderType, history.SenderType)
+	}
+	for kind, want := range map[string]sources.SenderType{"user": sources.SenderUser, "bot": sources.SenderBot, "app": sources.SenderBot, "unknown": "unknown"} {
+		if got := feishuSenderType(kind); got != want {
+			t.Fatalf("feishuSenderType(%q) = %q, want %q", kind, got, want)
+		}
+	}
+	rules := RuleSettings{OwnerOpenID: "ou_owner", ListenGroup: true, KeywordsEnabled: true, Keywords: []string{"紧急"}}
+	if d := Decide(live.InboundMessage, rules); d.Action != ActionDrop {
+		t.Fatalf("bot message must be dropped by default: %+v", d)
+	}
+	rules.IncludeBotMessages = true
+	if d := Decide(live.InboundMessage, rules); d.Action != ActionCreate {
+		t.Fatalf("bot message should be created when enabled: %+v", d)
+	}
+
+	a, secrets, _ := feishuTestFixture(t, nil, nil)
+	secrets.mu.Lock()
+	secrets.value = ""
+	secrets.writes = 0
+	secrets.mu.Unlock()
+	withSpace := "  fixture-trimmed-secret \t "
+	if _, err := a.ConfigureResult(context.Background(), &protocol.FeishuConfigureParams{AppID: "cli_mock", AppSecret: &withSpace,
+		MutationParams: protocol.MutationParams{RequestID: "configure-trim"}}); err != nil {
+		t.Fatal(err)
+	}
+	secrets.mu.Lock()
+	stored := secrets.value
+	secrets.mu.Unlock()
+	if stored != "fixture-trimmed-secret" {
+		t.Fatalf("stored secret = %q", stored)
+	}
+	blank := "   \t"
+	if _, err := a.ConfigureResult(context.Background(), &protocol.FeishuConfigureParams{AppID: "cli_mock", AppSecret: &blank,
+		MutationParams: protocol.MutationParams{RequestID: "configure-blank"}}); err == nil {
+		t.Fatal("whitespace-only secret accepted")
+	}
+}
+
+func ptrOf[T any](v T) *T { return &v }
 
 func TestP16SuppressExpiredPairingAndOwnMessages(t *testing.T) {
 	a, _, db := feishuTestFixture(t, nil, nil)

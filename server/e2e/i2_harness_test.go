@@ -75,9 +75,14 @@ type i2Sys struct {
 }
 
 // i2Start 在临时目录里起 loopbackd（正常模式），读出 ui.token。
-func i2Start(t *testing.T) *i2Sys {
+func i2Start(t *testing.T) *i2Sys { return i2StartEnv(t) }
+
+// i2StartEnv 同 i2Start，但向 loopbackd（及同一组目录上的重启）额外注入环境变量 kv（形如 "K=V"）。
+// 用于 LOOPBACK_FEISHU_BASE_URL 这类只供测试的开关。
+func i2StartEnv(t *testing.T, kv ...string) *i2Sys {
 	t.Helper()
 	d := newDaemonDirs(t)
+	d.Extra = append(d.Extra, kv...)
 	d.mkData(t)
 	if err := os.WriteFile(filepath.Join(d.Data, config.ConfigFile), []byte(i2Config), 0o600); err != nil {
 		t.Fatal(err)
