@@ -523,6 +523,18 @@ struct ShellPopoverEventTests {
         await shown.finish()
     }
 
+    @Test("RI1 真实事件路径：关闭动画期间点击菜单栏图标是重新打开，不是再次关闭（AM-036）")
+    @MainActor func toggleDuringCloseReopens() async {
+        let shown = await shownShell()
+        shown.shell.close()
+        // isShown 在动画期间仍为 true；toggle 必须走 show，而不是再次 close。
+        shown.shell.toggle(from: shown.anchorView)
+        #expect(shown.shell.isShown && shown.env.isPopoverOpen && shown.shell.isMonitoringEvents)
+        await wait(1.2)
+        #expect(shown.shell.isShown && shown.env.isPopoverOpen && shown.shell.isMonitoringEvents)
+        await shown.finish()
+    }
+
     /// 反向的迟到回调：打开动画还没结束就收起（打开后立刻点外部、或在根列表按 Esc）。之后 AppKit 若再补发
     /// popoverDidClose / popoverDidShow，不能把已经隐藏的 Popover 标成打开、也不能把监听装回去。
     @Test("RI1 真实事件路径：打开动画未结束就收起，之后不会残留「打开」状态与监听（AM-035）")

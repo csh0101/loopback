@@ -396,6 +396,12 @@
 
 `PopoverNavigation.escape(pinned:)` 是唯一的逐层规则，外壳不另写状态判断。`popoverEscape` 弱引用控制器：同一环境再次创建 `PopoverController` 时后者的赋值覆盖前者，Esc 只走最新的控制器；控制器已释放时返回 false，外壳把事件放行给响应链。协议、Go 端与其他业务代码不改。测试：ShellTests 用离屏窗口构造 Esc 事件，证明监听把事件交给 `popoverEscape` 且外壳不自己收起，并验证生产接线（根列表经 `closePopover` 收起、固定时不收起）与新旧控制器替换、释放后的行为；PopoverTests 的 `escapeSequence` 经 `handleKey(.escape)` 走完确认框 → 面板 → 详情/归档 → 收起，并覆盖固定与「回到 X」确认框。真机回归由 P21 统一做。
 
+## 主控记录（AM-036，2026-12-01，AM-035 真机回归后）
+
+| 问题 | 处理 |
+|---|---|
+| Esc 收起后的约 0.5 秒关闭动画里，`popover.isShown` 仍为 true，菜单栏点击被 toggle 当成再次关闭，重开被吞掉 | `toggle` 仅在 `isShown && !isClosing` 时关闭，否则进入现有的 show/reopenRequested 路径。新增真实 Popover 回归，在关闭动画中调用 toggle 并等待迟到通知，断言 Popover、打开状态与监听都恢复。由 P21 再按真实菜单栏验证。 |
+
 ## 主控记录（AM-035，2026-12-01，RI-1 第二轮：D-RI1-1 未固定 Popover 在 Esc 退层后仍被关闭）
 
 真机复测（含 AM-034 的构建）：固定时详情 → 列表、面板关闭都正常；未固定时在详情、归档、快速记录面板按 Esc，导航退了一层，Popover 随即也关闭；根列表 Esc 收起正常。本轮在 Mac 上显示真实 Popover 并实际派发事件做了实验，查到三件事：
