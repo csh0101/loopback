@@ -16,29 +16,29 @@ func init() { RegisterClients(Default) }
 
 // RegisterClients 把 clients.* 的六个方法登记到 r（SPEC §6.3、§6.5.4）。生产登记表在 init() 里登记；测试用的新登记表需要自行调用。
 func RegisterClients(r *Registry) {
-	RegisterCall(r, protocol.MethodClientsRegister, handleClientsRegister, validateClientsRegister)
-	RegisterCall(r, protocol.MethodClientsWaitApproval, handleClientsWaitApproval, validateClientsWaitApproval)
-	RegisterTx(r, protocol.MethodClientsApprove, handleClientsApprove, validateClientID)
-	RegisterTx(r, protocol.MethodClientsReject, handleClientsReject, validateClientID)
-	RegisterTx(r, protocol.MethodClientsRemove, handleClientsRemove, validateClientID)
-	// clients.reissue 自行编排事务：结果里的一次性码不得进入幂等记录（§17.2 只存哈希），见 handleClientsReissue。
-	RegisterCall(r, protocol.MethodClientsReissue, handleClientsReissue, validateClientID)
+	RegisterCall(r, protocol.MethodClientsRegister, clientsHandleRegister, clientsValidateRegister)
+	RegisterCall(r, protocol.MethodClientsWaitApproval, clientsHandleWaitApproval, clientsValidateWaitApproval)
+	RegisterTx(r, protocol.MethodClientsApprove, clientsHandleApprove, clientsValidateID)
+	RegisterTx(r, protocol.MethodClientsReject, clientsHandleReject, clientsValidateID)
+	RegisterTx(r, protocol.MethodClientsRemove, clientsHandleRemove, clientsValidateID)
+	// clients.reissue 自行编排事务：结果里的一次性码不得进入幂等记录（§17.2 只存哈希），见 clientsHandleReissue。
+	RegisterCall(r, protocol.MethodClientsReissue, clientsHandleReissue, clientsValidateID)
 }
 
-func validateClientsRegister(_ *Env, p *protocol.ClientsRegisterParams) error {
+func clientsValidateRegister(_ *Env, p *protocol.ClientsRegisterParams) error {
 	return core.ValidateClientsRegister(p)
 }
 
-func validateClientsWaitApproval(_ *Env, p *protocol.ClientsWaitApprovalParams) error {
+func clientsValidateWaitApproval(_ *Env, p *protocol.ClientsWaitApprovalParams) error {
 	return core.ValidateWaitApproval(p)
 }
 
-func validateClientID(_ *Env, p *protocol.ClientIDParams) error { return core.ValidateClientID(p) }
+func clientsValidateID(_ *Env, p *protocol.ClientIDParams) error { return core.ValidateClientID(p) }
 
-// handleClientsRegister 实现 clients.register（SPEC §6.3、AM-002 P00-05/P00-09/P00-22、AM-004）。
+// clientsHandleRegister 实现 clients.register（SPEC §6.3、AM-002 P00-05/P00-09/P00-22、AM-004）。
 // token 匹配的重复注册是只读分支：先在只读事务里判断，命中时不推进 cursor；其余情况在写事务里执行 core.Clients.Register。
 // 注册不走 §5.6 的幂等缓存（MethodInfo.Idempotent=false），也不带 request_id。
-func handleClientsRegister(ctx context.Context, env *Env, p *protocol.ClientsRegisterParams) (*protocol.ClientsRegisterResult, error) {
+func clientsHandleRegister(ctx context.Context, env *Env, p *protocol.ClientsRegisterParams) (*protocol.ClientsRegisterResult, error) {
 	if peek, ok := env.Core.Clients.(core.RegisterPeeker); ok && env.Token != "" && p.ReissueCode == nil {
 		var res *protocol.ClientsRegisterResult
 		if err := env.Core.Store.Read(ctx, func(tx store.ReadTx) error {
@@ -68,40 +68,40 @@ func handleClientsRegister(ctx context.Context, env *Env, p *protocol.ClientsReg
 	return &res, nil
 }
 
-// handleClientsWaitApproval 实现 clients.wait_approval（SPEC §6.3）：pending、agent、source 身份可调用，
+// clientsHandleWaitApproval 实现 clients.wait_approval（SPEC §6.3）：pending、agent、source 身份可调用，
 // 阻塞到状态变化或 timeout_s 到期。
-func handleClientsWaitApproval(ctx context.Context, env *Env, p *protocol.ClientsWaitApprovalParams) (*protocol.ClientsWaitApprovalResult, error) {
+func clientsHandleWaitApproval(ctx context.Context, env *Env, p *protocol.ClientsWaitApprovalParams) (*protocol.ClientsWaitApprovalResult, error) {
 	return env.Core.Clients.WaitApproval(ctx, env.Principal, p)
 }
 
-// handleClientsApprove 实现 clients.approve（SPEC §6.5.4、§9.6）。仅 ui。
-func handleClientsApprove(ctx context.Context, env *Env, tx store.WriteTx, p *protocol.ClientIDParams) (*protocol.MutationResult, error) {
+// clientsHandleApprove 实现 clients.approve（SPEC §6.5.4、§9.6）。仅 ui。
+func clientsHandleApprove(ctx context.Context, env *Env, tx store.WriteTx, p *protocol.ClientIDParams) (*protocol.MutationResult, error) {
 	if err := env.Core.Clients.Approve(ctx, tx, env.Principal, p.ClientID); err != nil {
 		return nil, err
 	}
 	return &protocol.MutationResult{}, nil
 }
 
-// handleClientsReject 实现 clients.reject（SPEC §6.5.4：也可用于 approved 的客户端，效果等同移除并保留拒绝状态）。仅 ui。
-func handleClientsReject(ctx context.Context, env *Env, tx store.WriteTx, p *protocol.ClientIDParams) (*protocol.MutationResult, error) {
+// clientsHandleReject 实现 clients.reject（SPEC §6.5.4：也可用于 approved 的客户端，效果等同移除并保留拒绝状态）。仅 ui。
+func clientsHandleReject(ctx context.Context, env *Env, tx store.WriteTx, p *protocol.ClientIDParams) (*protocol.MutationResult, error) {
 	if err := env.Core.Clients.Reject(ctx, tx, env.Principal, p.ClientID); err != nil {
 		return nil, err
 	}
 	return &protocol.MutationResult{}, nil
 }
 
-// handleClientsRemove 实现 clients.remove（SPEC §6.5.4、§5.3 T23）。仅 ui。
-func handleClientsRemove(ctx context.Context, env *Env, tx store.WriteTx, p *protocol.ClientIDParams) (*protocol.MutationResult, error) {
+// clientsHandleRemove 实现 clients.remove（SPEC §6.5.4、§5.3 T23）。仅 ui。
+func clientsHandleRemove(ctx context.Context, env *Env, tx store.WriteTx, p *protocol.ClientIDParams) (*protocol.MutationResult, error) {
 	if err := env.Core.Clients.Remove(ctx, tx, env.Principal, p.ClientID); err != nil {
 		return nil, err
 	}
 	return &protocol.MutationResult{}, nil
 }
 
-// handleClientsReissue 实现 clients.reissue（SPEC §6.3、§6.5.4、§17.2）。仅 ui。
+// clientsHandleReissue 实现 clients.reissue（SPEC §6.3、§6.5.4、§17.2）。仅 ui。
 // 一次性码只能以哈希形式落库，所以这里不把 request_id 交给执行器：结果（含明文码）不进幂等记录。
 // 同一个 request_id 重放时会生成新码并作废上一个码，与租约重放时轮换的做法一致（AM-002）。
-func handleClientsReissue(ctx context.Context, env *Env, p *protocol.ClientIDParams) (*protocol.CodeResult, error) {
+func clientsHandleReissue(ctx context.Context, env *Env, p *protocol.ClientIDParams) (*protocol.CodeResult, error) {
 	raw, err := env.Core.Mutator.Mutate(ctx, env.Principal, env.Method, "", env.RawParams,
 		func(ctx context.Context, tx store.WriteTx) (any, error) {
 			return env.Core.Clients.Reissue(ctx, tx, env.Principal, p.ClientID)

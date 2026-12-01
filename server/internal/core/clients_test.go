@@ -40,11 +40,11 @@ func (e *p3Env) p12MustRegister(token string, kind protocol.ClientKind, name str
 	return res
 }
 
-func withDisplay(s string) func(*protocol.ClientsRegisterParams) {
+func p12WithDisplay(s string) func(*protocol.ClientsRegisterParams) {
 	return func(p *protocol.ClientsRegisterParams) { p.DisplayName = &s }
 }
 
-func withCode(s string) func(*protocol.ClientsRegisterParams) {
+func p12WithCode(s string) func(*protocol.ClientsRegisterParams) {
 	return func(p *protocol.ClientsRegisterParams) { p.ReissueCode = &s }
 }
 
@@ -100,7 +100,7 @@ func (e *p3Env) p12ApprovalIntents(clientID string) int {
 	return n
 }
 
-func detailOf(err error, key string) any {
+func p12DetailOf(err error, key string) any {
 	var pe *protocol.Error
 	if errors.As(err, &pe) {
 		return pe.Details[key]
@@ -136,7 +136,7 @@ func TestP05_RegisterFiveCases(t *testing.T) {
 	for _, tok := range []string{"", "not-a-real-token", "h-alpha"} {
 		_, err := e.p12Register(tok, protocol.ClientAgent, "codex")
 		wantCode(t, err, protocol.CodeClientNameTaken)
-		if h, _ := detailOf(err, protocol.DetailHint).(string); !strings.Contains(h, "重新发放凭据") {
+		if h, _ := p12DetailOf(err, protocol.DetailHint).(string); !strings.Contains(h, "重新发放凭据") {
 			t.Fatalf("hint = %q", h)
 		}
 	}
@@ -145,7 +145,7 @@ func TestP05_RegisterFiveCases(t *testing.T) {
 	wantCode(t, err, protocol.CodeClientNameTaken)
 
 	// 无效 token 对新名字按新注册处理（AM-002 P00-09）。
-	other := e.p12MustRegister("garbage-token", protocol.ClientSource, "deploy-bot", withDisplay("部署脚本"))
+	other := e.p12MustRegister("garbage-token", protocol.ClientSource, "deploy-bot", p12WithDisplay("部署脚本"))
 	if other.State != protocol.ClientPending || other.Token == "" {
 		t.Fatalf("invalid token + new name = %+v", other)
 	}
@@ -159,7 +159,7 @@ func TestP05_RegisterFiveCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	re := e.p12MustRegister("", protocol.ClientAgent, "codex", withCode(code.Code))
+	re := e.p12MustRegister("", protocol.ClientAgent, "codex", p12WithCode(code.Code))
 	if re.ClientID != res.ClientID || re.Token == "" || re.Token == res.Token || re.CredentialGen != 2 || re.State != protocol.ClientPending {
 		t.Fatalf("reissue = %+v", re)
 	}
@@ -243,7 +243,7 @@ func TestP05_FieldValidation(t *testing.T) {
 	for _, c := range cases {
 		err := ValidateClientsRegister(&c.in)
 		wantCode(t, err, protocol.CodeBadRequest)
-		if f, _ := detailOf(err, protocol.DetailField).(string); f != c.field {
+		if f, _ := p12DetailOf(err, protocol.DetailField).(string); f != c.field {
 			t.Errorf("%+v: field = %q, want %q", c.in, f, c.field)
 		}
 	}
@@ -260,7 +260,7 @@ func TestP05_FieldValidation(t *testing.T) {
 
 func TestP06_WaitApprovalAndExpiry(t *testing.T) {
 	e := newP3(t)
-	res := e.p12MustRegister("", protocol.ClientAgent, "codex", withDisplay("Codex CLI"))
+	res := e.p12MustRegister("", protocol.ClientAgent, "codex", p12WithDisplay("Codex CLI"))
 	pending := Principal{Role: protocol.RolePending, Client: e.p12Client(res.ClientID)}
 
 	// 用户同意后，wait_approval 立即返回。
@@ -389,8 +389,8 @@ func TestP07_PendingLimitDisplayNameReserved(t *testing.T) {
 	}
 	_, err := e.p12Register("", protocol.ClientAgent, "eleventh")
 	wantCode(t, err, protocol.CodeRateLimited)
-	if ms, _ := detailOf(err, protocol.DetailRetryAfterMS).(int64); ms <= 0 {
-		t.Fatalf("retry_after_ms = %v", detailOf(err, protocol.DetailRetryAfterMS))
+	if ms, _ := p12DetailOf(err, protocol.DetailRetryAfterMS).(int64); ms <= 0 {
+		t.Fatalf("retry_after_ms = %v", p12DetailOf(err, protocol.DetailRetryAfterMS))
 	}
 	// token 匹配的重复注册、重新发放凭据不受上限影响。
 	if r := e.p12MustRegister(first.Token, protocol.ClientAgent, "agent-a"); r.ClientID != first.ClientID {
@@ -405,29 +405,29 @@ func TestP07_PendingLimitDisplayNameReserved(t *testing.T) {
 	e2 := newP3(t)
 	// display_name 与已批准客户端重复（不区分大小写）→ BAD_REQUEST(field=display_name)。
 	for _, d := range []string{"Alpha", "ALPHA", " alpha "} {
-		_, err := e2.p12Register("", protocol.ClientAgent, "alpha2", withDisplay(d))
+		_, err := e2.p12Register("", protocol.ClientAgent, "alpha2", p12WithDisplay(d))
 		wantCode(t, err, protocol.CodeBadRequest)
-		if f, _ := detailOf(err, protocol.DetailField).(string); f != "display_name" {
+		if f, _ := p12DetailOf(err, protocol.DetailField).(string); f != "display_name" {
 			t.Fatalf("field = %q", f)
 		}
 	}
 	// 缺省 display_name 等于 name，同样参与比较。
-	_, err = e2.p12Register("", protocol.ClientAgent, "beta", withDisplay("Beta"))
+	_, err = e2.p12Register("", protocol.ClientAgent, "beta", p12WithDisplay("Beta"))
 	wantCode(t, err, protocol.CodeClientNameTaken) // 名字本身已被占用，先于显示名
 	// 保留名被拒绝。
 	for _, n := range ReservedClientNames {
 		_, err := e2.p12Register("", protocol.ClientAgent, n)
 		wantCode(t, err, protocol.CodeBadRequest)
-		if f, _ := detailOf(err, protocol.DetailField).(string); f != "name" {
+		if f, _ := p12DetailOf(err, protocol.DetailField).(string); f != "name" {
 			t.Fatalf("%s: field = %q", n, f)
 		}
 	}
 	// 显示名与已接入的客户端相似时，提醒里加提示（§9.6）。
-	r := e2.p12MustRegister("", protocol.ClientAgent, "alpha-2", withDisplay("Alpha!"))
+	r := e2.p12MustRegister("", protocol.ClientAgent, "alpha-2", p12WithDisplay("Alpha!"))
 	if a := e2.p12Alert(r.ClientID); a == nil || !strings.Contains(a.Summary, "名字与已接入的 Alpha 相似") {
 		t.Fatalf("similar hint missing: %+v", a)
 	}
-	r = e2.p12MustRegister("", protocol.ClientAgent, "unrelated", withDisplay("Zed"))
+	r = e2.p12MustRegister("", protocol.ClientAgent, "unrelated", p12WithDisplay("Zed"))
 	if a := e2.p12Alert(r.ClientID); a == nil || strings.Contains(a.Summary, "相似") {
 		t.Fatalf("unexpected similar hint: %+v", a)
 	}
@@ -446,7 +446,7 @@ func TestP07_SimilarNames(t *testing.T) {
 		{"Codex", "Gemini", false},
 		{"!!!", "???", false},
 	} {
-		if got := similarClientNames(c.a, c.b); got != c.want {
+		if got := clientsSimilarNames(c.a, c.b); got != c.want {
 			t.Errorf("similar(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
 		}
 	}
@@ -472,7 +472,7 @@ func TestP08_ReissueCredentials(t *testing.T) {
 	if again := e.p12MustRegister(res.Token, protocol.ClientAgent, "codex"); again.ClientID != res.ClientID {
 		t.Fatalf("old token rejected before code use: %+v", again)
 	}
-	re := e.p12MustRegister("", protocol.ClientAgent, "codex", withCode(code.Code))
+	re := e.p12MustRegister("", protocol.ClientAgent, "codex", p12WithCode(code.Code))
 	if re.ClientID != res.ClientID || re.State != protocol.ClientApproved || re.CredentialGen != 2 || re.Token == "" {
 		t.Fatalf("reissue = %+v", re)
 	}
@@ -490,9 +490,9 @@ func TestP08_ReissueCredentials(t *testing.T) {
 	_, err = e.p12Register(res.Token, protocol.ClientAgent, "codex")
 	wantCode(t, err, protocol.CodeClientNameTaken)
 	// 码只能用一次。
-	_, err = e.p12Register("", protocol.ClientAgent, "codex", withCode(code.Code))
+	_, err = e.p12Register("", protocol.ClientAgent, "codex", p12WithCode(code.Code))
 	wantCode(t, err, protocol.CodeClientNameTaken)
-	if r, _ := detailOf(err, protocol.DetailReason).(string); r != "reissue_code_invalid" {
+	if r, _ := p12DetailOf(err, protocol.DetailReason).(string); r != "reissue_code_invalid" {
 		t.Fatalf("reason = %q", r)
 	}
 
@@ -502,14 +502,14 @@ func TestP08_ReissueCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.clk.Advance(10 * time.Minute)
-	_, err = e.p12Register("", protocol.ClientAgent, "codex", withCode(code2.Code))
+	_, err = e.p12Register("", protocol.ClientAgent, "codex", p12WithCode(code2.Code))
 	wantCode(t, err, protocol.CodeClientNameTaken)
 
 	// 新码作废旧码；5 次错误尝试后码作废。
 	c3, _ := e.p12Reissue(res.ClientID)
 	c4, _ := e.p12Reissue(res.ClientID)
 	if c3.Code != c4.Code {
-		_, err = e.p12Register("", protocol.ClientAgent, "codex", withCode(c3.Code))
+		_, err = e.p12Register("", protocol.ClientAgent, "codex", p12WithCode(c3.Code))
 		wantCode(t, err, protocol.CodeClientNameTaken)
 	}
 	wrong := "000000"
@@ -517,16 +517,16 @@ func TestP08_ReissueCredentials(t *testing.T) {
 		wrong = "000001"
 	}
 	for i := 0; i < ReissueCodeMaxFails-1; i++ { // 上面用旧码已经错了至多一次
-		_, _ = e.p12Register("", protocol.ClientAgent, "codex", withCode(wrong))
+		_, _ = e.p12Register("", protocol.ClientAgent, "codex", p12WithCode(wrong))
 	}
 	if c3.Code == c4.Code {
-		_, _ = e.p12Register("", protocol.ClientAgent, "codex", withCode(wrong))
+		_, _ = e.p12Register("", protocol.ClientAgent, "codex", p12WithCode(wrong))
 	}
-	_, err = e.p12Register("", protocol.ClientAgent, "codex", withCode(c4.Code))
+	_, err = e.p12Register("", protocol.ClientAgent, "codex", p12WithCode(c4.Code))
 	wantCode(t, err, protocol.CodeClientNameTaken)
 	// 重新生成后恢复可用。
 	c5, _ := e.p12Reissue(res.ClientID)
-	if r := e.p12MustRegister("", protocol.ClientAgent, "codex", withCode(c5.Code)); r.CredentialGen != 3 {
+	if r := e.p12MustRegister("", protocol.ClientAgent, "codex", p12WithCode(c5.Code)); r.CredentialGen != 3 {
 		t.Fatalf("after burn + reissue: %+v", r)
 	}
 
@@ -577,7 +577,7 @@ func TestP11_RemoveClient(t *testing.T) {
 		}
 		return err
 	})
-	r := e.p12MustRegister("h-alpha", protocol.ClientAgent, "alpha", withDisplay("Alpha2"))
+	r := e.p12MustRegister("h-alpha", protocol.ClientAgent, "alpha", p12WithDisplay("Alpha2"))
 	if r.ClientID == e.ids["alpha"] || r.State != protocol.ClientPending {
 		t.Fatalf("re-register = %+v", r)
 	}
@@ -647,7 +647,7 @@ func TestP12_RejectApprovedKeepsNameRejected(t *testing.T) {
 	if err := e.p12Admin(e.c.Clients.Remove, e.ids["beta"]); err != nil {
 		t.Fatal(err)
 	}
-	if r := e.p12MustRegister("", protocol.ClientAgent, "beta", withDisplay("Beta 2")); r.State != protocol.ClientPending {
+	if r := e.p12MustRegister("", protocol.ClientAgent, "beta", p12WithDisplay("Beta 2")); r.State != protocol.ClientPending {
 		t.Fatalf("after removing rejected record: %+v", r)
 	}
 
@@ -665,7 +665,7 @@ func TestP12_RejectApprovedKeepsNameRejected(t *testing.T) {
 // 同意命令行来源时建立 src_cli_<client_id>。
 func TestP12_ApproveSourceCreatesSource(t *testing.T) {
 	e := newP3(t)
-	r := e.p12MustRegister("", protocol.ClientSource, "ci", withDisplay("CI 流水线"))
+	r := e.p12MustRegister("", protocol.ClientSource, "ci", p12WithDisplay("CI 流水线"))
 	if err := e.p12Admin(e.c.Clients.Approve, r.ClientID); err != nil {
 		t.Fatal(err)
 	}
@@ -689,7 +689,7 @@ func TestP12_ApprovalIntentNotDuplicated(t *testing.T) {
 	e.p12MustRegister(r.Token, protocol.ClientAgent, "codex")
 	_, _ = e.p12Register("", protocol.ClientAgent, "codex")
 	code, _ := e.p12Reissue(r.ClientID)
-	e.p12MustRegister("", protocol.ClientAgent, "codex", withCode(code.Code))
+	e.p12MustRegister("", protocol.ClientAgent, "codex", p12WithCode(code.Code))
 	if err := e.p12Admin(e.c.Clients.Approve, r.ClientID); err != nil {
 		t.Fatal(err)
 	}
@@ -720,7 +720,7 @@ func TestP12_RejectedToken(t *testing.T) {
 	_, err := e.p12Register(r.Token, protocol.ClientAgent, "codex")
 	wantCode(t, err, protocol.CodeClientRejected)
 	// 被拒绝的 token 去注册别的名字，按新注册处理。
-	if o := e.p12MustRegister(r.Token, protocol.ClientAgent, "codex-two", withDisplay("Codex Two")); o.Token == "" {
+	if o := e.p12MustRegister(r.Token, protocol.ClientAgent, "codex-two", p12WithDisplay("Codex Two")); o.Token == "" {
 		t.Fatalf("other = %+v", o)
 	}
 	// 已拒绝的客户端调用 wait_approval（在途的等待）得到 rejected。

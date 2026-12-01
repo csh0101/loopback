@@ -35,10 +35,10 @@ const (
 	// TokenBytes 是客户端 token 的随机字节数（§17.2：CSPRNG）。
 	TokenBytes = 32
 
-	maxDisplayName   = 32 // §4.1.8 display_name 1–32 字符
-	maxLetter        = 2  // §4.1.8 letter 1–2 字符
-	maxClientVersion = 64 // Implementation-defined：client_version 规范化后截断到 64 个码点
-	maxClientIDLen   = 64
+	clientsMaxDisplayName = 32 // §4.1.8 display_name 1–32 字符
+	clientsMaxLetter      = 2  // §4.1.8 letter 1–2 字符
+	clientsMaxVersion     = 64 // Implementation-defined：client_version 规范化后截断到 64 个码点
+	clientsMaxIDLen       = 64
 )
 
 // ClientNamePattern 是客户端名字的格式（SPEC §4.1.8）。
@@ -49,8 +49,8 @@ var ReservedClientNames = []string{"manual", "feishu", "agent", "user", "system"
 
 // 时间线与活动记录文案（SPEC §5.3 T22、§9.6、§15）。
 const (
-	textClientApproved = "已同意接入"
-	textClientRejected = "已拒绝接入"
+	clientsTextApproved = "已同意接入"
+	clientsTextRejected = "已拒绝接入"
 )
 
 // RegisterPeeker 是 Clients 实现可选提供的只读分支（AM-002 P00-05：token 匹配的重复注册属于只读分支）：
@@ -60,8 +60,8 @@ type RegisterPeeker interface {
 	PeekRegister(ctx context.Context, tx store.ReadTx, presentedToken string, in *protocol.ClientsRegisterParams) (res *protocol.ClientsRegisterResult, ok bool, err error)
 }
 
-// registerInput 是规范化后的注册参数。
-type registerInput struct {
+// clientsRegisterInput 是规范化后的注册参数。
+type clientsRegisterInput struct {
 	kind          protocol.ClientKind
 	name          string
 	displayName   string
@@ -75,12 +75,12 @@ type registerInput struct {
 // name 符合 ClientNamePattern 且不是保留名；display_name（规范化后）1–32 字符；letter 1–2 字符；reissue_code 为 6 位数字。
 // 与已批准客户端的 display_name 重复属于业务检查，在 Register 里进行。
 func ValidateClientsRegister(in *protocol.ClientsRegisterParams) error {
-	_, err := normalizeRegister(in)
+	_, err := clientsNormalizeRegister(in)
 	return err
 }
 
-func normalizeRegister(in *protocol.ClientsRegisterParams) (registerInput, error) {
-	var r registerInput
+func clientsNormalizeRegister(in *protocol.ClientsRegisterParams) (clientsRegisterInput, error) {
+	var r clientsRegisterInput
 	if in == nil {
 		return r, protocol.BadRequest("name", "缺少参数")
 	}
@@ -100,23 +100,23 @@ func normalizeRegister(in *protocol.ClientsRegisterParams) (registerInput, error
 	r.kind, r.name = in.Kind, in.Name
 	r.displayName = in.Name
 	if in.DisplayName != nil {
-		d, err := checkText("display_name", *in.DisplayName, 1, maxDisplayName, false)
+		d, err := checkText("display_name", *in.DisplayName, 1, clientsMaxDisplayName, false)
 		if err != nil {
 			return r, err
 		}
 		r.displayName = d
 	}
 	if in.Letter != nil {
-		l, err := checkText("letter", *in.Letter, 1, maxLetter, false)
+		l, err := checkText("letter", *in.Letter, 1, clientsMaxLetter, false)
 		if err != nil {
 			return r, err
 		}
 		r.letter = l
 	} else {
-		r.letter = defaultClientLetter(r.displayName)
+		r.letter = clientsDefaultLetter(r.displayName)
 	}
 	if in.ClientVersion != nil {
-		r.clientVersion = NormalizeTruncate(*in.ClientVersion, maxClientVersion, true)
+		r.clientVersion = NormalizeTruncate(*in.ClientVersion, clientsMaxVersion, true)
 	}
 	if in.ReissueCode != nil {
 		c := *in.ReissueCode
@@ -128,8 +128,8 @@ func normalizeRegister(in *protocol.ClientsRegisterParams) (registerInput, error
 	return r, nil
 }
 
-// defaultClientLetter 取显示名的第一个字符（字母转大写）作为头像字母（§4.1.8 letter 缺省）。
-func defaultClientLetter(display string) string {
+// clientsDefaultLetter 取显示名的第一个字符（字母转大写）作为头像字母（§4.1.8 letter 缺省）。
+func clientsDefaultLetter(display string) string {
 	for _, r := range display {
 		return string(unicode.ToUpper(r))
 	}
@@ -146,7 +146,7 @@ func ValidateWaitApproval(in *protocol.ClientsWaitApprovalParams) error {
 
 // ValidateClientID 是 clients.approve/reject/remove/reissue 的字段级校验（SPEC §6.5.4）：client_id 非空。
 func ValidateClientID(in *protocol.ClientIDParams) error {
-	if in == nil || in.ClientID == "" || len(in.ClientID) > maxClientIDLen {
+	if in == nil || in.ClientID == "" || len(in.ClientID) > clientsMaxIDLen {
 		return protocol.BadRequest("client_id", "缺少 client_id")
 	}
 	return nil
@@ -154,28 +154,28 @@ func ValidateClientID(in *protocol.ClientIDParams) error {
 
 // ---- 实现 ----
 
-type clients struct {
+type clientsImpl struct {
 	c *Core
 
 	mu      sync.Mutex
-	waiters map[string]map[*approvalWaiter]struct{} // client_id → 等待者
-	fails   map[string]codeFails                    // client_id → 当前重新发放码的错误次数
+	waiters map[string]map[*clientsApprovalWaiter]struct{} // client_id → 等待者
+	fails   map[string]clientsCodeFails                    // client_id → 当前重新发放码的错误次数
 }
 
-type approvalWaiter struct{ ch chan struct{} }
+type clientsApprovalWaiter struct{ ch chan struct{} }
 
-type codeFails struct {
+type clientsCodeFails struct {
 	hash string
 	n    int
 }
 
-func newClientsImpl(c *Core) *clients {
-	return &clients{c: c, waiters: map[string]map[*approvalWaiter]struct{}{}, fails: map[string]codeFails{}}
+func newClientsImpl(c *Core) *clientsImpl {
+	return &clientsImpl{c: c, waiters: map[string]map[*clientsApprovalWaiter]struct{}{}, fails: map[string]clientsCodeFails{}}
 }
 
-func (k *clients) now() time.Time { return k.c.Clock.Now() }
+func (k *clientsImpl) now() time.Time { return k.c.Clock.Now() }
 
-func (k *clients) ttl() time.Duration {
+func (k *clientsImpl) ttl() time.Duration {
 	h := k.c.Config.ClientsPendingTTLHours
 	if h <= 0 {
 		h = config.Defaults().ClientsPendingTTLHours
@@ -184,19 +184,19 @@ func (k *clients) ttl() time.Duration {
 }
 
 // overdue 报告 pending 记录是否已超过 clients.pending_ttl_hours（§6.3）。
-func (k *clients) overdue(c *store.Client, now time.Time) bool {
+func (k *clientsImpl) overdue(c *store.Client, now time.Time) bool {
 	return c.State == protocol.ClientPending && !now.Before(c.CreatedAt.Add(k.ttl()))
 }
 
-func isLiveClient(c *store.Client) bool {
+func clientsIsLive(c *store.Client) bool {
 	return c != nil && (c.State == protocol.ClientPending || c.State == protocol.ClientApproved)
 }
 
-func clientTokenMatches(c *store.Client, token string) bool {
+func clientsTokenMatches(c *store.Client, token string) bool {
 	return token != "" && c.TokenHash != "" && SecretEqual(c.TokenHash, HashSecret(token))
 }
 
-func clientByName(tx store.ReadTx, name string) (*store.Client, error) {
+func clientsByName(tx store.ReadTx, name string) (*store.Client, error) {
 	c, err := tx.ClientByName(name)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil
@@ -204,7 +204,7 @@ func clientByName(tx store.ReadTx, name string) (*store.Client, error) {
 	return c, err
 }
 
-func clientByID(tx store.ReadTx, id string) (*store.Client, error) {
+func clientsByID(tx store.ReadTx, id string) (*store.Client, error) {
 	c, err := tx.Client(id)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, errNotFound()
@@ -212,7 +212,7 @@ func clientByID(tx store.ReadTx, id string) (*store.Client, error) {
 	return c, err
 }
 
-func errNameTaken(reason string) *protocol.Error {
+func clientsErrNameTaken(reason string) *protocol.Error {
 	e := protocol.NewError(protocol.CodeClientNameTaken, "名字已被占用").
 		WithDetail(protocol.DetailHint, "请用户在回环设置里对该客户端点「重新发放凭据」，再用 register --code 恢复")
 	if reason != "" {
@@ -221,18 +221,18 @@ func errNameTaken(reason string) *protocol.Error {
 	return e
 }
 
-func errClientState(s protocol.ClientState) *protocol.Error {
+func clientsErrState(s protocol.ClientState) *protocol.Error {
 	return protocol.NewError(protocol.CodeInvalidState, "").WithDetail(protocol.DetailState, string(s))
 }
 
-func clientAdmin(p Principal) error {
+func clientsAdmin(p Principal) error {
 	if p.Role == protocol.RoleUI || p.Role == SystemPrincipal.Role {
 		return nil
 	}
 	return errForbidden()
 }
 
-func clientKindLabel(k protocol.ClientKind) string {
+func clientsKindLabel(k protocol.ClientKind) string {
 	if k == protocol.ClientSource {
 		return "命令行来源"
 	}
@@ -242,12 +242,12 @@ func clientKindLabel(k protocol.ClientKind) string {
 // PeekRegister 实现 RegisterPeeker（SPEC §6.3 第 3 种情况，AM-002 P00-05、P00-22）：名字已存在（pending 或 approved）、
 // kind 相同、请求的 token 匹配、且没有带 reissue_code 时，返回当前状态与 credential_gen，不返回 token。
 // 已超过 TTL 的 pending 不走只读分支（由 Register 先改为 expired）。
-func (k *clients) PeekRegister(_ context.Context, tx store.ReadTx, presentedToken string, in *protocol.ClientsRegisterParams) (*protocol.ClientsRegisterResult, bool, error) {
+func (k *clientsImpl) PeekRegister(_ context.Context, tx store.ReadTx, presentedToken string, in *protocol.ClientsRegisterParams) (*protocol.ClientsRegisterResult, bool, error) {
 	if presentedToken == "" || in == nil || in.ReissueCode != nil {
 		return nil, false, nil
 	}
-	rec, err := clientByName(tx, in.Name)
-	if err != nil || !isLiveClient(rec) || rec.Kind != in.Kind || !clientTokenMatches(rec, presentedToken) || k.overdue(rec, k.now()) {
+	rec, err := clientsByName(tx, in.Name)
+	if err != nil || !clientsIsLive(rec) || rec.Kind != in.Kind || !clientsTokenMatches(rec, presentedToken) || k.overdue(rec, k.now()) {
 		return nil, false, err
 	}
 	return &protocol.ClientsRegisterResult{CredentialGen: rec.CredentialGen, ClientID: rec.ID, State: rec.State,
@@ -264,8 +264,8 @@ func (k *clients) PeekRegister(_ context.Context, tx store.ReadTx, presentedToke
 // 新建前先把超过 TTL 的 pending 改为 expired；同时 pending 已有 10 个时返回 RATE_LIMITED；
 // display_name 与已批准客户端重复（不区分大小写）时返回 BAD_REQUEST(field=display_name)。
 // 所有成功结果都带 credential_gen。数据库只存 token 的哈希。不走幂等缓存（§5.6）。
-func (k *clients) Register(ctx context.Context, tx store.WriteTx, presentedToken string, in *protocol.ClientsRegisterParams) (*protocol.ClientsRegisterResult, error) {
-	r, err := normalizeRegister(in)
+func (k *clientsImpl) Register(ctx context.Context, tx store.WriteTx, presentedToken string, in *protocol.ClientsRegisterParams) (*protocol.ClientsRegisterResult, error) {
+	r, err := clientsNormalizeRegister(in)
 	if err != nil {
 		return nil, err
 	}
@@ -273,22 +273,22 @@ func (k *clients) Register(ctx context.Context, tx store.WriteTx, presentedToken
 	if err := k.ExpirePending(ctx, tx, now); err != nil {
 		return nil, err
 	}
-	rec, err := clientByName(tx, r.name)
+	rec, err := clientsByName(tx, r.name)
 	if err != nil {
 		return nil, err
 	}
-	if isLiveClient(rec) {
+	if clientsIsLive(rec) {
 		if r.hasCode && rec.Kind == r.kind && k.codeValid(rec, r.reissueCode, now) {
 			return k.reissueToken(tx, rec, r, now)
 		}
-		if rec.Kind == r.kind && clientTokenMatches(rec, presentedToken) {
+		if rec.Kind == r.kind && clientsTokenMatches(rec, presentedToken) {
 			return &protocol.ClientsRegisterResult{CredentialGen: rec.CredentialGen, ClientID: rec.ID, State: rec.State}, nil
 		}
 		reason := ""
 		if r.hasCode {
 			reason = "reissue_code_invalid"
 		}
-		return nil, errNameTaken(reason)
+		return nil, clientsErrNameTaken(reason)
 	}
 	if rec != nil && rec.State == protocol.ClientRejected {
 		return nil, protocol.NewError(protocol.CodeClientRejected, "用户已拒绝这个名字接入")
@@ -318,7 +318,7 @@ func (k *clients) Register(ctx context.Context, tx store.WriteTx, presentedToken
 		ClientVersion: r.clientVersion}
 	if err := tx.InsertClient(cl); err != nil {
 		if errors.Is(err, store.ErrDuplicate) {
-			return nil, errNameTaken("")
+			return nil, clientsErrNameTaken("")
 		}
 		return nil, err
 	}
@@ -326,14 +326,14 @@ func (k *clients) Register(ctx context.Context, tx store.WriteTx, presentedToken
 		Title: cl.DisplayName + " 请求接入", Message: k.approvalMeta(cl, approved)}); err != nil {
 		return nil, err
 	}
-	if err := tx.AppendEventLog(now, fmt.Sprintf("%s 请求接入（%s）", cl.Name, clientKindLabel(cl.Kind))); err != nil {
+	if err := tx.AppendEventLog(now, fmt.Sprintf("%s 请求接入（%s）", cl.Name, clientsKindLabel(cl.Kind))); err != nil {
 		return nil, err
 	}
 	return &protocol.ClientsRegisterResult{CredentialGen: cl.CredentialGen, ClientID: cl.ID, State: cl.State, Token: token}, nil
 }
 
 // tooManyPending 构造 RATE_LIMITED：retry_after_ms 取最早一个 pending 到期的剩余时间（至少 1 秒）。
-func (k *clients) tooManyPending(pending []*store.Client, now time.Time) *protocol.Error {
+func (k *clientsImpl) tooManyPending(pending []*store.Client, now time.Time) *protocol.Error {
 	wait := k.ttl()
 	for _, p := range pending {
 		if d := p.CreatedAt.Add(k.ttl()).Sub(now); d < wait {
@@ -349,12 +349,12 @@ func (k *clients) tooManyPending(pending []*store.Client, now time.Time) *protoc
 
 // approvalMeta 是 CLIENT_APPROVAL 提醒的 meta（§9.6）：「智能体」或「命令行来源」· name · 首次出现时间；
 // display_name 与已接入的客户端相似时加「名字与已接入的 X 相似」。
-func (k *clients) approvalMeta(cl *store.Client, approved []*store.Client) string {
+func (k *clientsImpl) approvalMeta(cl *store.Client, approved []*store.Client) string {
 	loc := k.c.Clock.Location()
 	if loc == nil {
 		loc = time.UTC
 	}
-	parts := []string{clientKindLabel(cl.Kind), cl.Name, "首次出现 " + cl.CreatedAt.In(loc).Format("2006-01-02 15:04")}
+	parts := []string{clientsKindLabel(cl.Kind), cl.Name, "首次出现 " + cl.CreatedAt.In(loc).Format("2006-01-02 15:04")}
 	if x := SimilarClient(cl, approved); x != nil {
 		parts = append(parts, "名字与已接入的 "+x.DisplayName+" 相似")
 	}
@@ -371,7 +371,7 @@ func SimilarClient(cl *store.Client, others []*store.Client) *store.Client {
 		}
 		for _, a := range []string{cl.DisplayName, cl.Name} {
 			for _, b := range []string{o.DisplayName, o.Name} {
-				if similarClientNames(a, b) {
+				if clientsSimilarNames(a, b) {
 					return o
 				}
 			}
@@ -380,7 +380,7 @@ func SimilarClient(cl *store.Client, others []*store.Client) *store.Client {
 	return nil
 }
 
-func foldClientName(s string) []rune {
+func clientsFoldName(s string) []rune {
 	var out []rune
 	for _, r := range strings.ToLower(s) {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
@@ -390,8 +390,8 @@ func foldClientName(s string) []rune {
 	return out
 }
 
-func similarClientNames(a, b string) bool {
-	fa, fb := foldClientName(a), foldClientName(b)
+func clientsSimilarNames(a, b string) bool {
+	fa, fb := clientsFoldName(a), clientsFoldName(b)
 	if len(fa) == 0 || len(fb) == 0 {
 		return false
 	}
@@ -403,21 +403,21 @@ func similarClientNames(a, b string) bool {
 	case short >= 3:
 		limit = 1
 	}
-	if clAbs(len(fa)-len(fb)) > limit {
+	if clientsAbs(len(fa)-len(fb)) > limit {
 		return false
 	}
-	return clientEditDistance(fa, fb) <= limit
+	return clientsEditDistance(fa, fb) <= limit
 }
 
-func clAbs(v int) int {
+func clientsAbs(v int) int {
 	if v < 0 {
 		return -v
 	}
 	return v
 }
 
-// clientEditDistance 是 Levenshtein 距离。
-func clientEditDistance(a, b []rune) int {
+// clientsEditDistance 是 Levenshtein 距离。
+func clientsEditDistance(a, b []rune) int {
 	prev := make([]int, len(b)+1)
 	cur := make([]int, len(b)+1)
 	for j := range prev {
@@ -439,7 +439,7 @@ func clientEditDistance(a, b []rune) int {
 
 // codeValid 判断 code 是否是 rec 当前有效的重新发放码（§6.3：10 分钟有效、只能用一次），常量时间比较（CR-1）。
 // 错误尝试达到 ReissueCodeMaxFails 次后，该码作废。
-func (k *clients) codeValid(rec *store.Client, code string, now time.Time) bool {
+func (k *clientsImpl) codeValid(rec *store.Client, code string, now time.Time) bool {
 	if rec.ReissueCodeHash == nil || rec.ReissueExpiresAt == nil || !now.Before(*rec.ReissueExpiresAt) {
 		return false
 	}
@@ -448,7 +448,7 @@ func (k *clients) codeValid(rec *store.Client, code string, now time.Time) bool 
 	defer k.mu.Unlock()
 	f := k.fails[rec.ID]
 	if f.hash != hash {
-		f = codeFails{hash: hash}
+		f = clientsCodeFails{hash: hash}
 	}
 	if f.n >= ReissueCodeMaxFails {
 		return false
@@ -463,7 +463,7 @@ func (k *clients) codeValid(rec *store.Client, code string, now time.Time) bool 
 }
 
 // reissueToken 是注册的第 1 种情况：作废旧 token，签发新 token，credential_gen+1，一次性码用掉，状态不变。
-func (k *clients) reissueToken(tx store.WriteTx, rec *store.Client, r registerInput, now time.Time) (*protocol.ClientsRegisterResult, error) {
+func (k *clientsImpl) reissueToken(tx store.WriteTx, rec *store.Client, r clientsRegisterInput, now time.Time) (*protocol.ClientsRegisterResult, error) {
 	token, err := k.c.RandomToken(TokenBytes)
 	if err != nil {
 		return nil, err
@@ -485,7 +485,7 @@ func (k *clients) reissueToken(tx store.WriteTx, rec *store.Client, r registerIn
 
 // WaitApproval 实现 clients.wait_approval（SPEC §6.3）：调用方客户端的状态不是 pending 时立即返回；否则阻塞到状态变化
 // （由 OnCommit 唤醒）或 timeout_s 到期，返回当时的状态。登记等待先于读取状态，不会漏掉唤醒。
-func (k *clients) WaitApproval(ctx context.Context, p Principal, in *protocol.ClientsWaitApprovalParams) (*protocol.ClientsWaitApprovalResult, error) {
+func (k *clientsImpl) WaitApproval(ctx context.Context, p Principal, in *protocol.ClientsWaitApprovalParams) (*protocol.ClientsWaitApprovalResult, error) {
 	if err := ValidateWaitApproval(in); err != nil {
 		return nil, err
 	}
@@ -493,10 +493,10 @@ func (k *clients) WaitApproval(ctx context.Context, p Principal, in *protocol.Cl
 		return nil, errForbidden()
 	}
 	id := p.Client.ID
-	w := &approvalWaiter{ch: make(chan struct{}, 1)}
+	w := &clientsApprovalWaiter{ch: make(chan struct{}, 1)}
 	k.mu.Lock()
 	if k.waiters[id] == nil {
-		k.waiters[id] = map[*approvalWaiter]struct{}{}
+		k.waiters[id] = map[*clientsApprovalWaiter]struct{}{}
 	}
 	k.waiters[id][w] = struct{}{}
 	k.mu.Unlock()
@@ -528,7 +528,7 @@ func (k *clients) WaitApproval(ctx context.Context, p Principal, in *protocol.Cl
 	}
 }
 
-func (k *clients) readState(ctx context.Context, id string) (protocol.ClientState, error) {
+func (k *clientsImpl) readState(ctx context.Context, id string) (protocol.ClientState, error) {
 	var state protocol.ClientState
 	err := k.c.Store.Read(ctx, func(tx store.ReadTx) error {
 		c, err := tx.Client(id)
@@ -546,7 +546,7 @@ func (k *clients) readState(ctx context.Context, id string) (protocol.ClientStat
 }
 
 // OnCommit 唤醒状态可能已变化的 WaitApproval 等待者（SPEC §6.3、§18.4 同一模式）。不阻塞。
-func (k *clients) OnCommit(c store.Commit) {
+func (k *clientsImpl) OnCommit(c store.Commit) {
 	if len(c.Changes.Clients) == 0 && len(c.Changes.RemovedClients) == 0 {
 		return
 	}
@@ -566,16 +566,16 @@ func (k *clients) OnCommit(c store.Commit) {
 
 // Approve 实现 clients.approve（SPEC §6.5.4、§9.6、T22）：pending → approved；命令行来源同时建立 src_cli_<client_id>
 // （§4.1.9、§9.3）；CLIENT_APPROVAL 提醒以「已同意接入」解决。其他状态返回 INVALID_STATE。
-func (k *clients) Approve(ctx context.Context, tx store.WriteTx, p Principal, clientID string) error {
-	if err := clientAdmin(p); err != nil {
+func (k *clientsImpl) Approve(ctx context.Context, tx store.WriteTx, p Principal, clientID string) error {
+	if err := clientsAdmin(p); err != nil {
 		return err
 	}
-	cl, err := clientByID(tx, clientID)
+	cl, err := clientsByID(tx, clientID)
 	if err != nil {
 		return err
 	}
 	if cl.State != protocol.ClientPending {
-		return errClientState(cl.State)
+		return clientsErrState(cl.State)
 	}
 	now := k.now()
 	cl.State, cl.ApprovedAt = protocol.ClientApproved, &now
@@ -593,25 +593,25 @@ func (k *clients) Approve(ctx context.Context, tx store.WriteTx, p Principal, cl
 			return err
 		}
 	}
-	if err := k.c.Transitions.ResolveAlert(ctx, tx, protocol.AlertClientApproval, cl.ID, textClientApproved); err != nil {
+	if err := k.c.Transitions.ResolveAlert(ctx, tx, protocol.AlertClientApproval, cl.ID, clientsTextApproved); err != nil {
 		return err
 	}
-	return tx.AppendEventLog(now, fmt.Sprintf("已同意 %s 接入（%s）", cl.Name, clientKindLabel(cl.Kind)))
+	return tx.AppendEventLog(now, fmt.Sprintf("已同意 %s 接入（%s）", cl.Name, clientsKindLabel(cl.Kind)))
 }
 
 // Reject 实现 clients.reject（SPEC §6.5.4、§5.3 T22/T23、§17.2）：pending 或 approved → rejected，token 立即作废；
 // 用于 approved 的客户端时，效果等同移除记录（T23；命令行来源的来源标为 removed），并保留名字的拒绝状态。
 // CLIENT_APPROVAL 提醒以「已拒绝接入」解决。其他状态返回 INVALID_STATE。
-func (k *clients) Reject(ctx context.Context, tx store.WriteTx, p Principal, clientID string) error {
-	if err := clientAdmin(p); err != nil {
+func (k *clientsImpl) Reject(ctx context.Context, tx store.WriteTx, p Principal, clientID string) error {
+	if err := clientsAdmin(p); err != nil {
 		return err
 	}
-	cl, err := clientByID(tx, clientID)
+	cl, err := clientsByID(tx, clientID)
 	if err != nil {
 		return err
 	}
-	if !isLiveClient(cl) {
-		return errClientState(cl.State)
+	if !clientsIsLive(cl) {
+		return clientsErrState(cl.State)
 	}
 	now := k.now()
 	wasApproved := cl.State == protocol.ClientApproved
@@ -626,26 +626,26 @@ func (k *clients) Reject(ctx context.Context, tx store.WriteTx, p Principal, cli
 		return err
 	}
 	k.forgetCode(cl.ID)
-	if err := k.c.Transitions.ResolveAlert(ctx, tx, protocol.AlertClientApproval, cl.ID, textClientRejected); err != nil {
+	if err := k.c.Transitions.ResolveAlert(ctx, tx, protocol.AlertClientApproval, cl.ID, clientsTextRejected); err != nil {
 		return err
 	}
-	return tx.AppendEventLog(now, fmt.Sprintf("已拒绝 %s 接入（%s）", cl.Name, clientKindLabel(cl.Kind)))
+	return tx.AppendEventLog(now, fmt.Sprintf("已拒绝 %s 接入（%s）", cl.Name, clientsKindLabel(cl.Kind)))
 }
 
 // Remove 实现 clients.remove（SPEC §6.5.4、§5.3 T23、§4.1.9、§9.3、§16 F20）：记录改为 removed，名字释放，token 立即作废。
 // 已批准的智能体按 T23 处理它持有或被指派的事项并删除含它的路由；已批准的命令行来源，来源状态改为 removed、
 // 路由删除、来源提醒解决，历史事项不变。pending 的 CLIENT_APPROVAL 提醒随之解决。rejected、expired 的记录也可移除
 // （名字随之可以重新注册）；已是 removed 时返回 INVALID_STATE。
-func (k *clients) Remove(ctx context.Context, tx store.WriteTx, p Principal, clientID string) error {
-	if err := clientAdmin(p); err != nil {
+func (k *clientsImpl) Remove(ctx context.Context, tx store.WriteTx, p Principal, clientID string) error {
+	if err := clientsAdmin(p); err != nil {
 		return err
 	}
-	cl, err := clientByID(tx, clientID)
+	cl, err := clientsByID(tx, clientID)
 	if err != nil {
 		return err
 	}
 	if cl.State == protocol.ClientRemoved {
-		return errClientState(cl.State)
+		return clientsErrState(cl.State)
 	}
 	now := k.now()
 	prev := cl.State
@@ -665,11 +665,11 @@ func (k *clients) Remove(ctx context.Context, tx store.WriteTx, p Principal, cli
 			return err
 		}
 	}
-	return tx.AppendEventLog(now, fmt.Sprintf("已移除 %s 的记录（%s）", cl.Name, clientKindLabel(cl.Kind)))
+	return tx.AppendEventLog(now, fmt.Sprintf("已移除 %s 的记录（%s）", cl.Name, clientsKindLabel(cl.Kind)))
 }
 
 // detach 是已批准客户端离开时对事项、路由与来源的处理（T23、§4.1.9、§9.3）。
-func (k *clients) detach(ctx context.Context, tx store.WriteTx, cl *store.Client, now time.Time) error {
+func (k *clientsImpl) detach(ctx context.Context, tx store.WriteTx, cl *store.Client, now time.Time) error {
 	if cl.Kind == protocol.ClientAgent {
 		if err := k.c.Transitions.RemoveHolder(ctx, tx, cl.ID); err != nil {
 			return err
@@ -700,7 +700,7 @@ func (k *clients) detach(ctx context.Context, tx store.WriteTx, cl *store.Client
 	return nil
 }
 
-func (k *clients) forgetCode(id string) {
+func (k *clientsImpl) forgetCode(id string) {
 	k.mu.Lock()
 	delete(k.fails, id)
 	k.mu.Unlock()
@@ -708,18 +708,18 @@ func (k *clients) forgetCode(id string) {
 
 // Reissue 实现 clients.reissue（SPEC §6.3、§6.5.4）：为 pending 或 approved 的客户端生成 6 位一次性码，10 分钟有效，
 // 只存哈希；新码作废旧码。旧 token 在码被使用（Register 第 1 种情况）之前仍然有效。其他状态返回 INVALID_STATE。
-func (k *clients) Reissue(_ context.Context, tx store.WriteTx, p Principal, clientID string) (*protocol.CodeResult, error) {
+func (k *clientsImpl) Reissue(_ context.Context, tx store.WriteTx, p Principal, clientID string) (*protocol.CodeResult, error) {
 	if p.Role != protocol.RoleUI {
 		return nil, errForbidden()
 	}
-	cl, err := clientByID(tx, clientID)
+	cl, err := clientsByID(tx, clientID)
 	if err != nil {
 		return nil, err
 	}
-	if !isLiveClient(cl) {
-		return nil, errClientState(cl.State)
+	if !clientsIsLive(cl) {
+		return nil, clientsErrState(cl.State)
 	}
-	code, err := sixDigitCode(k.c.Rand)
+	code, err := clientsSixDigitCode(k.c.Rand)
 	if err != nil {
 		return nil, err
 	}
@@ -737,8 +737,8 @@ func (k *clients) Reissue(_ context.Context, tx store.WriteTx, p Principal, clie
 	return &protocol.CodeResult{Code: code, ExpiresAt: protocol.NewTime(exp)}, nil
 }
 
-// sixDigitCode 返回均匀分布的 6 位十进制码（CSPRNG，拒绝采样避免取模偏差，§17.2）。
-func sixDigitCode(r io.Reader) (string, error) {
+// clientsSixDigitCode 返回均匀分布的 6 位十进制码（CSPRNG，拒绝采样避免取模偏差，§17.2）。
+func clientsSixDigitCode(r io.Reader) (string, error) {
 	const limit = 4294000000 // 10^6 的整数倍，且不超过 2^32
 	var b [4]byte
 	for i := 0; i < 64; i++ {
@@ -754,7 +754,7 @@ func sixDigitCode(r io.Reader) (string, error) {
 
 // ExpirePending 把超过 clients.pending_ttl_hours 的 pending 记录改为 expired（名字释放、token 作废），
 // 并解决对应的 CLIENT_APPROVAL 提醒（SPEC §6.3、§9.6、T22）。由计时器（P10）、启动时，以及 Register 在新建前调用。
-func (k *clients) ExpirePending(ctx context.Context, tx store.WriteTx, now time.Time) error {
+func (k *clientsImpl) ExpirePending(ctx context.Context, tx store.WriteTx, now time.Time) error {
 	pending, err := tx.ListClients(store.ClientQuery{States: []protocol.ClientState{protocol.ClientPending}})
 	if err != nil {
 		return err

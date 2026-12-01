@@ -93,7 +93,7 @@ func (h *p12Harness) register(c *client, token, kind, name string, extra string)
 	return c.call(token, protocol.MethodClientsRegister, params)
 }
 
-func decodeResult[T any](t *testing.T, r protocol.Response) T {
+func p12DecodeResult[T any](t *testing.T, r protocol.Response) T {
 	t.Helper()
 	var out T
 	if !r.OK {
@@ -148,14 +148,14 @@ func TestP05_RegisterOverSocket(t *testing.T) {
 		t.Fatal("validation errors advanced the cursor")
 	}
 
-	res := decodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", `,"display_name":"Codex","client_version":"1.2.3"`))
+	res := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", `,"display_name":"Codex","client_version":"1.2.3"`))
 	if res.State != protocol.ClientPending || res.Token == "" || res.CredentialGen != 1 || res.Cursor == 0 {
 		t.Fatalf("register = %+v", res)
 	}
 	// token 匹配：只读分支，不返回 token，cursor 不前进。
 	cur := h.cursor()
 	r := h.register(c, res.Token, "agent", "codex", "")
-	again := decodeResult[protocol.ClientsRegisterResult](t, r)
+	again := p12DecodeResult[protocol.ClientsRegisterResult](t, r)
 	if again.Token != "" || again.ClientID != res.ClientID || again.CredentialGen != 1 || again.Cursor != cur || h.cursor() != cur {
 		t.Fatalf("idempotent register = %+v (cursor %d → %d)", again, cur, h.cursor())
 	}
@@ -165,7 +165,7 @@ func TestP05_RegisterOverSocket(t *testing.T) {
 	// 注册响应不进幂等缓存：带 request_id 重发不会重放第一次的结果（第二次按“名字已存在、没带 token”处理）。
 	c2 := h.dial()
 	r1 := h.register(c2, "", "source", "ci", `,"request_id":"same-id"`)
-	first := decodeResult[protocol.ClientsRegisterResult](t, r1)
+	first := p12DecodeResult[protocol.ClientsRegisterResult](t, r1)
 	mustCode(t, h.register(c2, "", "source", "ci", `,"request_id":"same-id"`), protocol.CodeClientNameTaken)
 	var n int
 	_ = h.st.Read(context.Background(), func(tx store.ReadTx) error {
@@ -187,7 +187,7 @@ func TestP05_RegisterOverSocket(t *testing.T) {
 func TestP06_PendingTokenAndWaitApproval(t *testing.T) {
 	h := newP12Harness(t)
 	c := h.dial()
-	res := decodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", ""))
+	res := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", ""))
 	// pending 的 token 调用业务方法 → CLIENT_PENDING_APPROVAL；UI 方法同样（pending 优先于 FORBIDDEN）。
 	mustCode(t, c.call(res.Token, protocol.MethodTasksList, `{}`), protocol.CodeClientPendingApproval)
 	mustCode(t, c.call(res.Token, protocol.MethodClientsApprove, `{"client_id":"`+res.ClientID+`"}`), protocol.CodeClientPendingApproval)
@@ -207,20 +207,20 @@ func TestP06_PendingTokenAndWaitApproval(t *testing.T) {
 		t.Fatalf("approve: %+v", r.Error)
 	}
 	r := <-got
-	if wr := decodeResult[protocol.ClientsWaitApprovalResult](t, r); wr.State != protocol.ClientApproved {
+	if wr := p12DecodeResult[protocol.ClientsWaitApprovalResult](t, r); wr.State != protocol.ClientApproved {
 		t.Fatalf("wait = %+v", wr)
 	}
 	if time.Since(start) > 2*time.Second {
 		t.Fatal("wait_approval returned late")
 	}
 	// 同意后 token 成为 agent 身份：wait_approval 立即返回 approved；UI 方法得到 FORBIDDEN。
-	if wr := decodeResult[protocol.ClientsWaitApprovalResult](t, c.call(res.Token, protocol.MethodClientsWaitApproval, `{"timeout_s":0}`)); wr.State != protocol.ClientApproved {
+	if wr := p12DecodeResult[protocol.ClientsWaitApprovalResult](t, c.call(res.Token, protocol.MethodClientsWaitApproval, `{"timeout_s":0}`)); wr.State != protocol.ClientApproved {
 		t.Fatalf("approved wait = %+v", wr)
 	}
 	mustCode(t, c.call(res.Token, protocol.MethodClientsReissue, `{"client_id":"`+res.ClientID+`"}`), protocol.CodeForbidden)
 
 	// 超过 TTL 后变为 expired：在途的等待返回 expired，token 作废，名字释放。
-	p := decodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "slowpoke", ""))
+	p := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "slowpoke", ""))
 	go func() { got <- h.dial().call(p.Token, protocol.MethodClientsWaitApproval, `{"timeout_s":4}`) }()
 	time.Sleep(100 * time.Millisecond)
 	h.clk.Advance(24 * time.Hour)
@@ -229,11 +229,11 @@ func TestP06_PendingTokenAndWaitApproval(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if wr := decodeResult[protocol.ClientsWaitApprovalResult](t, <-got); wr.State != protocol.ClientExpired {
+	if wr := p12DecodeResult[protocol.ClientsWaitApprovalResult](t, <-got); wr.State != protocol.ClientExpired {
 		t.Fatalf("wait after expiry = %+v", wr)
 	}
 	mustCode(t, c.call(p.Token, protocol.MethodClientsWaitApproval, `{"timeout_s":0}`), protocol.CodeUnauthenticated)
-	if nr := decodeResult[protocol.ClientsRegisterResult](t, h.register(c, p.Token, "agent", "slowpoke", "")); nr.ClientID == p.ClientID {
+	if nr := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, p.Token, "agent", "slowpoke", "")); nr.ClientID == p.ClientID {
 		t.Fatalf("name not released: %+v", nr)
 	}
 }
@@ -242,7 +242,7 @@ func TestP07_LimitsOverSocket(t *testing.T) {
 	h := newP12Harness(t)
 	c := h.dial()
 	for i := 0; i < core.MaxPendingClients; i++ {
-		decodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "agent-"+string(rune('a'+i)), ""))
+		p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "agent-"+string(rune('a'+i)), ""))
 	}
 	r := h.register(c, "", "agent", "eleventh", "")
 	mustCode(t, r, protocol.CodeRateLimited)
@@ -252,7 +252,7 @@ func TestP07_LimitsOverSocket(t *testing.T) {
 
 	h2 := newP12Harness(t)
 	c2 := h2.dial()
-	a := decodeResult[protocol.ClientsRegisterResult](t, h2.register(c2, "", "agent", "codex", `,"display_name":"Codex"`))
+	a := p12DecodeResult[protocol.ClientsRegisterResult](t, h2.register(c2, "", "agent", "codex", `,"display_name":"Codex"`))
 	if r := h2.adminCall(protocol.MethodClientsApprove, a.ClientID); !r.OK {
 		t.Fatal(r.Error)
 	}
@@ -269,11 +269,11 @@ func TestP07_LimitsOverSocket(t *testing.T) {
 func TestP08_ReissueOverSocket(t *testing.T) {
 	h := newP12Harness(t)
 	c := h.dial()
-	res := decodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", ""))
+	res := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", ""))
 	if r := h.adminCall(protocol.MethodClientsApprove, res.ClientID); !r.OK {
 		t.Fatal(r.Error)
 	}
-	code := decodeResult[protocol.CodeResult](t, h.adminCall(protocol.MethodClientsReissue, res.ClientID))
+	code := p12DecodeResult[protocol.CodeResult](t, h.adminCall(protocol.MethodClientsReissue, res.ClientID))
 	if len(code.Code) != 6 || code.Cursor == 0 {
 		t.Fatalf("reissue = %+v", code)
 	}
@@ -281,8 +281,8 @@ func TestP08_ReissueOverSocket(t *testing.T) {
 	h.asUI()
 	ui := h.dial()
 	p := `{"client_id":"` + res.ClientID + `","request_id":"rq-1"}`
-	k1 := decodeResult[protocol.CodeResult](t, ui.call(uiToken, protocol.MethodClientsReissue, p))
-	k2 := decodeResult[protocol.CodeResult](t, ui.call(uiToken, protocol.MethodClientsReissue, p))
+	k1 := p12DecodeResult[protocol.CodeResult](t, ui.call(uiToken, protocol.MethodClientsReissue, p))
+	k2 := p12DecodeResult[protocol.CodeResult](t, ui.call(uiToken, protocol.MethodClientsReissue, p))
 	h.asCLI()
 	_ = h.st.Read(context.Background(), func(tx store.ReadTx) error {
 		if rec, err := tx.Idempotency("ui", "rq-1"); err == nil && rec != nil {
@@ -293,7 +293,7 @@ func TestP08_ReissueOverSocket(t *testing.T) {
 	if k1.Code != k2.Code {
 		mustCode(t, h.register(c, "", "agent", "codex", `,"reissue_code":"`+k1.Code+`"`), protocol.CodeClientNameTaken)
 	}
-	nr := decodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", `,"reissue_code":"`+k2.Code+`"`))
+	nr := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", `,"reissue_code":"`+k2.Code+`"`))
 	if nr.ClientID != res.ClientID || nr.CredentialGen != 2 || nr.Token == "" || nr.State != protocol.ClientApproved {
 		t.Fatalf("register with code = %+v", nr)
 	}
@@ -304,7 +304,7 @@ func TestP08_ReissueOverSocket(t *testing.T) {
 	mustCode(t, h.register(c, "", "agent", "codex", `,"reissue_code":"`+k2.Code+`"`), protocol.CodeClientNameTaken)
 	mustCode(t, h.register(c, "", "agent", "codex", `,"reissue_code":"12ab56"`), protocol.CodeBadRequest)
 	// 10 分钟后失效。
-	k3 := decodeResult[protocol.CodeResult](t, h.adminCall(protocol.MethodClientsReissue, res.ClientID))
+	k3 := p12DecodeResult[protocol.CodeResult](t, h.adminCall(protocol.MethodClientsReissue, res.ClientID))
 	h.clk.Advance(10*time.Minute + time.Second)
 	mustCode(t, h.register(c, "", "agent", "codex", `,"reissue_code":"`+k3.Code+`"`), protocol.CodeClientNameTaken)
 	// 不存在的客户端、缺少 client_id。
@@ -315,7 +315,7 @@ func TestP08_ReissueOverSocket(t *testing.T) {
 func TestP11_RemovedTokenUnauthenticated(t *testing.T) {
 	h := newP12Harness(t)
 	c := h.dial()
-	res := decodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", ""))
+	res := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", ""))
 	if r := h.adminCall(protocol.MethodClientsApprove, res.ClientID); !r.OK {
 		t.Fatal(r.Error)
 	}
@@ -330,11 +330,11 @@ func TestP11_RemovedTokenUnauthenticated(t *testing.T) {
 	mustCode(t, c.call(res.Token, protocol.MethodClientsWaitApproval, `{"timeout_s":0}`), protocol.CodeUnauthenticated)
 	mustCode(t, c.call(res.Token, protocol.MethodTasksList, `{}`), protocol.CodeUnauthenticated)
 	mustCode(t, c.call(res.Token, protocol.MethodHello, helloParams), "")
-	st := decodeResult[protocol.StatusResult](t, c.call(res.Token, protocol.MethodStatus, `{}`))
+	st := p12DecodeResult[protocol.StatusResult](t, c.call(res.Token, protocol.MethodStatus, `{}`))
 	if st.Agents != nil {
 		t.Fatalf("removed token got authenticated status: %+v", st)
 	}
-	nr := decodeResult[protocol.ClientsRegisterResult](t, h.register(c, res.Token, "agent", "codex", ""))
+	nr := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, res.Token, "agent", "codex", ""))
 	if nr.ClientID == res.ClientID || nr.Token == "" {
 		t.Fatalf("re-register = %+v", nr)
 	}
@@ -345,7 +345,7 @@ func TestP11_RemovedTokenUnauthenticated(t *testing.T) {
 func TestP12_RejectedTokenOverSocket(t *testing.T) {
 	h := newP12Harness(t)
 	c := h.dial()
-	res := decodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "evil", ""))
+	res := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "evil", ""))
 	if r := h.adminCall(protocol.MethodClientsReject, res.ClientID); !r.OK {
 		t.Fatal(r.Error)
 	}
@@ -358,7 +358,7 @@ func TestP12_RejectedTokenOverSocket(t *testing.T) {
 	mustCode(t, h.adminCall(protocol.MethodClientsReject, res.ClientID), protocol.CodeInvalidState)
 
 	// 拒绝已批准的客户端：token 立即作废，名字保持拒绝。
-	a := decodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "source", "ci", ""))
+	a := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "source", "ci", ""))
 	if r := h.adminCall(protocol.MethodClientsApprove, a.ClientID); !r.OK {
 		t.Fatal(r.Error)
 	}
@@ -374,7 +374,7 @@ func TestP12_RejectedTokenOverSocket(t *testing.T) {
 func TestP12_AdminMethodsPermissions(t *testing.T) {
 	h := newP12Harness(t)
 	c := h.dial()
-	ag := decodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", ""))
+	ag := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", ""))
 	if r := h.adminCall(protocol.MethodClientsApprove, ag.ClientID); !r.OK {
 		t.Fatal(r.Error)
 	}
