@@ -231,6 +231,12 @@ func TestUsageErrors(t *testing.T) {
 		{"tasks", "track", "--title", "--summary=o"},
 		{"tasks", "next", "--resume-template=codex", "--session-id=ok", "--cwd=."},
 		{"tasks", "next", "--resume-template=cindy", "--session-id=bad id"},
+		// AM-025（§8.3）：claude-code、codex 的 session_id 不能以 - 开头；等号写法能绕过参数解析，必须在这里拒绝。
+		{"tasks", "next", "--resume-template=claude-code", "--session-id=-abc", "--cwd=/tmp"},
+		{"tasks", "next", "--resume-template=codex", "--session-id=-abc", "--cwd=/tmp"},
+		{"tasks", "claim", "7", "--resume-template=claude-code", "--session-id=-abc", "--cwd=/tmp"},
+		{"tasks", "track", "--title=自登记", "--resume-template=codex", "--session-id=-abc", "--cwd=/tmp"},
+		{"tasks", "next", "--resume-template", "claude-code", "--session-id", "-abc", "--cwd", "/tmp"}, // 以 - 开头的值不能用空格传入
 	} {
 		exit, stdout, stderr := run(t, e, args...)
 		if exit != protocol.ExitUsage || firstLine(stderr) != "error: BAD_REQUEST" || stdout != "" {
@@ -249,6 +255,32 @@ func TestUsageErrors(t *testing.T) {
 	}
 	if exit != protocol.ExitUsage || json.Unmarshal([]byte(stdout), &doc) != nil || doc.Error.Code != "BAD_REQUEST" {
 		t.Fatalf("--json：exit=%d stdout=%q", exit, stdout)
+	}
+}
+
+// TestI2_AM025_ResumeLeadingDash 覆盖 §8.3（AM-025）的合法对照：cindy 的会话链接允许 session_id 以 - 开头，
+// claude-code、codex 用不以 - 开头的会话 ID 时照常发出 RPC。
+func TestI2_AM025_ResumeLeadingDash(t *testing.T) {
+	srv := newServer(t, func(r record) reply {
+		return reply{result: protocol.TaskLeaseResult{Task: sampleTask("task_012", 1), Lease: "LEASE-abc", MutationResult: protocol.MutationResult{Cursor: 87}}}
+	})
+	for _, args := range [][]string{
+		{"tasks", "next", "--resume-template=cindy", "--session-id=-c1"},
+		{"tasks", "next", "--resume-template=claude-code", "--session-id=s-1", "--cwd=/tmp"},
+	} {
+		exit, _, stderr := run(t, srv.env(t), args...)
+		if exit != 0 {
+			t.Fatalf("%v: exit=%d %s", args, exit, stderr)
+		}
+	}
+	reqs := srv.methods(protocol.MethodTasksClaim)
+	if len(reqs) != 2 {
+		t.Fatalf("claim 次数 = %d", len(reqs))
+	}
+	for i, want := range []string{"-c1", "s-1"} {
+		if got := param[protocol.Resume](t, reqs[i], "resume").SessionID; got != want {
+			t.Errorf("第 %d 个请求的 resume.session_id = %q, want %q", i, got, want)
+		}
 	}
 }
 

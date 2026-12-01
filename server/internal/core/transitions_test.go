@@ -2441,6 +2441,11 @@ func TestValidate_ClaimAndSnooze(t *testing.T) {
 		{&protocol.TasksClaimParams{Next: &tr, WaitS: func() *int { v := 301; return &v }()}, "wait_s"},
 		{&protocol.TasksClaimParams{TaskID: sp("1"), Resume: &protocol.Resume{Template: "vim", SessionID: "x"}}, "resume"},
 		{&protocol.TasksClaimParams{TaskID: sp("1"), Resume: &protocol.Resume{Template: protocol.ResumeCindy, SessionID: "abc:1"}}, ""},
+		// AM-025（§8.3）：claude-code、codex 的 session_id 作为命令行参数，不能以 - 开头；cindy 是会话链接，不受此限。
+		{&protocol.TasksClaimParams{TaskID: sp("1"), Resume: &protocol.Resume{Template: protocol.ResumeClaudeCode, SessionID: "-abc", Cwd: sp("/tmp")}}, "resume"},
+		{&protocol.TasksClaimParams{TaskID: sp("1"), Resume: &protocol.Resume{Template: protocol.ResumeCodex, SessionID: "-abc", Cwd: sp("/tmp")}}, "resume"},
+		{&protocol.TasksClaimParams{TaskID: sp("1"), Resume: &protocol.Resume{Template: protocol.ResumeCindy, SessionID: "-abc"}}, ""},
+		{&protocol.TasksClaimParams{TaskID: sp("1"), Resume: &protocol.Resume{Template: protocol.ResumeClaudeCode, SessionID: "abc-1", Cwd: sp("/tmp")}}, ""},
 	}
 	for i, c := range cases {
 		err := ValidateTransitionParams(c.p)
@@ -2453,6 +2458,25 @@ func TestValidate_ClaimAndSnooze(t *testing.T) {
 		var pe *protocol.Error
 		if !errors.As(err, &pe) || pe.Details[protocol.DetailField] != c.field {
 			t.Errorf("case %d: err = %v, want field %s", i, err, c.field)
+		}
+	}
+	// tasks.track 走同一个 ValidateResume：codex 的 session_id 以 - 开头同样被拒绝。
+	for i, in := range []*protocol.TasksTrackParams{
+		{Title: "自登记", Resume: &protocol.Resume{Template: protocol.ResumeCodex, SessionID: "-abc", Cwd: sp("/tmp")}},
+		{Title: "自登记", Resume: &protocol.Resume{Template: protocol.ResumeClaudeCode, SessionID: "-abc", Cwd: sp("/tmp")}},
+	} {
+		err := ValidateTransitionParams(in)
+		var pe *protocol.Error
+		if !errors.As(err, &pe) || pe.Code != protocol.CodeBadRequest || pe.Details[protocol.DetailField] != "resume" {
+			t.Errorf("track case %d: err = %v, want BAD_REQUEST field=resume", i, err)
+		}
+	}
+	for _, in := range []*protocol.TasksTrackParams{
+		{Title: "自登记", Resume: &protocol.Resume{Template: protocol.ResumeCindy, SessionID: "-abc"}},
+		{Title: "自登记", Resume: &protocol.Resume{Template: protocol.ResumeCodex, SessionID: "abc-1", Cwd: sp("/tmp")}},
+	} {
+		if err := ValidateTransitionParams(in); err != nil {
+			t.Errorf("track %+v: %v", in.Resume, err)
 		}
 	}
 	e.clk.SetWall(time.Date(2026, 12, 1, 19, 50, 0, 0, time.UTC))

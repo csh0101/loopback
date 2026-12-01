@@ -4,9 +4,8 @@
 #   - internal/core 只依赖 protocol、store、config；
 #   - internal/sources/* 不依赖 rpc；
 #   - internal/cli（含子包）只依赖 protocol、config、skilltext；
-#   - 只有 internal/store 可以直接导入 SQLite 驱动或 database/sql；
-#   - internal/slice（第 0b 波临时实现）只能被 server/e2e 导入。
-# 依赖按传递闭包（go list .Deps）检查，数据库与 slice 的直接导入也检查测试文件。
+#   - 只有 internal/store 可以直接导入 SQLite 驱动或 database/sql。
+# 依赖按传递闭包（go list .Deps）检查，数据库的直接导入也检查测试文件。
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT/server"
@@ -44,8 +43,6 @@ while IFS='|' read -r pkg imports deps; do
     case $i in
       modernc.org/sqlite*|database/sql|database/sql/*|github.com/mattn/go-sqlite3*)
         case $rel in internal/store|internal/store/*) ;; *) violate "$rel 直接导入了 ${i}（只有 internal/store 可以打开 SQLite）" ;; esac ;;
-      "$MOD"/internal/slice)
-        case $rel in e2e|e2e/*) ;; *) violate "$rel 导入了 internal/slice（只给 server/e2e 使用）" ;; esac ;;
     esac
   done
 done < "$listing"

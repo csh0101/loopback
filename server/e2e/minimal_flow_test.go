@@ -1,173 +1,318 @@
 package e2e
 
 import (
-	"bufio"
 	"bytes"
-	"encoding/json"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
-	"net"
+	"github.com/csh0101/loopback/server/internal/protocol"
+	"github.com/csh0101/loopback/server/internal/rpc"
+	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
-	"time"
-
-	"github.com/csh0101/loopback/server/internal/config"
-	"github.com/csh0101/loopback/server/internal/protocol"
-	"github.com/csh0101/loopback/server/internal/rpc"
-	"github.com/csh0101/loopback/server/internal/slice"
 )
 
-// conn 是测试用的 NDJSON 客户端：每个请求一行，按顺序读回一行（§6.1、§6.2）。
-type conn struct {
-	t   *testing.T
-	c   net.Conn
-	r   *bufio.Reader
-	seq int
-}
-
-func dial(t *testing.T, path string) *conn {
-	t.Helper()
-	c, err := net.Dial("unix", path)
-	if err != nil {
-		t.Fatalf("dial: %v", err)
-	}
-	t.Cleanup(func() { c.Close() })
-	return &conn{t: t, c: c, r: bufio.NewReader(c)}
-}
-
-func (c *conn) raw(line []byte) protocol.Response {
-	c.t.Helper()
-	_ = c.c.SetDeadline(time.Now().Add(5 * time.Second))
-	if _, err := c.c.Write(append(line, '\n')); err != nil {
-		c.t.Fatalf("write: %v", err)
-	}
-	out, err := c.r.ReadBytes('\n')
-	if err != nil {
-		c.t.Fatalf("read: %v", err)
-	}
-	var resp protocol.Response
-	dec := json.NewDecoder(bytes.NewReader(out))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&resp); err != nil {
-		c.t.Fatalf("bad envelope %s: %v", out, err)
-	}
-	if resp.V != protocol.Version {
-		c.t.Fatalf("envelope v=%d", resp.V)
-	}
-	return resp
-}
-
-// call 发请求；成功时把 result 严格解析进 out（方法的冻结结果类型），失败时返回 *protocol.Error。
-func (c *conn) call(token string, method protocol.Method, params any, out any) *protocol.Error {
-	c.t.Helper()
-	c.seq++
-	id := fmt.Sprintf("t-%d", c.seq)
-	b, err := json.Marshal(protocol.Request{V: protocol.Version, ID: id, Method: method, Token: token, Params: mustJSON(c.t, params)})
-	if err != nil {
-		c.t.Fatal(err)
-	}
-	resp := c.raw(b)
-	if resp.ID != id {
-		c.t.Fatalf("%s: response id %q, want %q", method, resp.ID, id)
-	}
-	if !resp.OK {
-		if resp.Error == nil || resp.Error.Retryable != resp.Error.Code.Retryable() {
-			c.t.Fatalf("%s: malformed error %+v", method, resp.Error)
+// The frozen dispatcher must preserve the outbound key even though §9.7 owns its replay,
+// and it must distinguish §6.5 absent fields from legitimate false, zero and null.
+func TestDispatchParameterContract(t *testing.T) {
+	for _, test := range []struct {
+		method protocol.Method
+		raw    string
+		field  string
+	}{
+		{protocol.MethodArtifactsBegin, `{"task_id":"1","lease":"x","name":"a","size":0,"sha256":"x"}`, "exec_bit"},
+		{protocol.MethodArtifactsChunk, `{"upload_id":"u","lease":"x","data":"a"}`, "offset"},
+		{protocol.MethodItemsAssign, `{"item_id":"1","expected_version":1}`, "client_id"},
+		{protocol.MethodItemsAssign, `{"item_id":"1","expected_version":null,"client_id":null}`, "expected_version"},
+		{protocol.MethodItemsReplySource, `{"text":"x","item_id":"1"}`, "request_id"},
+		{protocol.MethodTasksList, `{"scope":null}`, "scope"},
+		{protocol.MethodStatus, `null`, "params"},
+	} {
+		_, _, err := rpc.DecodeParams(protocol.LookupMethod(test.method), []byte(test.raw))
+		if pe := rpc.ToProtocolError(err); pe == nil || pe.Code != protocol.CodeBadRequest || pe.Details["field"] != test.field {
+			t.Errorf("%s %s: expected BAD_REQUEST(%s), got %v", test.method, test.raw, test.field, pe)
 		}
-		return resp.Error
 	}
-	info := protocol.LookupMethod(method)
-	typed := info.NewResult()
-	if err := protocol.DecodeWire(resp.Result, typed); err != nil {
-		c.t.Fatalf("%s: result does not match frozen type: %v (%s)", method, err, resp.Result)
-	}
-	if out != nil {
-		if reflect.TypeOf(out) != reflect.TypeOf(typed) {
-			c.t.Fatalf("%s: out is %T, frozen result type is %T", method, out, typed)
-		}
-		reflect.ValueOf(out).Elem().Set(reflect.ValueOf(typed).Elem())
-	}
-	return nil
-}
-
-func (c *conn) mustOK(token string, method protocol.Method, params any, out any) {
-	c.t.Helper()
-	if e := c.call(token, method, params, out); e != nil {
-		c.t.Fatalf("%s: unexpected error %s: %s %v", method, e.Code, e.Message, e.Details)
+	_, rid, err := rpc.DecodeParams(protocol.LookupMethod(protocol.MethodItemsReplySource), []byte(`{"request_id":"键","REQUEST_ID":"unknown","text":"x","item_id":"1"}`))
+	if err != nil || rid != "键" {
+		t.Fatalf("outbound key = %q, err %v", rid, err)
 	}
 }
 
-func (c *conn) mustErr(token string, method protocol.Method, params any, code protocol.ErrorCode) *protocol.Error {
-	c.t.Helper()
-	e := c.call(token, method, params, nil)
-	if e == nil || e.Code != code {
-		c.t.Fatalf("%s: want %s, got %+v", method, code, e)
-	}
-	return e
+func i2Version(ui *conn, id string) *int64 { v := i2Item(ui, id).Version; return &v }
+func i2Action(ui *conn, id string, m protocol.Method) protocol.UndoResult {
+	ui.t.Helper()
+	var r protocol.UndoResult
+	ui.mustOK("", m, protocol.ItemActionParams{ItemID: id, ExpectedVersion: i2Version(ui, id)}, &r)
+	return r
 }
-
-func mustJSON(t *testing.T, v any) json.RawMessage {
-	t.Helper()
-	if v == nil {
-		return nil
-	}
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
+func i2Next(s *i2Sys) protocol.TaskLeaseResult {
+	s.t.Helper()
+	var r protocol.TaskLeaseResult
+	s.ctlJSON(&r, "--agent", "worker", "tasks", "next", "--wait", "3")
+	return r
 }
-
-// TestMinimalFlow 是附录 E 第 0b 波的最小流程：
-// register(agent) → UI approve → register(source) → approve → items.push → tasks.claim → tasks.submit → items.accept。
-func TestMinimalFlow(t *testing.T) {
-	base := t.TempDir()
-	sockDir, err := os.MkdirTemp("/tmp", "lb-e2e-") // 保持 socket 路径短于 104 字节
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(sockDir) })
-	t.Setenv(config.EnvDataDir, filepath.Join(base, "data"))
-	t.Setenv(config.EnvSocket, filepath.Join(sockDir, "s.sock"))
-	t.Setenv(config.EnvConfigDir, filepath.Join(base, "config"))
-
-	srv, err := slice.Start(slice.Options{DataDir: os.Getenv(config.EnvDataDir), Socket: os.Getenv(config.EnvSocket)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { srv.Close() })
-
-	// 方法登记表：slice 用到的每个方法都在冻结表和归属表里。
-	for _, mi := range protocol.Methods {
-		if _, ok := srv.Registry().Lookup(mi.Name); ok {
-			if _, owned := rpc.Owners[mi.Name]; !owned {
-				t.Errorf("%s has no owner in rpc.Owners", mi.Name)
+func i2Held(s *i2Sys, r protocol.TaskLeaseResult, out any, cmd string, args ...string) {
+	s.t.Helper()
+	s.ctlJSON(out, append([]string{"--agent", "worker", "--lease", r.Lease, "tasks", cmd, r.Task.ID}, args...)...)
+}
+func i2Assigned(ui *conn, client, title string) string {
+	ui.t.Helper()
+	id, _ := i2Create(ui, title, protocol.AssignTo{Kind: protocol.AssignToAgent, ClientID: &client})
+	return id
+}
+func TestE2E01Registration(t *testing.T) {
+	s := i2Start(t)
+	ui := s.ui()
+	sub := s.subscribe()
+	for _, n := range []string{"worker", "denied"} {
+		p := s.ctlAsync("--json", "register", "--agent", n, "--wait", "15")
+		var id string
+		sub.waitFor("pending registration", func() bool {
+			for _, c := range sub.clients {
+				if c.Name == n {
+					id = c.ID
+					return true
+				}
 			}
+			return false
+		})
+		m := protocol.MethodClientsApprove
+		if n == "denied" {
+			m = protocol.MethodClientsReject
+		}
+		ui.mustOK("", m, protocol.ClientIDParams{ClientID: id}, nil)
+		o := p.wait(t)
+		cr := s.credential(n)
+		if cr.ClientID != id || cr.Token == "" {
+			t.Fatal("missing credential")
+		}
+		if n == "denied" {
+			if o.Code != 3 {
+				t.Fatal("rejection exit", o.Code)
+			}
+			s.raw().mustErr(cr.Token, protocol.MethodTasksList, protocol.TasksListParams{}, protocol.CodeUnauthenticated)
+			continue
+		}
+		if o.Code != 0 {
+			t.Fatal(o.Stderr)
+		}
+		var code protocol.CodeResult
+		ui.mustOK("", protocol.MethodClientsReissue, protocol.ClientIDParams{ClientID: id}, &code)
+		if err := os.Remove(filepath.Join(s.d.Config, protocol.CredentialsFileName)); err != nil {
+			t.Fatal(err)
+		}
+		s.ctlJSON(nil, "--agent", n, "register", "--code", code.Code)
+		if s.credential(n).CredentialGen != cr.CredentialGen+1 {
+			t.Fatal("generation did not advance")
+		}
+		s.raw().mustErr(cr.Token, protocol.MethodTasksList, protocol.TasksListParams{}, protocol.CodeUnauthenticated)
+	}
+}
+func TestE2E02MinimalFlow(t *testing.T) {
+	s := i2Start(t)
+	ui := s.ui()
+	a := s.agent(ui, "worker")
+	id := i2Assigned(ui, a, "交付")
+	sub := s.subscribe()
+	sub.consistent(ui, id)
+	r := i2Next(s)
+	if r.Task.ID != id || r.Task.State != protocol.StateInProgress {
+		t.Fatal("claim")
+	}
+	sub.consistent(ui, id)
+	i2Held(s, r, nil, "plan", "--step", "第一步", "--step", "第二步")
+	sub.consistent(ui, id)
+	i2Held(s, r, nil, "progress", "--step", "0", "--text", "开始")
+	sub.consistent(ui, id)
+	if v := i2Item(ui, id); len(v.Plan) != 2 || v.Plan[0].Index != 0 || v.Plan[0].Status != protocol.StepDoing {
+		t.Fatal("step zero")
+	}
+	var ask protocol.TaskResult
+	i2Held(s, r, &ask, "ask", "--question", "颜色？")
+	sub.consistent(ui, id)
+	ui.mustOK("", protocol.MethodItemsAnswer, protocol.ItemsAnswerParams{ItemID: id, Text: "蓝", ExpectedVersion: i2Version(ui, id)}, nil)
+	var wr protocol.TasksWaitResult
+	s.ctlJSON(&wr, "--agent", "worker", "tasks", "wait", "--task", id, "--lease", r.Lease, "--after", fmt.Sprint(ask.Cursor), "--timeout", "3")
+	if wr.Reason != protocol.WaitAnswered || wr.Task == nil || len(wr.Task.Exchanges) != 1 || wr.Task.Exchanges[0].Answer == nil || *wr.Task.Exchanges[0].Answer != "蓝" {
+		t.Fatal("answer")
+	}
+	sub.consistent(ui, id)
+	path := i2Artifact(s, ui, r)
+	if n, err := unix.Getxattr(path, "com.apple.quarantine", nil); err != nil || n == 0 {
+		t.Fatal("quarantine", err)
+	}
+	sub.consistent(ui, id)
+	s.raw().mustErr(s.credential("worker").Token, protocol.MethodItemsAccept, protocol.ItemActionParams{ItemID: id, ExpectedVersion: i2Version(ui, id)}, protocol.CodeForbidden)
+	i2Action(ui, id, protocol.MethodItemsAccept)
+	sub.consistent(ui, id)
+	v := i2Item(ui, id)
+	tl := i2Timeline(v)
+	if v.State != protocol.StateDone || len(tl) == 0 || tl[len(tl)-1] != protocol.TLItemAccepted {
+		t.Fatal("accept", tl)
+	}
+	for _, kind := range []protocol.TimelineType{protocol.TLTaskClaimed, protocol.TLTaskPlanSet, protocol.TLTaskAsked, protocol.TLTaskAnswered, protocol.TLTaskSubmitted} {
+		if !slices.Contains(tl, kind) {
+			t.Fatal("timeline missing", kind)
 		}
 	}
+}
+func i2Artifact(s *i2Sys, ui *conn, r protocol.TaskLeaseResult) string {
+	s.t.Helper()
+	input := filepath.Join(s.d.Home, "result.txt")
+	data := bytes.Repeat([]byte("chunk\n"), 2400)
+	if err := os.WriteFile(input, data, 0600); err != nil {
+		s.t.Fatal(err)
+	}
+	i2Held(s, r, nil, "submit", "--summary", "已完成", "--artifact", input)
+	v := i2Item(ui, r.Task.ID)
+	if v.State != protocol.StateAwaitingReview || len(v.Submissions) != 1 || len(v.Submissions[0].Artifacts) != 1 {
+		s.t.Fatal("missing artifact")
+	}
+	var ar protocol.ItemsArtifactPathResult
+	ui.mustOK("", protocol.MethodItemsArtifactPath, protocol.ItemsArtifactPathParams{ArtifactID: v.Submissions[0].Artifacts[0].ID}, &ar)
+	b, err := os.ReadFile(ar.Path)
+	if err != nil || !bytes.Equal(b, data) {
+		s.t.Fatal("artifact bytes", err)
+	}
+	st, err := os.Stat(ar.Path)
+	if err != nil || st.Mode().Perm() != 0400 {
+		s.t.Fatal("artifact permissions", err)
+	}
+	return ar.Path
+}
+func TestE2E03Rework(t *testing.T) {
+	s := i2Start(t)
+	ui := s.ui()
+	id := i2Assigned(ui, s.agent(ui, "worker"), "返工")
+	r := i2Next(s)
+	i2Held(s, r, nil, "submit", "--summary", "第一版")
+	ui.mustOK("", protocol.MethodItemsReject, protocol.ItemsRejectParams{ItemID: id, Feedback: "请补测", ExpectedVersion: i2Version(ui, id)}, nil)
+	r = i2Next(s)
+	if r.Task.ID != id || r.Task.ReworkFeedback == nil || *r.Task.ReworkFeedback != "请补测" || r.Task.PreviousSubmission == nil || r.Task.PreviousSubmission.Summary != "第一版" {
+		t.Fatal("missing rework history")
+	}
+	i2Held(s, r, nil, "submit", "--summary", "第二版")
+	if v := i2Item(ui, id); len(v.Submissions) != 2 || v.State != protocol.StateAwaitingReview {
+		t.Fatal("second round")
+	}
+}
+func TestE2E04Undo(t *testing.T) {
+	s := i2Start(t)
+	ui := s.ui()
+	id := i2Assigned(ui, s.agent(ui, "worker"), "撤销")
+	r := i2Next(s)
+	undo := func(res protocol.UndoResult) {
+		ui.mustOK("", protocol.MethodItemsUndo, protocol.ItemsUndoParams{UndoToken: res.UndoToken}, nil)
+	}
+	// Leave a committed upload unattached so the two undo paths must distinguish it.
+	data := []byte("orphan test")
+	token := s.credential("worker").Token
+	agent := s.raw()
+	var upload protocol.ArtifactsBeginResult
+	agent.mustOK(token, protocol.MethodArtifactsBegin, protocol.ArtifactsBeginParams{TaskID: id, Lease: r.Lease, Name: "orphan.txt", Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}, &upload)
+	agent.mustOK(token, protocol.MethodArtifactsChunk, protocol.ArtifactsChunkParams{UploadID: upload.UploadID, Lease: r.Lease, Data: base64.StdEncoding.EncodeToString(data)}, nil)
+	agent.mustOK(token, protocol.MethodArtifactsCommit, protocol.ArtifactsCommitParams{UploadID: upload.UploadID, Lease: r.Lease}, nil)
+	artifactState := func() string {
+		return strings.TrimSpace(string(i2Query(s, filepath.Join(s.d.Data, "loopback.db"), "SELECT state FROM artifacts")))
+	}
+	released := i2Action(ui, id, protocol.MethodItemsRelease)
+	if artifactState() != "orphaned" {
+		t.Fatal("release did not orphan artifact")
+	}
+	undo(released)
+	if artifactState() != "committed" {
+		t.Fatal("undo did not restore artifact", artifactState())
+	}
+	var wr protocol.TasksWaitResult
+	s.ctlJSON(&wr, "--agent", "worker", "tasks", "wait", "--task", id, "--lease", r.Lease, "--after", fmt.Sprint(released.Cursor), "--timeout", "3")
+	if wr.Reason != protocol.WaitRestored {
+		t.Fatal(wr.Reason)
+	}
+	i2Held(s, r, nil, "progress", "--text", "继续")
+	i2Action(ui, id, protocol.MethodItemsRelease)
+	undo(i2Action(ui, id, protocol.MethodItemsDismiss))
+	if v := i2Item(ui, id); v.State != protocol.StatePending || v.Holder != nil {
+		t.Fatal("dismiss undo revived holder")
+	}
+	if artifactState() != "orphaned" {
+		t.Fatal("undo of dismissal revived orphaned artifact")
+	}
+	var pause protocol.UndoResult
+	ui.mustOK("", protocol.MethodServiceSetAccepting, protocol.ServiceSetAcceptingParams{Accepting: protocol.Ptr(false)}, &pause)
+	if accept := ui.status().Accepting; accept == nil || *accept {
+		t.Fatal("service not paused")
+	}
+	undo(pause)
+	if accept := ui.status().Accepting; accept == nil || !*accept {
+		t.Fatal("accepting")
+	}
+}
+func TestE2E05Source(t *testing.T) {
+	s := i2Start(t)
+	ui := s.ui()
+	a := s.agent(ui, "worker")
+	src := protocol.SourceIDCLIPrefix + s.source(ui, "bot")
+	args := []string{"--source", "bot", "items", "push", "--ref", "one", "--title", "test"}
+	var first, second protocol.ItemsPushResult
+	s.ctlJSON(&first, args...)
+	s.ctlJSON(&second, args...)
+	if !second.Deduplicated || second.ItemID != first.ItemID {
+		t.Fatal("deduplication")
+	}
+	s.ctlFail(7, "NO_TASK_AVAILABLE", "--agent", "worker", "tasks", "next")
+	ui.mustOK("", protocol.MethodRoutesAdd, protocol.RouteParams{SourceID: src, ClientID: a}, nil)
+	if i2Next(s).Task.ID != first.ItemID {
+		t.Fatal("routing")
+	}
+	sub := s.subscribe()
+	for _, status := range []string{"auth_failed", "ok"} {
+		s.ctlJSON(nil, "--source", "bot", "sources", "report", "--status", status)
+		sub.waitFor(status, func() bool {
+			if sub.sources[src].Status != status {
+				return false
+			}
+			for _, v := range sub.items {
+				if v.Alert != nil && v.Alert.Code == protocol.AlertSourceAuth && v.Alert.SubjectID == src {
+					return status == "auth_failed" && v.State == protocol.StateAlertOpen || status == "ok" && v.State == protocol.StateResolved
+				}
+			}
+			return false
+		})
+	}
+	ui.mustOK("", protocol.MethodSourcesPause, protocol.SourcesPauseParams{SourceID: src, Paused: protocol.Ptr(true)}, nil)
+	o := s.ctl("--source", "bot", "items", "push", "--ref", "two", "--title", "paused")
+	if o.errCode() != "SOURCE_PAUSED" {
+		t.Fatal(o.Stderr)
+	}
+	ui.mustOK("", protocol.MethodSourcesRemove, protocol.SourceIDParams{SourceID: src}, nil)
+}
+func TestE2E10Bidi(t *testing.T) {
+	s := i2Start(t)
+	ui := s.ui()
+	var reg struct {
+		ClientID string `json:"client_id"`
+	}
+	s.ctlJSON(&reg, "--agent", "worker", "register", "--display-name", "测\u202e试")
+	sub := s.subscribe()
+	sub.waitFor("display name", func() bool { return sub.clients[reg.ClientID].DisplayName == "测试" })
+	id, _ := i2Create(ui, "标\u2069题", protocol.AssignTo{Kind: protocol.AssignToSelf})
+	if i2Item(ui, id).Title != "标题" {
+		t.Fatal("title")
+	}
+}
+
+func TestMinimalFlow(t *testing.T) {
+	s := i2Start(t)
+	ui := s.ui()
+	c := s.raw()
 	if missing, extra := rpc.OwnersMissing(); len(missing)+len(extra) > 0 {
-		t.Errorf("rpc.Owners mismatch: missing %v extra %v", missing, extra)
+		t.Fatal("method owners", missing, extra)
 	}
-
-	// §6.1：socket 0600，目录 0700。
-	if st, err := os.Stat(os.Getenv(config.EnvSocket)); err != nil {
-		t.Fatal(err)
-	} else if st.Mode().Perm() != 0o600 || st.Mode()&os.ModeSocket == 0 {
-		t.Errorf("socket mode: %v %v", st.Mode(), err)
-	}
-	if st, err := os.Stat(sockDir); err != nil {
-		t.Fatal(err)
-	} else if st.Mode().Perm() != 0o700 {
-		t.Errorf("socket dir mode: %v %v", st.Mode(), err)
-	}
-	uiTokenBytes, err := os.ReadFile(filepath.Join(os.Getenv(config.EnvDataDir), config.UITokenFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ui := string(uiTokenBytes)
-
-	c := dial(t, os.Getenv(config.EnvSocket))
 	var lastCursor int64
 	checkCursor := func(cur int64) {
 		t.Helper()
@@ -214,7 +359,7 @@ func TestMinimalFlow(t *testing.T) {
 
 	// 2. 测试 UI 身份同意。
 	var mr protocol.MutationResult
-	c.mustOK(ui, protocol.MethodClientsApprove, protocol.ClientIDParams{MutationParams: protocol.MutationParams{RequestID: "ui-1"}, ClientID: agentID}, &mr)
+	ui.mustOK("", protocol.MethodClientsApprove, protocol.ClientIDParams{MutationParams: protocol.MutationParams{RequestID: "ui-1"}, ClientID: agentID}, &mr)
 	checkCursor(mr.Cursor)
 	// 带匹配 token 再注册：返回当前状态（幂等，§6.3）。
 	c.mustOK(agentTok, protocol.MethodClientsRegister, protocol.ClientsRegisterParams{Kind: protocol.ClientAgent, Name: "cindy"}, &reg)
@@ -225,7 +370,7 @@ func TestMinimalFlow(t *testing.T) {
 	// 3. 命令行来源注册并同意。
 	c.mustOK("", protocol.MethodClientsRegister, protocol.ClientsRegisterParams{Kind: protocol.ClientSource, Name: "ci-bot"}, &reg)
 	srcTok, srcID := reg.Token, reg.ClientID
-	c.mustOK(ui, protocol.MethodClientsApprove, protocol.ClientIDParams{ClientID: srcID}, &mr)
+	ui.mustOK("", protocol.MethodClientsApprove, protocol.ClientIDParams{ClientID: srcID}, &mr)
 	checkCursor(mr.Cursor)
 
 	// 4. 投递事项（第三方，指派给 cindy）；权限矩阵：智能体不能 push。
@@ -234,19 +379,22 @@ func TestMinimalFlow(t *testing.T) {
 		Title: "构建失败：main #1234", Assign: protocol.Ptr("cindy")}
 	var pushed protocol.ItemsPushResult
 	c.mustOK(srcTok, protocol.MethodItemsPush, push, &pushed)
-	if pushed.ItemID != "task_001" || pushed.Deduplicated {
+	if pushed.ItemID == "" || pushed.Deduplicated {
 		t.Fatalf("push: %+v", pushed)
 	}
 	checkCursor(pushed.Cursor)
+	id := pushed.ItemID
+	short := strings.TrimLeft(strings.TrimPrefix(id, "task_"), "0")
+	push.RequestID = "op1-2"
 	c.mustOK(srcTok, protocol.MethodItemsPush, push, &pushed)
-	if pushed.ItemID != "task_001" || !pushed.Deduplicated {
+	if pushed.ItemID != id || !pushed.Deduplicated {
 		t.Fatalf("dedupe: %+v", pushed)
 	}
 
 	// 5. 领取（编号用非规范写法 "1"，返回规范形式）。
 	var claimed protocol.TaskLeaseResult
-	c.mustOK(agentTok, protocol.MethodTasksClaim, protocol.TasksClaimParams{TaskID: protocol.Ptr("1")}, &claimed)
-	if claimed.Task.ID != "task_001" || claimed.Task.State != protocol.StateInProgress || !claimed.Task.HeldByMe ||
+	c.mustOK(agentTok, protocol.MethodTasksClaim, protocol.TasksClaimParams{TaskID: protocol.Ptr(short)}, &claimed)
+	if claimed.Task.ID != id || claimed.Task.State != protocol.StateInProgress || !claimed.Task.HeldByMe ||
 		claimed.Lease == "" || claimed.Task.Assignee == nil || *claimed.Task.Assignee != "cindy" ||
 		claimed.Task.Origin.Trust != protocol.TrustThirdParty || len(claimed.Task.UntrustedFields) == 0 {
 		t.Fatalf("claim: %+v", claimed)
@@ -254,15 +402,15 @@ func TestMinimalFlow(t *testing.T) {
 	checkCursor(claimed.Cursor)
 	lease := claimed.Lease
 	var replay protocol.TaskLeaseResult
-	c.mustOK(agentTok, protocol.MethodTasksClaim, protocol.TasksClaimParams{TaskID: protocol.Ptr("1"), Lease: &lease}, &replay)
-	if replay.Lease != lease || replay.Cursor != claimed.Cursor {
+	c.mustOK(agentTok, protocol.MethodTasksClaim, protocol.TasksClaimParams{TaskID: protocol.Ptr(short), Lease: &lease}, &replay)
+	if replay.Lease != lease || !reflect.DeepEqual(replay.Task, claimed.Task) {
 		t.Fatal("same holder and lease should return original lease without changing the task")
 	}
 
-	c.mustErr(agentTok, protocol.MethodTasksClaim, protocol.TasksClaimParams{TaskID: protocol.Ptr("task_001")}, protocol.CodeTaskAlreadyClaimed)
+	c.mustErr(agentTok, protocol.MethodTasksClaim, protocol.TasksClaimParams{TaskID: protocol.Ptr(id)}, protocol.CodeTaskAlreadyClaimed)
 
 	// 6. 提交：缺租约 → BAD_REQUEST(field=lease)；错租约 → TASK_NOT_HELD(unknown_lease)；正确 → awaiting_review。
-	sub := protocol.TasksSubmitParams{TaskID: "task_001", Summary: "已修复 3 个失败的测试"}
+	sub := protocol.TasksSubmitParams{TaskID: id, Summary: "已修复 3 个失败的测试"}
 	if e := c.mustErr(agentTok, protocol.MethodTasksSubmit, sub, protocol.CodeBadRequest); e.Details[protocol.DetailField] != "lease" {
 		t.Fatalf("missing lease details: %v", e.Details)
 	}
@@ -282,28 +430,28 @@ func TestMinimalFlow(t *testing.T) {
 	}
 
 	// 7. 验收：智能体不能闭环（I-1）；过期 version → VERSION_CONFLICT；正确 version → done。
-	c.mustErr(agentTok, protocol.MethodItemsAccept, protocol.ItemActionParams{ItemID: "task_001", ExpectedVersion: protocol.Ptr[int64](1)}, protocol.CodeForbidden)
+	c.mustErr(agentTok, protocol.MethodItemsAccept, protocol.ItemActionParams{ItemID: id, ExpectedVersion: protocol.Ptr[int64](1)}, protocol.CodeForbidden)
 	var got protocol.ItemsGetResult
-	c.mustOK(ui, protocol.MethodItemsGet, protocol.ItemsGetParams{ItemID: "task_001"}, &got)
+	ui.mustOK("", protocol.MethodItemsGet, protocol.ItemsGetParams{ItemID: id}, &got)
 	if got.Item.State != protocol.StateAwaitingReview || got.Item.Group != protocol.GroupNeed || got.Item.Executor == nil ||
 		got.Item.Executor.ID != agentID || len(got.Item.Submissions) != 1 {
 		t.Fatalf("item before accept: %+v", got.Item)
 	}
-	c.mustErr(ui, protocol.MethodItemsAccept, protocol.ItemActionParams{ItemID: "task_001", ExpectedVersion: protocol.Ptr(got.Item.Version - 1)}, protocol.CodeVersionConflict)
-	if e := c.mustErr(ui, protocol.MethodItemsAccept, protocol.ItemActionParams{ItemID: "task_001"}, protocol.CodeBadRequest); e.Details[protocol.DetailField] != "expected_version" {
+	ui.mustErr("", protocol.MethodItemsAccept, protocol.ItemActionParams{ItemID: id, ExpectedVersion: protocol.Ptr(got.Item.Version - 1)}, protocol.CodeVersionConflict)
+	if e := ui.mustErr("", protocol.MethodItemsAccept, protocol.ItemActionParams{ItemID: id}, protocol.CodeBadRequest); e.Details[protocol.DetailField] != "expected_version" {
 		t.Fatalf("missing expected_version: %v", e.Details)
 	}
-	if e := c.mustErr(ui, protocol.MethodItemsAccept, protocol.ItemActionParams{ExpectedVersion: protocol.Ptr[int64](1)}, protocol.CodeBadRequest); e.Details[protocol.DetailField] != "item_id" {
+	if e := ui.mustErr("", protocol.MethodItemsAccept, protocol.ItemActionParams{ExpectedVersion: protocol.Ptr[int64](1)}, protocol.CodeBadRequest); e.Details[protocol.DetailField] != "item_id" {
 		t.Fatalf("validator: %v", e.Details)
 	}
 	var undo protocol.UndoResult
-	c.mustOK(ui, protocol.MethodItemsAccept, protocol.ItemActionParams{MutationParams: protocol.MutationParams{RequestID: "ui-9"},
-		ItemID: "task_001", ExpectedVersion: protocol.Ptr(got.Item.Version)}, &undo)
+	ui.mustOK("", protocol.MethodItemsAccept, protocol.ItemActionParams{MutationParams: protocol.MutationParams{RequestID: "ui-9"},
+		ItemID: id, ExpectedVersion: protocol.Ptr(got.Item.Version)}, &undo)
 	if undo.UndoToken == "" {
 		t.Fatal("accept must return undo_token")
 	}
 	checkCursor(undo.Cursor)
-	c.mustOK(ui, protocol.MethodItemsGet, protocol.ItemsGetParams{ItemID: "task_1"}, &got)
+	ui.mustOK("", protocol.MethodItemsGet, protocol.ItemsGetParams{ItemID: "task_" + short}, &got)
 	wantTimeline := []protocol.TimelineType{protocol.TLItemCreated, protocol.TLItemQueued, protocol.TLTaskClaimed, protocol.TLTaskSubmitted, protocol.TLItemAwaitingReview, protocol.TLItemAccepted}
 	if got.Item.Timeline == nil || len(*got.Item.Timeline) != len(wantTimeline) {
 		t.Fatal("missing item history")
@@ -323,32 +471,5 @@ func TestMinimalFlow(t *testing.T) {
 		if protocol.ExitCodeFor(code) == protocol.ExitOK {
 			t.Errorf("%s maps to exit 0", code)
 		}
-	}
-}
-
-// The frozen dispatcher must preserve the outbound key even though §9.7 owns its replay,
-// and it must distinguish §6.5 absent fields from legitimate false, zero and null.
-func TestDispatchParameterContract(t *testing.T) {
-	for _, test := range []struct {
-		method protocol.Method
-		raw    string
-		field  string
-	}{
-		{protocol.MethodArtifactsBegin, `{"task_id":"1","lease":"x","name":"a","size":0,"sha256":"x"}`, "exec_bit"},
-		{protocol.MethodArtifactsChunk, `{"upload_id":"u","lease":"x","data":"a"}`, "offset"},
-		{protocol.MethodItemsAssign, `{"item_id":"1","expected_version":1}`, "client_id"},
-		{protocol.MethodItemsAssign, `{"item_id":"1","expected_version":null,"client_id":null}`, "expected_version"},
-		{protocol.MethodItemsReplySource, `{"text":"x","item_id":"1"}`, "request_id"},
-		{protocol.MethodTasksList, `{"scope":null}`, "scope"},
-		{protocol.MethodStatus, `null`, "params"},
-	} {
-		_, _, err := rpc.DecodeParams(protocol.LookupMethod(test.method), []byte(test.raw))
-		if pe := rpc.ToProtocolError(err); pe == nil || pe.Code != protocol.CodeBadRequest || pe.Details["field"] != test.field {
-			t.Errorf("%s %s: expected BAD_REQUEST(%s), got %v", test.method, test.raw, test.field, pe)
-		}
-	}
-	_, rid, err := rpc.DecodeParams(protocol.LookupMethod(protocol.MethodItemsReplySource), []byte(`{"request_id":"键","REQUEST_ID":"unknown","text":"x","item_id":"1"}`))
-	if err != nil || rid != "键" {
-		t.Fatalf("outbound key = %q, err %v", rid, err)
 	}
 }

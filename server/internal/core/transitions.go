@@ -56,8 +56,9 @@ func errNotEligible() *protocol.Error { return protocol.NewError(protocol.CodeNo
 var sessionIDRe = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 
 // ValidateResume 按 SPEC §8.3 校验 resume：template 为 cindy、claude-code、codex 之一；session_id 匹配
-// ^[A-Za-z0-9._:-]{1,128}$；claude-code、codex 的 cwd 必须是已存在的绝对路径目录且不含控制字符。
-// 不通过返回 BAD_REQUEST(field=resume)。nil 合法。
+// ^[A-Za-z0-9._:-]{1,128}$；claude-code、codex 的 session_id 还不能以 - 开头（App 把它作为参数传给
+// `claude --resume <id>`、`codex resume <id>`，前导短横线会被当成选项；cindy 是会话链接，不受此限），
+// cwd 必须是已存在的绝对路径目录且不含控制字符。不通过返回 BAD_REQUEST(field=resume)。nil 合法。
 func ValidateResume(r *protocol.Resume) error {
 	if r == nil {
 		return nil
@@ -76,6 +77,9 @@ func ValidateResume(r *protocol.Resume) error {
 			return bad
 		}
 		return nil
+	}
+	if r.SessionID[0] == '-' { // 长度已由 sessionIDRe 保证至少为 1
+		return bad
 	}
 	if r.Cwd == nil || *r.Cwd == "" || !filepath.IsAbs(*r.Cwd) || hasControl(*r.Cwd) {
 		return bad

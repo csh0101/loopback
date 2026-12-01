@@ -31,8 +31,9 @@ func (t *timeline) Append(_ context.Context, tx store.WriteTx, item *store.Item,
 // Ellipsis 是截断时追加的省略号，计入长度（SPEC §4.2 第 4 步）。
 const Ellipsis = "…"
 
-// NormalizeText 按 SPEC §4.2 规范化文本：firstLine 为 true 时先切出第一行；去掉 C0/C1 控制字符，
-// 换行替换为空格；连续空白合并为一个空格并去掉首尾空白。不截断（截断见 TruncateRunes）。
+// NormalizeText 按 SPEC §4.2 规范化文本：firstLine 为 true 时先切出第一行；去掉 C0/C1 控制字符
+// 与 Unicode Bidi_Control 双向控制符（AM-022），换行替换为空格；连续空白合并为一个空格并去掉首尾空白。
+// 不截断（截断见 TruncateRunes）。
 func NormalizeText(s string, firstLine bool) string {
 	if firstLine {
 		if i := strings.IndexAny(s, "\r\n"); i >= 0 {
@@ -43,12 +44,11 @@ func NormalizeText(s string, firstLine bool) string {
 	b.Grow(len(s))
 	space := false
 	for _, r := range s {
-
 		if r == '\n' || r == '\r' || r == '\t' || unicode.IsSpace(r) {
 			space = true
 			continue
 		}
-		if r < 0x20 || (r >= 0x7f && r <= 0x9f) {
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || unicode.Is(unicode.Bidi_Control, r) {
 			continue
 		}
 		if space && b.Len() > 0 {

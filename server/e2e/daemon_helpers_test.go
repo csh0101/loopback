@@ -26,6 +26,9 @@ import (
 // daemonBin 是 TestMain 编译出的 loopbackd。
 var daemonBin string
 
+// i2CtlBin 是 TestMain 编译出的 loopbackctl；i2RelayBin 是放在假 Loopback.app 里的 UI 中继（I2）。
+var i2CtlBin, i2RelayBin string
+
 func TestMain(m *testing.M) { os.Exit(runE2E(m)) }
 
 func runE2E(m *testing.M) int {
@@ -41,10 +44,22 @@ func runE2E(m *testing.M) int {
 		return 1
 	}
 	daemonBin = filepath.Join(dir, "loopbackd")
-	cmd := exec.Command(goBin, "build", "-o", daemonBin, "github.com/csh0101/loopback/server/cmd/loopbackd")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "编译 loopbackd 失败：%v\n%s", err, out)
+	i2CtlBin = filepath.Join(dir, "loopbackctl")
+	i2RelayBin, err = i2MakeUIBundle(dir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 1
+	}
+	for _, b := range []struct{ out, pkg string }{
+		{daemonBin, "github.com/csh0101/loopback/server/cmd/loopbackd"},
+		{i2CtlBin, "github.com/csh0101/loopback/server/cmd/loopbackctl"},
+		{i2RelayBin, "github.com/csh0101/loopback/server/e2e/i2uirelay"},
+	} {
+		cmd := exec.Command(goBin, "build", "-o", b.out, b.pkg)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "编译 %s 失败：%v\n%s", b.pkg, err, out)
+			return 1
+		}
 	}
 	return m.Run()
 }
