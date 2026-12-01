@@ -60,15 +60,21 @@ final class AppShell {
         if installer != nil { loginItems.registerOnFirstLaunch() }
         env.openSettings = { [weak self] section, sourceID in self?.openSettings(section, sourceID: sourceID) }
         env.closeSettings = { [weak self] in self?.settings?.close() }
+        env.openPopover = { [weak self] in
+            guard let self else { return }
+            self.popover.show(from: self.status.anchorView)
+        }
         env.closePopover = { [weak self] in self?.popover.close() }
         env.startService = { [weak self] in self?.manageService(userRequested: true) }
         ShellRuntime.shared.openLoginItems = { [loginItems] in loginItems.openSettings() }
         ShellRuntime.shared.reinstallService = { [weak self] in self?.manageService(userRequested: true, force: true) }
         observe()
+        // UNUserNotificationCenter 的 delegate 必须在 applicationDidFinishLaunching 返回前设置，
+        // 否则通知点击冷启动可能丢失响应（§12.1、AM-032）。
+        NotificationBridge.start(env: env)
         guard pathsValid else { return }
         Task {
             if installer != nil { await performServiceOperation(userRequested: false) }
-            NotificationBridge.start(env: env)
             await env.client.start()
         }
     }

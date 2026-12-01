@@ -74,6 +74,8 @@ final class AppEnvironment {
     var openSettings: (SettingsSection, String?) -> Void = { _, _ in }
     /// 关闭设置窗口；外壳会按 §11.9 重新打开 Popover。
     var closeSettings: () -> Void = {}
+    /// 打开 Popover（通知点击时）。由外壳赋值；重复调用应安全。
+    var openPopover: () -> Void = {}
     /// 收起 Popover（例如执行「回到 X」之后）。由外壳赋值。
     var closePopover: () -> Void = {}
     /// 横幅里的「启动服务」：启动或重新加载后台服务（§3.6、§11.2）。由外壳赋值。

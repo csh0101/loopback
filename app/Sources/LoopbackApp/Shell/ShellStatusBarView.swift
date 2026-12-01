@@ -9,7 +9,7 @@ struct ShellStatusBarView: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             HStack {
                 Button(action: openArchive) { Image(systemName: "tray") }
-                    .accessibilityLabel("已闭环事项").help("已闭环事项")
+                    .accessibilityLabel("查看已闭环事项").help("已闭环事项")
                 Spacer()
                 if env.model.connection.isConnected {
                     let warnings = StatusBarPresentation.warnings(serviceAccepting: env.model.service?.accepting,

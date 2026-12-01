@@ -364,3 +364,13 @@
 | 来源精确定位 | `AppEnvironment.openSettings` 改为 `(SettingsSection, String?) -> Void`，第二个参数是可选 source_id；`settingsSourceID` 给 P19 定位卡片。P18 的来源警告与重新授权传入事项的来源 ID，普通设置入口传 nil。 |
 | 跨窗口提示条 | `AppEnvironment.toasts` 持有唯一 `AppToastCenter`；Popover 使用这份状态，P19 设置窗口与 P20 屏幕浮层也读取它。动作仍为 `.undo(token)` / `.view(item)`，由 P18 经 `toastAction` 执行；查看时先关闭设置，再回到 Popover 详情。 |
 | 提示条位置 | 外壳维护 `isPopoverOpen` / `isSettingsOpen`；P20 仅在两个窗口都未打开时显示屏幕右上浮层。`closeSettings` 用于跨窗口「查看」。 |
+
+## 主控裁决（AM-032，2026-12-01，P20 实现回报）
+
+| 事项 | 裁决 | 落地 |
+|---|---|---|
+| 通知点击时两个窗口都未打开，无法展示事项详情 | 同意增加接缝 | `AppEnvironment.openPopover` 由外壳赋值为显示 Popover；P20 的通知点击在两个窗口都未开时调用，再经 `toastAction(.view)` 进入详情。 |
+| UN delegate 在服务启动 Task 内注册过晚 | 确认并修正 | `NotificationBridge.start(env:)` 移到 AppShell.start 的同步路径，在 applicationDidFinishLaunching 返回前注册。 |
+| macOS 没有 `hiddenPreviewsBodyPlaceholder` | 接受平台事实 | §12.1 改为不在类别中启用隐藏预览时的标题/副标题，占位由系统决定；不声称能自定义「回环有新事项」。 |
+| 通知权限被拒绝时是否 ack | 同意 ack | 用户明确关闭系统通知后不再反复重推；应用内提示条照常显示，§12.1 已写明。 |
+| 状态栏与 Popover 的 VoiceOver 标签 | 修正 | 状态栏归档按钮改为「查看已闭环事项」；Popover 承载视图增加「回环」标签，P20 的无障碍目录同步。 |

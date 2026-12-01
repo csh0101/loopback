@@ -47,9 +47,8 @@ final class NotificationRuntime {
 
 /// 通知点击后打开对应事项（§12.1「用户点击通知时打开对应事项的详情页」）。
 ///
-/// 只用 AM-031 的现有接缝：`env.toastAction(.view(id))` 让 Popover 进入该事项的详情，设置窗口开着时
-/// 先关掉它（外壳随后按 §11.9 重新打开 Popover）。两个窗口都没开时，现有接缝没有办法让 Popover 出现
-/// （没有 `openPopover`），已作为变更申请提出；接缝落地后只需在 `.item` 分支多调一次。
+/// 使用 AM-031/032 接缝：`env.toastAction(.view(id))` 让 Popover 进入该事项的详情，设置窗口开着时
+/// 先关掉它（外壳随后按 §11.9 重新打开 Popover）；两个窗口都没开时由 `openPopover` 主动显示。
 @MainActor
 enum NotificationClickRouter {
     static var activateApp: @MainActor () -> Void = { NSApp.activate(ignoringOtherApps: true) }
@@ -58,6 +57,7 @@ enum NotificationClickRouter {
         switch target {
         case .item(let id):
             activateApp()
+            if !env.isPopoverOpen && !env.isSettingsOpen { env.openPopover() }
             Task { await env.toastAction(.view(id)) }
         case .settings:
             activateApp()
