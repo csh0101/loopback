@@ -763,5 +763,7 @@ extension PopoverController {
                 self.view(id)
             }
         }
+        // AM-034：外壳的 Esc 监听经此交给 handleKey(.escape)，由导航状态决定逐层返回还是收起。
+        env.popoverEscape = { [weak self] in self?.handleKey(.escape) ?? false }
     }
 }

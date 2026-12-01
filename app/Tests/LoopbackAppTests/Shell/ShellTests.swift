@@ -195,3 +195,93 @@ extension ShellTests {
         #expect(window.standardWindowButton(.closeButton)?.accessibilityLabel() == "关闭设置窗口")
     }
 }
+
+@MainActor
+private func makeShellEnvironment() -> AppEnvironment {
+    let model = LoopbackModel()
+    let paths = LoopbackPaths(dataDir: "/test/data", socketPath: "/test/socket", uiTokenPath: "/test/token")
+    return AppEnvironment(model: model, client: LoopbackAppClient(options: .init(paths: paths, clientVersion: "2"), model: model))
+}
+
+/// 不显示的离屏窗口，只用来给 Esc 事件一个 windowNumber。
+@MainActor
+private func offscreenWindow() -> NSWindow {
+    NSWindow(contentRect: NSRect(x: 0, y: 0, width: 372, height: 424), styleMask: [.borderless], backing: .buffered, defer: false)
+}
+
+@MainActor
+private func keyDown(_ keyCode: UInt16, in window: NSWindow) -> NSEvent {
+    NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                     context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: keyCode)!
+}
+
+extension ShellTests {
+    @Test("RI1 Esc 监听只把 Popover 窗口的 Esc 交给 popoverEscape，消费了才吞掉，外壳自己不收起（AM-034）")
+    @MainActor func escapeRouting() {
+        _ = NSApplication.shared
+        let env = makeShellEnvironment()
+        let controller = ShellPopoverController(env: env)
+        let window = offscreenWindow()
+        window.contentView = controller.hostingView
+        let elsewhere = offscreenWindow()
+        var asked = 0
+        var consumed = true
+        env.popoverEscape = { asked += 1; return consumed }
+
+        // P18 消费（退一层或收起）：事件吞掉，不再像以前那样由外壳直接 close。
+        #expect(controller.handleKeyDown(keyDown(ShellPopoverController.escapeKeyCode, in: window)) == nil)
+        #expect(asked == 1)
+        // P18 没接上或没消费：原样放行给响应链（SwiftUI onExitCommand 或 NSPopover 自己的处理）。
+        consumed = false
+        let escape = keyDown(ShellPopoverController.escapeKeyCode, in: window)
+        #expect(controller.handleKeyDown(escape) === escape)
+        #expect(asked == 2)
+        // 其他键、其他窗口的 Esc：不问 P18，原样放行。
+        #expect(controller.handleKeyDown(keyDown(36, in: window)) != nil)
+        #expect(controller.handleKeyDown(keyDown(ShellPopoverController.escapeKeyCode, in: elsewhere)) != nil)
+        #expect(asked == 2)
+        #expect(!controller.isShown && !env.isPopoverOpen)
+    }
+
+    @Test("RI1 生产接线：根列表 Esc 经 closePopover 收起，固定时不收起（AM-034）")
+    @MainActor func escapeWiring() {
+        _ = NSApplication.shared
+        let env = makeShellEnvironment()
+        // 创建 ShellPopoverController 时就建好了 PopoverRootView 的控制器，popoverEscape 已接好。
+        // 要持有到测试结束：控制器随外壳释放后 popoverEscape 会退回 false（见下一个测试）。
+        let shell = ShellPopoverController(env: env)
+        var closed = 0
+        env.closePopover = { closed += 1 }
+        #expect(env.popoverEscape())
+        #expect(closed == 1)
+        env.isPopoverPinned = true
+        #expect(env.popoverEscape())
+        #expect(closed == 1)
+        env.isPopoverPinned = false
+        #expect(env.popoverEscape())
+        #expect(closed == 2)
+        #expect(!shell.isShown)
+    }
+
+    @Test("RI1 popoverEscape 指向最新的 PopoverController；控制器释放后 env 不持有它，事件原样放行（AM-034）")
+    @MainActor func escapeWiringReplacement() {
+        _ = NSApplication.shared
+        let env = makeShellEnvironment()
+        var closed = 0
+        env.closePopover = { closed += 1 }
+        // 同一环境先后建两个控制器（例如重建 PopoverRootView）：Esc 只走最新的那个。
+        // 最新那个在详情页，Esc 只退回列表；若仍指向停在根列表的旧控制器，closed 会变成 1。
+        let old = PopoverController(env: env)
+        let current = PopoverController(env: env)
+        current.nav.openDetail("x")
+        #expect(env.popoverEscape())
+        #expect(current.nav.screen == .list && closed == 0)
+        #expect(old.nav.screen == .list)
+        // 闭包不强持有控制器：控制器释放后 env.popoverEscape 返回 false，外壳把事件放行给响应链。
+        weak var released: PopoverController?
+        do { released = PopoverController(env: env) }
+        #expect(released == nil)
+        #expect(!env.popoverEscape())
+        #expect(closed == 0)
+    }
+}

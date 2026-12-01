@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Popover 的承载（§11.2、AM-023）：用 `NSHostingController` 放 `PopoverRootView(env:)`，
-/// 负责尺寸、始终深色、点击外部或 Esc 收起，以及「固定」时不收起。
+/// Popover 的承载（§11.2、AM-023、AM-034）：用 `NSHostingController` 放 `PopoverRootView(env:)`，
+/// 负责尺寸、始终深色、点击外部收起，以及「固定」时不收起。
+/// Popover 窗口里的 Esc 交给 P18 逐层处理（`AppEnvironment.popoverEscape`），外壳不自己收起。
 @MainActor
 final class ShellPopoverController: NSObject, NSPopoverDelegate {
     /// §11.2：宽 372pt。
@@ -15,6 +16,9 @@ final class ShellPopoverController: NSObject, NSPopoverDelegate {
     private let env: AppEnvironment
     private let popover = NSPopover()
     private let hosting: NSHostingController<AnyView>
+
+    /// Esc 的 `keyCode`。
+    static let escapeKeyCode: UInt16 = 53
 
     init(env: AppEnvironment) {
         self.env = env
@@ -43,6 +47,9 @@ final class ShellPopoverController: NSObject, NSPopoverDelegate {
 
     var isShown: Bool { popover.isShown }
 
+    /// 承载 `PopoverRootView` 的视图；测试把它放进离屏窗口来构造 Esc 事件。
+    var hostingView: NSView { hosting.view }
+
     /// §11.1：点击图标打开或收起 Popover。
     func toggle(from anchor: NSView) {
         if popover.isShown {
@@ -61,13 +68,18 @@ final class ShellPopoverController: NSObject, NSPopoverDelegate {
         env.isPopoverOpen = popover.isShown
         if escapeMonitor == nil, popover.isShown {
             escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, event.keyCode == 53,
-                      event.window === self.hosting.view.window else { return event }
-                if !self.env.isPopoverPinned { self.close() }
-                return nil
+                self?.handleKeyDown(event) ?? event
             }
         }
         popover.contentViewController?.view.window?.makeKey()
+    }
+
+    /// Esc 监听的处理（§11.7、AM-034）：只接 Popover 窗口里的 Esc，交给 `popoverEscape`（P18 按导航状态逐层返回，
+    /// 只在根列表且未固定时经 `closePopover` 收起）。它消费了就返回 nil 吞掉事件，其余原样放行。
+    /// 外壳自己不收起 Popover，也不依赖 SwiftUI 没有焦点时是否会触发 onExitCommand。
+    func handleKeyDown(_ event: NSEvent) -> NSEvent? {
+        guard event.keyCode == Self.escapeKeyCode, event.window === hosting.view.window else { return event }
+        return env.popoverEscape() ? nil : event
     }
 
     func close() {
@@ -76,7 +88,7 @@ final class ShellPopoverController: NSObject, NSPopoverDelegate {
         env.isPopoverOpen = false
     }
 
-    /// §11.2： 「固定」开启时，点击外部和 Esc 都不收起。
+    /// §11.2：「固定」开启时，点击外部不收起；Esc 由 P18 按 §11.7 处理，固定时同样不收起。
     func applyPinned(_ pinned: Bool) {
         popover.behavior = pinned ? .applicationDefined : .transient
     }
