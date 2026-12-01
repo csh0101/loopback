@@ -176,7 +176,8 @@ protocol ArtifactSystem: AnyObject {
 @MainActor
 final class LiveArtifactSystem: ArtifactSystem {
     func requiresReveal(_ file: URL) -> Bool {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
+        guard !ArtifactPolicy.revealOnlyExtensions.contains(file.pathExtension.lowercased()),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
               attributes[.type] as? FileAttributeType == .typeRegular,
               let mode = attributes[.posixPermissions] as? NSNumber else { return true }
         return mode.intValue & 0o111 != 0

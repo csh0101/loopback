@@ -69,9 +69,9 @@ struct PopoverListView: View {
                 .padding(.bottom, 6)
             }
             .scrollIndicators(.automatic)
-            .onChange(of: controller.nav.selection) { _, selection in
+            .onChange(of: controller.nav.selection, initial: true) { _, selection in
                 guard let selection else { return }
-                withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(selection) }
+                proxy.scrollTo(selection)
             }
         }
     }
@@ -232,7 +232,7 @@ struct PopoverRowView: View {
         switch action {
         case .complete:
             PopoverControl(focusKey: key, focus: focus, accessibilityLabel: label, cornerRadius: 12) {
-                controller.perform(.complete, on: row.id)
+                controller.perform(.complete, on: row.id, reduceMotion: reduceMotion)
             } label: { state in
                 ZStack {
                     Circle().strokeBorder(state.hovered || state.focused ? .clear : palette.meta, lineWidth: 1.5)
@@ -247,7 +247,7 @@ struct PopoverRowView: View {
             .disabled(controller.isBusy(row.id))
         case .snooze, .wake:
             PopoverControl(focusKey: key, focus: focus, accessibilityLabel: label, cornerRadius: 12) {
-                controller.perform(action, on: row.id)
+                controller.perform(action, on: row.id, reduceMotion: reduceMotion)
             } label: { state in
                 Image(systemName: action == .snooze ? "clock" : "arrow.uturn.backward")
                     .font(.system(size: 12))
@@ -258,7 +258,7 @@ struct PopoverRowView: View {
             .help(label)
             .disabled(controller.isBusy(row.id))
         case .answer, .handle:
-            textAction(action, key: key, label: label) { controller.perform(action, on: row.id) }
+            textAction(action, key: key, label: label) { controller.perform(action, on: row.id, reduceMotion: reduceMotion) }
         case .assign:
             AssignMenuButton(controller: controller, itemID: row.id, focusKey: key, focus: focus)
         }
@@ -281,7 +281,7 @@ struct PopoverRowView: View {
         if !controller.isStale {
             ForEach(Array(row.quickActions.enumerated()), id: \.offset) { _, action in
                 if action != .assign {
-                    Button(action.label) { controller.perform(action, on: row.id) }
+                    Button(action.label) { controller.perform(action, on: row.id, reduceMotion: reduceMotion) }
                 }
             }
         }

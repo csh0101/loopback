@@ -108,13 +108,15 @@ private actor RecordingSender: PopoverCommandSending {
         case .itemsCreate: result = ItemsCreateResult(itemID: "created", cursor: 11)
         case .itemsReplySource:
             if calls.filter({ $0.method == method }).count == 1 {
-                throw ProtocolError(code: .sendOutcomeUnknown, message: "")
+                throw RPCChannelError.timedOut
             }
             result = ItemsReplySourceResult(outboundID: "sent", state: "sent", cursor: 11)
         case .itemsArchive:
             let next = calls.filter { $0.method == .itemsArchive }.count == 1
                 ? ArchiveCursor(closedAt: Fixture.now, seq: 50) : nil
-            result = ItemsArchiveResult(items: [], next: next)
+            let ids = next == nil ? [50, 51] : Array(1...50)
+            let items = ids.map { Fixture.item(id: "arch-\($0)", state: .done) }
+            result = ItemsArchiveResult(items: items, next: next)
         default: throw RPCChannelError.cancelled
         }
         return try JSONDecoder().decode(R.self, from: JSONEncoder().encode(result))
@@ -352,6 +354,12 @@ struct PopoverTests {
         #expect(try decoder.decode(ItemsUndoParams.self, from: calls[2].data).undoToken == "from-service")
         let page = try decoder.decode(ItemsArchiveParams.self, from: calls[5].data)
         #expect(page.limit == 50 && page.before?.seq == 50)
+        #expect(c.archiveRows.map(\.id) == (1...51).map { "arch-\($0)" })
+        c.nav.openArchive()
+        #expect(c.handleKey(.up))
+        #expect(c.focusRequest == .archiveRow("arch-51"))
+        #expect(c.handleKey(.up))
+        #expect(c.focusRequest == .archiveRow("arch-50"))
     }
 }
 
@@ -418,21 +426,30 @@ extension PopoverTests {
     func sendForms() async throws {
         let c = controller([Fixture.item(id: "x", version: 8)])
         c.perform(DetailAction.answer, on: "x")
-        await c.submitAnswer("x")
+        c.requestSend("x")
         #expect(c.draftError != nil)
         c.draftText = "保留原文"
-        await c.submitAnswer("x")
+        c.requestSend("x")
+        #expect(c.nav.confirm == .answer("x"))
+        c.dismissConfirm()
+        #expect(await sender.calls.isEmpty)
+        c.requestSend("x")
+        await c.confirmSend()
         #expect(c.nav.sheet == nil)
         c.perform(DetailAction.reject, on: "x")
         c.draftText = "请增加来源"
         await c.submitReject("x")
         c.perform(DetailAction.replySource, on: "x")
         c.draftText = "<at user_id=\"all\">"
-        await c.sendReply("x")
+        c.requestSend("x")
+        #expect(c.nav.confirm == .reply("x"))
+        await c.confirmSend()
         #expect(c.replyStatus == .unknown)
         #expect(c.nav.sheet == .replySource("x"))
         let draft = c.draftText
-        await c.sendReply("x")
+        c.requestSend("x")
+        #expect(c.nav.confirm == .reply("x"))
+        await c.confirmSend()
         #expect(c.nav.sheet == nil)
         let calls = await sender.calls
         try #require(calls.count == 4)
@@ -461,5 +478,59 @@ extension PopoverTests {
         #expect(call.method == .itemsCreate)
         #expect(params.title == "整理会议纪要")
         #expect(params.assignTo.kind == .pool)
+    }
+}
+
+extension PopoverTests {
+    @Test("验收仅适用于待处理和等待验收，预览保留打开时的版本")
+    func acceptFromPreview() async throws {
+        var item = Fixture.item(id: "preview", state: .inProgress)
+        let c = controller([item])
+        await c.accept(item.id, fadeOut: false)
+        #expect(await sender.calls.isEmpty)
+        item.state = .awaitingReview
+        item.version = 2
+        c.model.apply(event: .itemUpserted(.init(item: item)), seq: 2)
+        c.perform(DetailAction.openArtifacts, on: item.id)
+        item.version = 3
+        c.model.apply(event: .itemUpserted(.init(item: item)), seq: 3)
+        await c.accept(item.id, fadeOut: false)
+        let call = try #require(await sender.calls.first)
+        #expect(try JSONDecoder().decode(ItemActionParams.self, from: call.data).expectedVersion == 2)
+    }
+
+    @Test("行淡出期间新打开的面板保留草稿")
+    func acceptWhileOpeningSheet() async throws {
+        let c = controller([Fixture.item(id: "x")])
+        c.rowFadeDuration = .milliseconds(30)
+        let request = Task { await c.accept("x", fadeOut: true) }
+        while !c.isLeaving("x") {
+            await Task.yield()
+            if !(await sender.calls).isEmpty { break }
+        }
+        c.openQuickRecord()
+        c.draftText = "新草稿"
+        await request.value
+        #expect(c.nav.sheet == .quickRecord)
+        #expect(c.draftText == "新草稿")
+    }
+
+    @Test("真实临时命令文件权限与定时清理")
+    func commandFileLifecycle() async throws {
+        let system = LiveResumeSystem()
+        let file = try system.writeCommandFile("#!/bin/sh\n")
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(file.pathExtension == "command")
+        let regular = file.deletingPathExtension().appendingPathExtension("webloc")
+        try Data().write(to: regular)
+        defer { try? FileManager.default.removeItem(at: regular) }
+        #expect(LiveArtifactSystem().requiresReveal(regular))
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o700)
+        system.scheduleRemoval(file, after: 0)
+        for _ in 0..<100 where FileManager.default.fileExists(atPath: file.path) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 }

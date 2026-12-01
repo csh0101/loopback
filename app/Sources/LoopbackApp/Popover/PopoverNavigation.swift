@@ -21,6 +21,7 @@ enum PopoverSheet: Equatable {
 
 /// Confirmation dialogs, the topmost layer (SPEC §8.3, §5.7 「靠确认框把关」).
 enum PopoverConfirm: Equatable {
+    case answer(ItemID), reply(ItemID)
     case resume(ItemID, ResumeCommand)
     case approveClient(ItemID)
     case rejectClient(ItemID)
@@ -109,12 +110,14 @@ struct PopoverNavigation: Equatable {
 
     /// §11.7 ↑ / ↓ over the visible rows; starts at the first or last row.
     mutating func moveSelection(by delta: Int, in rows: [ItemID]) {
-        guard !rows.isEmpty else { selection = nil; return }
-        guard let current = selection, let index = rows.firstIndex(of: current) else {
-            selection = delta >= 0 ? rows.first : rows.last
-            return
+        selection = Self.nextSelection(selection, by: delta, in: rows)
+    }
+
+    static func nextSelection(_ selection: ItemID?, by delta: Int, in rows: [ItemID]) -> ItemID? {
+        guard let selection, let index = rows.firstIndex(of: selection) else {
+            return delta >= 0 ? rows.first : rows.last
         }
-        selection = rows[max(0, min(rows.count - 1, index + delta))]
+        return rows[max(0, min(rows.count - 1, index + delta))]
     }
 }
 

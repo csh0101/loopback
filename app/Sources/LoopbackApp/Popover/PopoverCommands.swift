@@ -40,7 +40,7 @@ struct PopoverCommandRunner: Sendable {
             do {
                 return try await sender.send(method, params: params, as: R.self)
             } catch {
-                guard Self.outcomeUnknown(error), attempt < retryDelays.count else { throw error }
+                guard method != .itemsReplySource, Self.outcomeUnknown(error), attempt < retryDelays.count else { throw error }
                 let delay = retryDelays[attempt]
                 attempt += 1
                 if delay > .zero { try await Task.sleep(for: delay) }

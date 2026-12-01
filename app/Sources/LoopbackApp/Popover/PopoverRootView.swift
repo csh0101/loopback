@@ -43,7 +43,7 @@ struct PopoverRootView: View {
                 Color.black.opacity(0.35).onTapGesture { controller.dismissSheet() }
                 PopoverSheetView(controller: controller, sheet: sheet, focus: $focus)
                     .transition(.move(edge: .bottom))
-                    .disabled(controller.nav.confirm != nil || controller.isStale)
+                    .disabled(controller.nav.confirm != nil || controller.isStale || controller.sheetBusy || controller.replyStatus == .sending)
                     .accessibilityHidden(controller.nav.confirm != nil)
             }
             if let confirm = controller.nav.confirm {
@@ -56,6 +56,8 @@ struct PopoverRootView: View {
                 PopoverToastView(controller: controller, toast: toast, focus: $focus)
                     .padding(.bottom, modal ? 8 : 36)
                     .disabled(modal || controller.isStale)
+                    .allowsHitTesting(!modal)
+                    .accessibilityHidden(modal)
             }
         }
         .frame(width: PopoverMetrics.width, height: PopoverMetrics.height)
@@ -78,6 +80,7 @@ struct PopoverRootView: View {
         }
         .onChange(of: focus) { _, key in
             if case .row(let id) = key { controller.nav.selection = id }
+            if case .archiveRow(let id) = key { controller.archiveSelection = id }
         }
         .onChange(of: controller.focusRequest) { _, key in
             if let key { focus = key; controller.focusRequest = nil }

@@ -9,28 +9,39 @@ struct PopoverArchiveView: View {
     @Environment(\.popoverPalette) private var palette
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if controller.archive.loaded && controller.archive.items.isEmpty {
-                    Text(verbatim: "还没有已闭环事项")
-                        .font(.system(size: PopoverMetrics.textSM))
-                        .foregroundStyle(palette.muted)
-                        .padding(EdgeInsets(top: 14, leading: 12, bottom: 14, trailing: 12))
-                }
-                ForEach(Array(controller.archiveRows.enumerated()), id: \.element.id) { index, row in
-                    ArchiveRowView(controller: controller, row: row, showsSeparator: index > 0, focus: focus)
-                        .onAppear {
-                            if index == controller.archiveRows.count - 1 {
-                                Task { await controller.loadArchive(reset: false) }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if controller.archive.loaded && controller.archive.items.isEmpty {
+                        Text(verbatim: "还没有已闭环事项")
+                            .font(.system(size: PopoverMetrics.textSM))
+                            .foregroundStyle(palette.muted)
+                            .padding(EdgeInsets(top: 14, leading: 12, bottom: 14, trailing: 12))
+                    }
+                    ForEach(Array(controller.archiveRows.enumerated()), id: \.element.id) { index, row in
+                        ArchiveRowView(controller: controller, row: row, showsSeparator: index > 0, focus: focus)
+                            .onAppear {
+                                if index == controller.archive.items.count - 1 {
+                                    Task { await controller.loadArchive(reset: false) }
+                                }
                             }
+                    }
+                    if let message = controller.archive.errorMessage {
+                        Text(verbatim: message)
+                        PopoverButton(title: "重试", focusKey: .control("archive.retry"), focus: focus) {
+                            Task { await controller.loadArchive(reset: false) }
                         }
+                    }
+                    if controller.archive.loading {
+                        ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(8)
+                    }
                 }
-                if controller.archive.loading {
-                    ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(8)
-                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 6)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 6)
+            .onChange(of: controller.archiveSelection) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
         }
     }
 }
@@ -85,7 +96,6 @@ struct ArchiveRowView: View {
             if showsSeparator { Rectangle().fill(palette.sep).frame(height: 0.5).padding(.leading, 18).padding(.trailing, 10) }
         }
         .focusable()
-        .focusEffectDisabled()
         .focused(focus, equals: key)
         .onHover { hovered = $0 }
         .accessibilityElement(children: .contain)
@@ -232,6 +242,7 @@ struct TextFormSheet: View {
             FieldLabel(text: kind == .answer ? "你的回复" : "修改意见", required: true)
             SheetTextEditor(text: $controller.draftText, limit: kind == .answer ? 2000 : 1000,
                             invalid: controller.draftError != nil, focusKey: .control("sheet.text"), focus: focus)
+                .accessibilityLabel(Text(verbatim: kind == .answer ? "你的回复，必填" : "修改意见，必填"))
             if let error = controller.draftError { FieldError(text: error) }
             if kind == .answer, let choices = item?.question?.choices, !choices.isEmpty {
                 ChipFlow(spacing: 8) {
@@ -261,7 +272,7 @@ struct TextFormSheet: View {
 
     private func submit() {
         Task {
-            if kind == .answer { await controller.submitAnswer(itemID) } else { await controller.submitReject(itemID) }
+            if kind == .answer { controller.requestSend(itemID) } else { await controller.submitReject(itemID) }
             if controller.draftError != nil { focus.wrappedValue = .control("sheet.text") }
         }
     }
@@ -417,6 +428,7 @@ struct ReplySourceSheet: View {
             FieldLabel(text: "回复内容", required: true)
             SheetTextEditor(text: $controller.draftText, limit: 2000, invalid: controller.draftError != nil,
                             focusKey: .control("sheet.text"), focus: focus)
+                .accessibilityLabel(Text(verbatim: "回复内容，必填"))
             if let error = controller.draftError { FieldError(text: error) }
             Text(verbatim: "将以「回环」机器人的身份回复这条消息")
                 .font(.system(size: PopoverMetrics.textXS)).foregroundStyle(palette.muted)
@@ -429,12 +441,12 @@ struct ReplySourceSheet: View {
                     }
                     .disabled(item.map { PopoverText.originURL($0.origin) == nil } ?? true)
                     PopoverButton(title: "仍要重发", kind: .primary, focusKey: .control("reply.resend"), focus: focus) {
-                        Task { await controller.sendReply(itemID) }
+                        controller.requestSend(itemID)
                     }
                 } else {
                     PopoverButton(title: "取消", focusKey: .control("sheet.cancel"), focus: focus) { controller.dismissSheet() }
                     PopoverButton(title: "发送", kind: .primary, focusKey: .control("sheet.submit"), focus: focus) {
-                        Task { await controller.sendReply(itemID) }
+                        controller.requestSend(itemID)
                     }
                     .disabled(controller.replyStatus == .sending)
                 }
@@ -638,21 +650,31 @@ struct PopoverConfirmView: View {
             case .resume(let id, let command):
                 let agent = controller.item(id).flatMap { ($0.holder ?? $0.executor)?.displayName } ?? "会话"
                 title("回到 \(agent)")
-                if let directory = command.directory {
-                    labeled("目录", directory)
+                ViewThatFits(in: .vertical) {
+                    resumeDetails(command).fixedSize(horizontal: false, vertical: true)
+                    ScrollView { resumeDetails(command) }
                 }
-                labeled(command.directory == nil ? "链接" : "命令", command.commandLine)
                 Toggle(isOn: $controller.resumeSkipConfirm) {
                     Text(verbatim: "以后不再询问").font(.system(size: PopoverMetrics.textSM)).foregroundStyle(palette.fg)
                 }
                 .toggleStyle(.checkbox)
                 .focused(focus, equals: .control("confirm.skip"))
                 buttons(confirmTitle: "打开", danger: false) { controller.confirmResume() }
+            case .answer(let id), .reply(let id):
+                let recipient = controller.item(id).flatMap { ($0.holder ?? $0.executor)?.displayName } ?? "智能体"
+                title(confirm == .answer(id) ? "发送给 \(recipient)？" : "以「回环」机器人身份回复来源？")
+                ScrollView { Text(verbatim: controller.draftText).frame(maxWidth: .infinity, alignment: .leading) }
+                    .frame(maxHeight: 120)
+                buttons(confirmTitle: "发送", danger: false) { Task { await controller.confirmSend() } }
             case .approveClient(let id), .rejectClient(let id):
                 let approve = { if case .approveClient = confirm { true } else { false } }()
-                let name = controller.item(id)?.title ?? ""
+                let item = controller.item(id)
                 title(approve ? "同意接入？" : "拒绝接入？")
-                Text(verbatim: name).font(.system(size: PopoverMetrics.textSM)).foregroundStyle(palette.fg2)
+                Text(verbatim: item?.title ?? "").font(.system(size: PopoverMetrics.textSM)).foregroundStyle(palette.fg2)
+                if let identity = item?.alert?.message {
+                    Text(verbatim: identity).font(.system(size: PopoverMetrics.textSM)).foregroundStyle(palette.fg)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 buttons(confirmTitle: approve ? "同意" : "拒绝", danger: !approve) {
                     Task { await controller.confirmClientDecision() }
                 }
@@ -671,6 +693,13 @@ struct PopoverConfirmView: View {
     private func title(_ text: String) -> some View {
         Text(verbatim: text).font(.system(size: PopoverMetrics.textMD, weight: .semibold)).foregroundStyle(palette.fg)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    private func resumeDetails(_ command: ResumeCommand) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let directory = command.directory { labeled("目录", directory) }
+            labeled(command.directory == nil ? "链接" : "命令", command.commandLine)
+        }
     }
 
     private func labeled(_ label: String, _ value: String) -> some View {
