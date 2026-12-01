@@ -48,7 +48,8 @@ struct SettingsRootView: View {
         .background(Color(hex: 0x1C1C26))
         .overlay {
             if let confirm = controller.confirm {
-                SettingsConfirmView(controller: controller, confirm: confirm)
+                // 断线时确认框里的「移除」/「清除」也不可用（§11.2 整体置灰）。
+                SettingsConfirmView(controller: controller, confirm: confirm).disabled(controller.isStale)
             }
         }
         .onAppear {

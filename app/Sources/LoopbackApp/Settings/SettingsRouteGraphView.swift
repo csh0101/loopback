@@ -30,6 +30,17 @@ enum SettingsWireMath {
         return CGPoint(x: x, y: y)
     }
 
+    /// 点击连线的命中区域（§10「点击连线也删除」）：以 14pt 宽的描边轮廓填充，而不是细线本身围成的面积。
+    static let hitLineWidth: CGFloat = 14
+
+    static func hitPath(from a: CGPoint, to b: CGPoint) -> Path {
+        path(from: a, to: b).strokedPath(StrokeStyle(lineWidth: hitLineWidth, lineCap: .round))
+    }
+
+    static func hitTest(_ point: CGPoint, from a: CGPoint, to b: CGPoint) -> Bool {
+        hitPath(from: a, to: b).contains(point)
+    }
+
     /// 松开点落在哪个端点的容差范围内（同侧不算）。
     static func nearest(to point: CGPoint, in centers: [SettingsEndpoint: CGPoint], side: SettingsEndpoint.Side?) -> SettingsEndpoint? {
         var best: (SettingsEndpoint, CGFloat)?
@@ -126,9 +137,10 @@ struct SettingsRouteGraphView: View {
                 let path = SettingsWireMath.path(from: a, to: b)
                 path.stroke(highlighted ? palette.accentText : palette.fg2.opacity(0.75),
                             style: StrokeStyle(lineWidth: highlighted ? 2.5 : 1.5, lineCap: .round))
-                // 点击连线删除：透明粗线做命中区域。
-                path.stroke(Color.white.opacity(0.001), style: StrokeStyle(lineWidth: 14, lineCap: .round))
-                    .contentShape(.interaction, path)
+                // 点击连线删除：命中区域是 14pt 宽的描边轮廓（`strokedPath`），不是细线围出的面积。
+                SettingsWireMath.hitPath(from: a, to: b)
+                    .fill(Color.white.opacity(0.001))
+                    .contentShape(.interaction, SettingsWireMath.hitPath(from: a, to: b))
                     .onTapGesture { controller.routeLineTapped(sourceID: route.sourceID, clientID: route.clientID) }
                     .accessibilityElement()
                     .accessibilityAddTraits(.isButton)
@@ -254,16 +266,48 @@ struct SettingsRouteGraphView: View {
     }
 }
 
-/// 端点的键盘处理：空格或回车选中，Esc 取消选中。
+/// 端点的键盘处理（§10 方式 3）：空格或回车选中，Esc 取消选中。映射本身是纯函数，便于测试。
+enum SettingsPortKey: Equatable {
+    case space, `return`, escape, other
+
+    enum Action: Equatable {
+        case tap(SettingsEndpoint)
+        case clearSelection
+        case ignore
+    }
+
+    /// 按键字符（`KeyEquivalent.character`）：空格、回车（CR）、Esc（U+001B）。
+    init(_ character: Character) {
+        switch character {
+        case " ": self = .space
+        case "\r": self = .return
+        case "\u{1b}": self = .escape
+        default: self = .other
+        }
+    }
+
+    func action(for endpoint: SettingsEndpoint) -> Action {
+        switch self {
+        case .space, .return: .tap(endpoint)
+        case .escape: .clearSelection
+        case .other: .ignore
+        }
+    }
+}
+
 private struct SettingsPortKeys: ViewModifier {
     let endpoint: SettingsEndpoint
     let controller: SettingsController
 
     func body(content: Content) -> some View {
-        content
-            .onKeyPress(.space) { controller.endpointTapped(endpoint); return .handled }
-            .onKeyPress(.return) { controller.endpointTapped(endpoint); return .handled }
-            .onKeyPress(.escape) { controller.clearRouteSelection(); return .handled }
+        content.onKeyPress(phases: [.down]) { press in
+            switch SettingsPortKey(press.key.character).action(for: endpoint) {
+            case .tap(let target): controller.endpointTapped(target)
+            case .clearSelection: controller.clearRouteSelection()
+            case .ignore: return .ignored
+            }
+            return .handled
+        }
     }
 }
 

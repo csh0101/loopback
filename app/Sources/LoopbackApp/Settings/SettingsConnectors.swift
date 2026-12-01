@@ -39,9 +39,9 @@ enum SettingsConnectorKind: Equatable {
     static func kindLabel(_ kind: ClientKind) -> String { kind == .agent ? "智能体" : "命令行来源" }
 }
 
-/// §11.9 的六种连接状态。
+/// §11.9 的六种连接状态，加上「未配置」（飞书没有凭据时，不进画廊的「已连接」区）。
 enum SettingsConnectorStatus: Equatable {
-    case connected, paused, needsReauth, needsAttention, disconnected, testing
+    case connected, paused, needsReauth, needsAttention, disconnected, testing, unconfigured
 
     var title: String {
         switch self {
@@ -51,6 +51,7 @@ enum SettingsConnectorStatus: Equatable {
         case .needsAttention: "需要处理"
         case .disconnected: "连接中断"
         case .testing: "测试中"
+        case .unconfigured: "未配置"
         }
     }
 
@@ -62,7 +63,7 @@ enum SettingsConnectorStatus: Equatable {
         switch self {
         case .connected: .success
         case .needsReauth, .needsAttention: .warning
-        case .paused, .disconnected, .testing: .neutral
+        case .paused, .disconnected, .testing, .unconfigured: .neutral
         }
     }
 
@@ -77,7 +78,8 @@ enum SettingsConnectorStatus: Equatable {
         case .authFailed: return Self.needsReauth
         case .secretUnavailable, .error: return Self.needsAttention
         case .disconnected: return Self.disconnected
-        case .unconfigured, .removed: return Self.paused
+        case .unconfigured: return Self.unconfigured
+        case .removed: return Self.paused
         }
     }
 }
@@ -292,12 +294,15 @@ struct SettingsFeishuCard: Equatable {
     /// O-1：飞书只批准了 @机器人 的权限时，服务在 `SourceView.config.scope_degraded` 标记（见变更申请 P19-1）。
     var scopeDegraded: Bool
     var paused: Bool
+    /// 没有凭据（§9.4.1 `unconfigured`）：卡片只留「凭据」和「监听设置」，不显示绑定、暂停、测试。
+    var unconfigured: Bool
     var testing: Bool
     var result: SettingsFeishuResult?
 
     static let unboundText = "还没绑定你的飞书账号"
     static let reactionNote = "表情回应不会被补齐（历史接口拿不到）"
     static let degradedText = "当前权限只能收到 @机器人 的消息"
+    static let unconfiguredText = "填写 App ID 和 App Secret 后，飞书里的 @ 和收藏会变成事项。"
 
     var needsReauth: Bool { status == .needsReauth || status == .needsAttention }
     var scopeSummary: String {
@@ -339,6 +344,7 @@ struct SettingsFeishuCard: Equatable {
             secretSet: source.feishu?.secretSet ?? source.config["secret_set"]?.boolValue ?? false,
             scopeDegraded: source.config["scope_degraded"]?.boolValue == true,
             paused: source.sourceStatus == .paused,
+            unconfigured: source.sourceStatus == .unconfigured,
             testing: testing,
             result: result
         )

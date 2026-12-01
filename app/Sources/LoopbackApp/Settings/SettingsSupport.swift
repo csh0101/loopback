@@ -237,6 +237,67 @@ enum SettingsErrorText {
         guard let field = field(error), let name = fieldNames[field] else { return base }
         return "\(name)：\(protocolError(error)?.message ?? base)"
     }
+
+    /// 同意或拒绝接入失败（§6.5.4、AM-020）：显示名与已批准客户端重复时，服务端的消息里已点名那个客户端。
+    static func approvalFailure(_ error: any Error, name: String, approve: Bool) -> String {
+        let verb = approve ? "同意" : "拒绝"
+        guard let failure = protocolError(error) else { return "无法\(verb) \(name) 接入：\(text(for: error))" }
+        return "无法\(verb) \(name) 接入：\(failure.message)"
+    }
+}
+
+/// §9.6、§17.3：审批时以 `name` 为主要标识，显示名与已接入（或等待接入）的客户端相似时要提示。
+/// 相似的判定与服务端一致（Implementation-defined）：两边都转小写、只保留字母和数字后，相等，
+/// 或编辑距离不超过 1（较短一方至少 3 个字符）/ 不超过 2（较短一方至少 8 个字符）。
+enum SettingsSimilarName {
+    static func fold(_ text: String) -> [Character] {
+        text.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    static func editDistance(_ a: [Character], _ b: [Character]) -> Int {
+        guard !a.isEmpty else { return b.count }
+        guard !b.isEmpty else { return a.count }
+        var previous = Array(0...b.count)
+        var current = [Int](repeating: 0, count: b.count + 1)
+        for i in 1...a.count {
+            current[0] = i
+            for j in 1...b.count {
+                current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+            }
+            swap(&previous, &current)
+        }
+        return previous[b.count]
+    }
+
+    static func similar(_ a: String, _ b: String) -> Bool {
+        let fa = fold(a), fb = fold(b)
+        guard !fa.isEmpty, !fb.isEmpty else { return false }
+        let shortest = min(fa.count, fb.count)
+        let limit: Int
+        switch shortest {
+        case 8...: limit = 2
+        case 3...: limit = 1
+        default: limit = 0
+        }
+        guard abs(fa.count - fb.count) <= limit else { return false }
+        return editDistance(fa, fb) <= limit
+    }
+
+    /// 与 `client` 相似的其他客户端：先比已批准的，再比同样在等待同意的；都没有时为 nil。
+    static func similarClient(_ client: ClientView, in snapshot: LoopbackSnapshot) -> (client: ClientView, hint: String)? {
+        let others = snapshot.sortedClients.filter { $0.id != client.id && ($0.state == .approved || $0.state == .pending) }
+        for approved in [true, false] {
+            if let other = others.first(where: { ($0.state == .approved) == approved && resembles(client, $0) }) {
+                let which = approved ? "已接入" : "等待接入"
+                return (other, "名字与\(which)的 \(other.displayName) 相似")
+            }
+        }
+        return nil
+    }
+
+    private static func resembles(_ a: ClientView, _ b: ClientView) -> Bool {
+        [a.displayName, a.name].contains { x in [b.displayName, b.name].contains { y in similar(x, y) } }
+    }
 }
 
 /// 附录 D 无障碍清单里属于设置窗口的标签。

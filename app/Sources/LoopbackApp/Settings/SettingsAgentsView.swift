@@ -33,8 +33,9 @@ struct SettingsAgentsPage: View {
                             SettingsLetterIcon(letter: String(row.name.prefix(1)))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: row.name).font(.system(size: PopoverMetrics.textMD)).foregroundStyle(palette.fg)
-                                Text(verbatim: "\(row.kindLabel) · \(row.firstSeen)").font(.system(size: PopoverMetrics.textSM))
-                                    .foregroundStyle(palette.muted)
+                                Text(verbatim: row.metaLine).font(.system(size: PopoverMetrics.textSM))
+                                    .foregroundStyle(row.similarHint == nil ? palette.muted : palette.warnText)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer()
                             SettingsButton("拒绝") { controller.reject(row.id) }.disabled(controller.isBusy(row.id))

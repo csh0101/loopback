@@ -30,11 +30,17 @@ enum SettingsExportAssembler {
         return text
     }
 
-    /// `{"format":"loopback-export",…}`：只看顶层是对象且 `format` 正确，不解析全文结构。
+    /// `{"format":"loopback-export","version":2,…}`（§13.4）：只看顶层是对象、`format` 与 `version` 正确，不解析全文结构。
+    /// 完整的 JSON 解析本身就证明了分片按顺序拼全了。
+    static let expectedFormat = "loopback-export"
+    static let expectedVersion = 2
+
     static func isValidDocument(_ text: String) -> Bool {
         guard let data = text.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-        return object["format"] as? String == "loopback-export"
+        guard object["format"] as? String == expectedFormat else { return false }
+        guard let raw = object["version"], !(raw is String), let version = raw as? NSNumber else { return false }
+        return version == NSNumber(value: expectedVersion)
     }
 }
 

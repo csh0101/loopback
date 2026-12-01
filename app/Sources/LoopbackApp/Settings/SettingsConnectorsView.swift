@@ -157,7 +157,12 @@ struct SettingsFeishuCardView: View {
                 .padding(.vertical, 8)
                 info("机器人名", card.botName ?? "—")
                 info("所属企业", card.tenantName ?? "—")
-                ownerRow(card)
+                if card.unconfigured {
+                    info("绑定账号", SettingsFeishuCard.unboundText)
+                    SettingsCaption(text: SettingsFeishuCard.unconfiguredText)
+                } else {
+                    ownerRow(card)
+                }
                 info("监听范围", card.scopeSummary)
                 info("最近事件", card.lastEvent)
             }
@@ -169,7 +174,7 @@ struct SettingsFeishuCardView: View {
                 }
                 .padding(.vertical, 8)
             }
-            footer(card)
+            if !card.unconfigured { footer(card) }
         }
     }
 
@@ -195,7 +200,8 @@ struct SettingsFeishuCardView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// 绑定的飞书账号；没绑定时显示「还没绑定你的飞书账号」和「显示配对码」；已绑定给「解除绑定」；有待确认的换绑请求时先问用户。
+    /// 绑定的飞书账号；没绑定时显示「还没绑定你的飞书账号」；已绑定给「解除绑定」；两边都能「显示配对码」（换绑走 §9.4.2 第 4 步的确认）；
+    /// 有待确认的换绑请求时先问用户。配对码只在服务端仍标记 `pairing_active` 时显示（§9.4.2：10 分钟有效、只能用一次）。
     @ViewBuilder
     private func ownerRow(_ card: SettingsFeishuCard) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -203,31 +209,27 @@ struct SettingsFeishuCardView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(verbatim: card.ownerLabel ?? SettingsFeishuCard.unboundText)
                     .font(.system(size: PopoverMetrics.textMD)).foregroundStyle(card.ownerLabel == nil ? palette.warnText : palette.fg)
-                if card.ownerLabel == nil {
-                    HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    if controller.pairing == nil {
+                        // 每次调用都生成新码并作废旧码（§6.5.4），所以已有码生效时也能重新显示。
                         SettingsButton("显示配对码", busy: controller.isBusy("feishu.pairing")) { controller.showPairingCode() }
-                        if card.pairingActive, controller.pairing == nil { SettingsCaption(text: "已有配对码生效中（10 分钟内有效）") }
-                    }
-                    if let pairing = controller.pairing {
-                        Text(verbatim: "配对码 \(pairing.code)").font(.system(size: PopoverMetrics.textMD, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(palette.fg).textSelection(.enabled)
-                        SettingsCaption(text: SettingsPairingCode.hint)
-                    }
-                } else {
-                    HStack(spacing: 8) {
-                        SettingsButton("解除绑定") { controller.unbindFeishu() }
                         if card.pairingActive { SettingsCaption(text: "已有配对码生效中（10 分钟内有效）") }
-                        if let pairing = controller.pairing {
-                            Text(verbatim: "配对码 \(pairing.code)").font(.system(size: PopoverMetrics.textMD, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(palette.fg).textSelection(.enabled)
-                        }
                     }
+                    if card.ownerLabel != nil {
+                        SettingsButton("解除绑定", busy: controller.isBusy("feishu.unbind")) { controller.unbindFeishu() }
+                    }
+                }
+                if let pairing = controller.pairing, card.pairingActive {
+                    Text(verbatim: "配对码 \(pairing.code)").font(.system(size: PopoverMetrics.textMD, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(palette.fg).textSelection(.enabled)
+                    SettingsCaption(text: SettingsPairingCode.hint)
                 }
                 if let pending = card.pendingOwner {
                     Text(verbatim: pending.question).font(.system(size: PopoverMetrics.textMD)).foregroundStyle(palette.warnText)
                     HStack(spacing: 8) {
-                        SettingsButton("拒绝") { controller.decidePendingOwner(accept: false) }
-                        SettingsButton("确认", kind: .primary) { controller.decidePendingOwner(accept: true) }
+                        SettingsButton("拒绝", busy: controller.isBusy(SettingsController.pendingOwnerKey)) { controller.decidePendingOwner(accept: false) }
+                        SettingsButton("确认", kind: .primary, busy: controller.isBusy(SettingsController.pendingOwnerKey)) { controller.decidePendingOwner(accept: true) }
+                            .disabled(controller.isBusy(SettingsController.pendingOwnerKey))
                     }
                 }
             }

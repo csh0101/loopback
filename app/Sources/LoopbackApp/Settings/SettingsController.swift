@@ -42,7 +42,9 @@ final class SettingsController {
     private(set) var feishuCredentialsError: String?
     var keywordsDraft = ""
     private(set) var keywordsError: String?
+    /// 行内的设置错误（只由 `settings.patch` 的失败写入）及其字段；其他键的成功不会抹掉它。
     private(set) var settingsError: String?
+    private(set) var settingsErrorField: String?
     private(set) var feishuTesting = false
     private(set) var feishuResult: SettingsFeishuResult?
     private(set) var pairing: SettingsPairingCode?
@@ -65,6 +67,8 @@ final class SettingsController {
     @ObservationIgnored var hooks: SettingsHooks
     @ObservationIgnored private let clock: @MainActor () -> Date
     @ObservationIgnored let calendar: Calendar
+    /// 串行执行 `settings.patch`：前一个请求在途时，后一个等它结束再发，避免同一键的乐观覆盖互相打架。
+    @ObservationIgnored private var patchChain: Task<Void, Never>?
 
     init(model: LoopbackModel, toasts: AppToastCenter = AppToastCenter(), runner: PopoverCommandRunner, hooks: SettingsHooks = SettingsHooks(),
          clock: @escaping @MainActor () -> Date = { Date() }, calendar: Calendar = .current) {
@@ -75,6 +79,8 @@ final class SettingsController {
         self.clock = clock
         self.calendar = calendar
         self.now = clock()
+        // 打开窗口时模型里可能已经有路由；`modelDidChange` 只在快照变化后调用，这里先同步一次。
+        routeGraph = SettingsRouteGraph(routes: model.routes)
     }
 
     /// 生产接线（AM-023、AM-031）：命令走 App 的连接，提示条动作交给外壳里的执行者。
@@ -126,7 +132,7 @@ final class SettingsController {
     }
 
     var pendingApprovals: [SettingsPendingApproval] {
-        snapshot.sortedClients.filter { $0.state == .pending }.map { SettingsPendingApproval.make($0, now: now, calendar: calendar) }
+        snapshot.sortedClients.filter { $0.state == .pending }.map { SettingsPendingApproval.make($0, snapshot: snapshot, now: now, calendar: calendar) }
     }
 
     var routeSources: [SettingsRouteSource] { SettingsRouteBuilder.sources(snapshot) }
@@ -147,14 +153,16 @@ final class SettingsController {
     func routeAgent(id: String) -> SettingsRouteAgent? { routeAgents.first { $0.id == id } }
     func isBusy(_ key: String) -> Bool { busy.contains(key) }
 
-    /// 每隔一段时间调用：刷新相对时间，清掉过期的高亮，撤掉服务端已经反映的乐观覆盖。
+    /// 每隔一段时间调用：刷新相对时间，清掉过期的高亮与一次性码。
     func tick() {
         now = clock()
         routeGraph.expireFlash(at: now)
+        expireOneTimeCodes()
     }
 
-    /// 模型变化后调用：服务端已经反映的覆盖值不再需要。
+    /// 模型变化后调用：服务端已经反映的覆盖值不再需要；路由与卡片跟随模型。顺便刷新相对时间。
     func modelDidChange() {
+        now = clock()
         let current = model.settings
         overrides = overrides.filter { key, value in current[key] != value }
         if let service = model.service, overrides[SettingsKey.serviceAccepting]?.boolValue == service.accepting {
@@ -166,21 +174,44 @@ final class SettingsController {
            snapshot.sources[sourceID]?.sourceStatus == .removed || snapshot.sources[sourceID] == nil {
             connectorDetail = nil
         }
+        expireOneTimeCodes()
     }
+
+    /// 配对码与重新发放的码都是 10 分钟有效、只能用一次（§9.4.2、§6.5.4）：过期或已被使用（`pairing_active` 变回 false、
+    /// 智能体已不在）就不再显示，避免用户照着一个作废的码操作。刚生成的码给 5 秒宽限，等 `pairing_active=true` 的事件到达。
+    private func expireOneTimeCodes() {
+        if let pairing {
+            let expired = (pairing.expiresAt.date ?? .distantFuture) <= now
+            let justShown = now.timeIntervalSince(pairingShownAt) < 5
+            if expired || (feishuCard.pairingActive == false && !justShown) { self.pairing = nil }
+        }
+        if let reissueCode {
+            let gone = !snapshot.clients.values.contains { $0.name == reissueCode.clientName }
+            let expired = (reissueCode.expiresAt.date ?? .distantFuture) <= now
+            if gone || expired { self.reissueCode = nil }
+        }
+    }
+
+    /// 上一次显示配对码的时间。
+    @ObservationIgnored private var pairingShownAt = Date.distantPast
 
     // MARK: - Navigation
 
-    /// 打开某个连接器的卡片；飞书卡片顺带把凭据与关键词草稿初始化成当前值。
+    /// 打开某个连接器的卡片；飞书卡片顺带把凭据与关键词草稿初始化成当前值。离开飞书卡片时清掉 Secret 草稿。
     func open(_ id: SettingsConnectorID) {
         connectorDetail = id
         settingsError = nil
+        settingsErrorField = nil
         feishuCredentialsError = nil
         keywordsError = nil
+        feishuSecretDraft = ""
         if id == .feishu {
             let card = feishuCard
             feishuAppIDDraft = card.appID
-            feishuSecretDraft = ""
             keywordsDraft = card.keywords
+        } else {
+            pairing = nil
+            feishuResult = nil
         }
     }
 
@@ -188,6 +219,7 @@ final class SettingsController {
         connectorDetail = nil
         pairing = nil
         feishuResult = nil
+        feishuSecretDraft = ""
     }
 
     /// AM-031：定位某个来源的卡片。返回应切换到的分区；找不到时只回到连接器画廊。
@@ -208,8 +240,10 @@ final class SettingsController {
     // MARK: - Settings (§14.2)
 
     /// 拨动一个开关：只发改动的键；失败时撤回覆盖并显示服务端给的字段错误。返回的 Task 在请求结束后完成。
+    /// 置灰（`notify.reply`）和固定开启（`rules.require_review`）的项不发请求（§14.2 只读）。
     @discardableResult
     func toggle(_ item: SettingsSwitchItem, to on: Bool? = nil) -> Task<Void, Never> {
+        guard item.enabled, !item.locked else { return Task {} }
         let target = on ?? !item.isOn
         return patch([item.key: .bool(target)], fieldNames: [item.key: item.title])
     }
@@ -259,18 +293,29 @@ final class SettingsController {
         return patch([SettingsKey.notifyDNDFrom: .string(from), SettingsKey.notifyDNDTo: .string(to)], fieldNames: names)
     }
 
+    /// 乐观更新：先写入覆盖让开关立刻反映用户意图，再排队发送。同一时间只发一个 `settings.patch`，
+    /// 后一个等前一个结束再发；失败时撤回自己的覆盖（保留其他键的覆盖）并显示字段错误。
     @discardableResult
     func patch(_ changes: Settings, fieldNames: [String: String], completion: ((Bool) -> Void)? = nil) -> Task<Void, Never> {
-        Task { [self] in
+        for (key, value) in changes { overrides[key] = value }
+        let previous = patchChain
+        let task = Task { [self] in
+            await previous?.value
             let ok = await applyPatch(changes, fieldNames: fieldNames)
             completion?(ok)
         }
+        patchChain = task
+        return task
     }
 
     private func applyPatch(_ changes: Settings, fieldNames: [String: String]) async -> Bool {
-        guard !isStale else { settingsError = "未连接到本地任务服务，暂时不能修改设置"; return false }
-        for (key, value) in changes { overrides[key] = value }
-        settingsError = nil
+        let keys = Set(changes.keys)
+        guard !isStale else {
+            for (key, _) in changes where overrides[key] == changes[key] { overrides.removeValue(forKey: key) }
+            settingsError = "未连接到本地任务服务，暂时不能修改设置"
+            settingsErrorField = nil
+            return false
+        }
         let params = SettingsPatchParams(requestID: runner.newRequestID(), changes: changes)
         let result = await send(.settingsPatch, params, as: SettingsPatchResult.self, key: "settings.patch")
         switch result {
@@ -279,10 +324,17 @@ final class SettingsController {
             for (key, _) in changes where patched.settings[key] != changes[key] {
                 overrides.removeValue(forKey: key)
             }
+            // 只清掉与这次改动无关的旧错误（或没有字段的那类）；别的键失败留下的行内错误继续显示。
+            if settingsErrorField.map({ keys.contains($0) }) ?? true {
+                settingsError = nil
+                settingsErrorField = nil
+            }
             return true
         case .failure(let error):
-            for (key, _) in changes { overrides.removeValue(forKey: key) }
+            // 只撤回这次改动的键；用户期间对其他键的改动仍保留。
+            for (key, _) in changes where overrides[key] == changes[key] { overrides.removeValue(forKey: key) }
             settingsError = SettingsErrorText.patchFailure(error, fieldNames: fieldNames)
+            settingsErrorField = SettingsErrorText.field(error)
             return false
         }
     }
@@ -344,6 +396,7 @@ final class SettingsController {
             if case .success(let code) = await send(.feishuPairingCode, MutationParams(requestID: runner.newRequestID()), as: CodeResult.self,
                                                     key: "feishu.pairing") {
                 pairing = SettingsPairingCode(code: code.code, expiresAt: code.expiresAt)
+                pairingShownAt = clock()
             }
         }
     }
@@ -359,17 +412,21 @@ final class SettingsController {
         }
     }
 
-    /// §9.4.2 第 4 步、AM-029：确认或拒绝待确认的换绑请求。
+    /// §9.4.2 第 4 步、AM-029：确认或拒绝待确认的换绑请求，`open_id` 取待确认请求里的那一个。
     @discardableResult
     func decidePendingOwner(accept: Bool) -> Task<Void, Never>? {
-        guard let pending = feishuCard.pendingOwner else { return nil }
+        guard let pending = feishuCard.pendingOwner, !isBusy(Self.pendingOwnerKey) else { return nil }
         let params = FeishuConfirmOwnerParams(requestID: runner.newRequestID(), openID: pending.openID, accept: accept)
         return Task { [self] in
-            if case .success = await send(.feishuConfirmOwner, params, as: MutationResult.self, key: "feishu.owner") {
+            if case .success = await send(.feishuConfirmOwner, params, as: MutationResult.self, key: Self.pendingOwnerKey, quiet: true) {
                 toasts.show(accept ? "已绑定：\(pending.label)" : "已拒绝换绑请求")
+            } else {
+                toasts.show(lastError ?? "操作未完成")
             }
         }
     }
+
+    static let pendingOwnerKey = "feishu.owner"
 
     // MARK: - CLI source detail
 
@@ -394,9 +451,13 @@ final class SettingsController {
         let name = snapshot.clients[id]?.displayName ?? id
         let params = ClientIDParams(requestID: runner.newRequestID(), clientID: id)
         return Task { [self] in
-            if case .success = await send(approve ? .clientsApprove : .clientsReject, params, as: MutationResult.self, key: id) {
+            switch await send(approve ? .clientsApprove : .clientsReject, params, as: MutationResult.self, key: id, quiet: true) {
+            case .success:
                 toasts.show(approve ? "已同意 \(name) 接入" : "已拒绝 \(name) 接入")
                 if case .agent(let current)? = connectorDetail, current == id, !approve { connectorDetail = nil }
+            case .failure(let error):
+                // §6.5.4：显示名与已批准客户端重复时服务端返回 BAD_REQUEST(field=display_name)，提示里点名那个客户端。
+                toasts.show(SettingsErrorText.approvalFailure(error, name: name, approve: approve))
             }
         }
     }
@@ -554,9 +615,10 @@ final class SettingsController {
     func askClear() { confirm = .clearData }
     func askExport() { Task { await exportData() } }
 
-    /// 导出：保存面板选地址 → 分片取全文 → App 写文件。
+    /// 导出：保存面板选地址 → 分片取全文 → App 写文件。断线时不弹保存面板。
     func exportData() async {
         guard !exporting else { return }
+        guard !isStale else { toasts.show(SettingsPrivacyPage.exportFailed(reason: "未连接到本地任务服务")); return }
         let name = SettingsPrivacyPage.exportFileName(now: clock(), calendar: calendar)
         guard let url = hooks.presentSavePanel(name) else { return }
         exporting = true
@@ -593,7 +655,8 @@ final class SettingsController {
 
     @ObservationIgnored private var lastError: String?
 
-    /// 发一条命令：在途时对应按钮禁用；失败默认显示提示条，`quiet` 时留给调用方决定（`lastError`）。
+    /// 发一条命令：在途时对应按钮禁用；失败默认只显示提示条，`quiet` 时留给调用方决定（`lastError`）。
+    /// 行内的 `settingsError` 只由 `settings.patch` 的失败写入，别的命令失败不会串到其他分区的开关下面。
     private func send<P: Codable & Sendable & Equatable, R: Codable & Sendable & Equatable>(
         _ method: MethodName, _ params: P, as resultType: R.Type, key: String? = nil, quiet: Bool = false
     ) async -> Result<R, any Error> {
@@ -609,10 +672,7 @@ final class SettingsController {
         } catch {
             let text = SettingsErrorText.text(for: error)
             lastError = text
-            if !quiet {
-                settingsError = text
-                toasts.show(text)
-            }
+            if !quiet { toasts.show(text) }
             return .failure(error)
         }
     }

@@ -61,10 +61,21 @@ private actor FakeSender: PopoverCommandSending {
     var patchFailureField: String?
     var exportChunks: [String] = ["{\"format\":\"loopback-export\",\"version\":2,\"items\":[", "{\"a\":1}]}"]
 
+    /// 下一次对该方法的调用会挂在 `release` 之前，用来模拟在途请求。
+    var holdNext: Set<MethodName> = []
+    private var held: [MethodName: CheckedContinuation<Void, Never>] = [:]
+
+    func release(_ method: MethodName) { held.removeValue(forKey: method)?.resume() }
+    func isHeld(_ method: MethodName) -> Bool { held[method] != nil }
+
     func send<P: Codable & Sendable & Equatable, R: Codable & Sendable & Equatable>(
         _ method: MethodName, params: P, as resultType: R.Type
     ) async throws -> R {
         calls.append(Call(method: method, data: try JSONEncoder().encode(params)))
+        if holdNext.contains(method) {
+            holdNext.remove(method)
+            await withCheckedContinuation { held[method] = $0 }
+        }
         if let error = failures[method] { throw error }
         let result: any Encodable
         switch method {
@@ -83,10 +94,11 @@ private actor FakeSender: PopoverCommandSending {
             let cindy = ClientRef(id: "cli_cindy", name: "cindy", displayName: "Cindy", letter: "C", removed: false)
             result = DebugTestItemResult(eligible: [cindy], label: "新消息会路由给 Cindy")
         case .settingsPatch:
-            if let field = patchFailureField {
+            let params = try JSONDecoder().decode(SettingsPatchParams.self, from: calls[calls.count - 1].data)
+            // 只在 changes 里含目标键时拒绝，模拟整体校验按字段拒绝。
+            if let field = patchFailureField, params.changes[field] != nil {
                 throw ProtocolError(code: .badRequest, message: "关键词最多 20 个，现在有 21 个", details: [ProtocolError.DetailKey.field: .string(field)])
             }
-            let params = try JSONDecoder().decode(SettingsPatchParams.self, from: calls[calls.count - 1].data)
             var merged = SettingsDefaults.values
             for (key, value) in params.changes { merged[key] = value }
             result = SettingsPatchResult(settings: merged, cursor: 12)
@@ -758,13 +770,14 @@ struct SettingsTests {
         let seen = SettingsCursorRecorder()
         let text = try await SettingsExportAssembler.assemble { cursor in
             seen.cursors.append(cursor)
-            return DataExportResult(chunk: cursor == nil ? "{\"format\":\"loopback-export\",\"a\":" : "1}", next: cursor == nil ? "c1" : nil)
+            return DataExportResult(chunk: cursor == nil ? "{\"format\":\"loopback-export\",\"version\":2,\"a\":" : "1}", next: cursor == nil ? "c1" : nil)
         }
         #expect(seen.cursors == [nil, "c1"])
-        #expect(text == "{\"format\":\"loopback-export\",\"a\":1}")
+        #expect(text == "{\"format\":\"loopback-export\",\"version\":2,\"a\":1}")
         #expect(SettingsExportAssembler.isValidDocument(text))
         #expect(!SettingsExportAssembler.isValidDocument("{\"format\":\"x\"}"))
         #expect(!SettingsExportAssembler.isValidDocument("[]"))
+        #expect(!SettingsExportAssembler.isValidDocument("{\"format\":\"loopback-export\",\"a\":1}"))
         await #expect(throws: SettingsExportError.invalidDocument) {
             _ = try await SettingsExportAssembler.assemble { _ in DataExportResult(chunk: "nope", next: nil) }
         }
@@ -883,4 +896,349 @@ extension FakeSender {
     func setFailure(_ method: MethodName, error: (any Error & Sendable)?) { if let error { failures[method] = error } else { failures.removeValue(forKey: method) } }
     func setPatchFailureField(_ field: String?) { patchFailureField = field }
     func setExportChunks(_ chunks: [String]) { exportChunks = chunks }
+    func setHoldNext(_ methods: Set<MethodName>) { holdNext = methods }
+}
+
+// MARK: - P19 独立评审回归：路由图初值、连线命中区域、同意失败不串到设置错误、patch 串行、一次性码过期、
+// 未配置飞书卡片、Secret 草稿、只读开关、断线导出、导出版本、端口按键、待批准行的名字与相似提示。
+
+private final class MutableClock: @unchecked Sendable {
+    var now: Date
+    init(_ now: Date) { self.now = now }
+}
+
+@Suite("P19 设置窗口：独立评审回归")
+@MainActor
+struct SettingsReviewTests {
+    private let sender = FakeSender()
+    private let spy = Spy()
+    private let toasts = AppToastCenter()
+    private let clock = MutableClock(Fixture.now.date!)
+
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }
+
+    private func make(_ snapshot: LoopbackSnapshot = Fixture.defaults) -> SettingsController {
+        let model = LoopbackModel()
+        model.replace(with: snapshot)
+        let controller = SettingsController(model: model, toasts: toasts, runner: .init(sender: sender, retryDelays: []),
+                                            hooks: spy.hooks, clock: { clock.now }, calendar: calendar)
+        toasts.autoDismiss = false
+        return controller
+    }
+
+    private func run(_ task: Task<Void, Never>?) async { _ = await task?.value }
+
+    private func params<T: Decodable>(_ type: T.Type, at index: Int, calls: [FakeSender.Call]) throws -> T {
+        try JSONDecoder().decode(T.self, from: calls[index].data)
+    }
+
+    /// 让挂起的 Task 跑到下一个挂起点（假发送器不推进时间，在途请求停在 hold 上）。
+    private func settled() async {
+        for _ in 0..<50 { await Task.yield() }
+    }
+
+    @Test("打开窗口时模型里已有路由：路由图直接可用，点线或再连一次都是删除而不是新增")
+    func routeGraphInitialSync() async throws {
+        let route = Route(sourceID: "src_manual", clientID: "cli_cindy")
+        let cindy = Fixture.client(id: "cli_cindy", name: "Cindy")
+        let c = make(Fixture.snapshot(sources: [], clients: [cindy], routes: [route]))
+        #expect(c.routeGraph.hasRoute(sourceID: "src_manual", clientID: "cli_cindy"))
+        await run(c.routeLineTapped(sourceID: "src_manual", clientID: "cli_cindy"))
+        var calls = await sender.calls
+        #expect(calls.map(\.method) == [.routesRemove])
+        #expect(c.toasts.current?.text == "已移除路由")
+        c.model.apply(event: .routesChanged(.init(routes: [route])), seq: 2)
+        c.modelDidChange()
+        c.endpointTapped(.source("src_manual"))
+        await run(c.endpointTapped(.agent("cli_cindy")))
+        calls = await sender.calls
+        #expect(calls.map(\.method) == [.routesRemove, .routesRemove])
+    }
+
+    @Test("连线的点击命中区域是 14pt 宽的描边，不是细线围出的面积")
+    func lineHitArea() {
+        let a = CGPoint(x: 0, y: 0), b = CGPoint(x: 200, y: 100)
+        let mid = SettingsWireMath.point(from: a, to: b, t: 0.5)
+        // 垂直于弦方向偏 5pt 仍在命中区内；偏 12pt 不在；离线很远的点不在。
+        let dx = b.x - a.x, dy = b.y - a.y
+        let length = (dx * dx + dy * dy).squareRoot()
+        let nx = -dy / length, ny = dx / length
+        #expect(SettingsWireMath.hitTest(CGPoint(x: mid.x + nx * 5, y: mid.y + ny * 5), from: a, to: b))
+        #expect(!SettingsWireMath.hitTest(CGPoint(x: mid.x + nx * 12, y: mid.y + ny * 12), from: a, to: b))
+        #expect(!SettingsWireMath.hitTest(CGPoint(x: 100, y: 80), from: a, to: b))
+        let box = SettingsWireMath.hitPath(from: a, to: b).boundingRect
+        #expect(box.height >= 100 + SettingsWireMath.hitLineWidth - 1)
+        #expect(box.width >= 200 + SettingsWireMath.hitLineWidth - 1)
+        // 水平线：上方 6pt 命中，上方 9pt 不命中。
+        #expect(SettingsWireMath.hitTest(CGPoint(x: 60, y: -6), from: CGPoint(x: 0, y: 0), to: CGPoint(x: 120, y: 0)))
+        #expect(!SettingsWireMath.hitTest(CGPoint(x: 60, y: -9), from: CGPoint(x: 0, y: 0), to: CGPoint(x: 120, y: 0)))
+    }
+
+    @Test("同意接入因显示名重复被拒：提示点名那个客户端，不写进其他分区的设置错误")
+    func approvalFailure() async throws {
+        let cindy = Fixture.client(id: "cli_cindy", name: "cindy")
+        let pending = Fixture.client(id: "cli_new", name: "cindy", state: .pending, online: nil, lastSeen: nil)
+        let c = make(Fixture.snapshot(sources: [], clients: [cindy, pending]))
+        await sender.setFailure(.clientsApprove, error: ProtocolError(code: .badRequest, message: "显示名与已接入的「cindy」重复",
+                                                                    details: [ProtocolError.DetailKey.field: .string("display_name")]))
+        await run(c.approve("cli_new"))
+        #expect(c.settingsError == nil)
+        #expect(c.toasts.current?.text == "无法同意 cindy 接入：显示名与已接入的「cindy」重复")
+        #expect(c.pendingApprovals.count == 1)
+    }
+
+    @Test("快速连拨两次开关：两个 patch 串行发出，没有假的「操作未完成」，最终值是用户最后的选择")
+    func patchSerialization() async throws {
+        let c = make()
+        let item = SettingsSwitchItem(key: SettingsKey.notifyReview, title: "任务完成需要验收时通知", subtitle: nil, isOn: true)
+        await sender.setHoldNext([.settingsPatch])
+        let first = c.toggle(item, to: false)
+        await settled()
+        #expect(await sender.isHeld(.settingsPatch))
+        #expect(!c.values.bool(SettingsKey.notifyReview))
+        let second = c.toggle(SettingsSwitchItem(key: SettingsKey.notifyReview, title: "任务完成需要验收时通知", subtitle: nil, isOn: false), to: true)
+        await settled()
+        // 第二个请求在第一个结束前不会发出，但界面已经反映最后一次选择。
+        #expect(await sender.calls.count == 1)
+        #expect(c.values.bool(SettingsKey.notifyReview))
+        await sender.release(.settingsPatch)
+        await run(first)
+        await run(second)
+        let calls = await sender.calls
+        #expect(calls.map(\.method) == [.settingsPatch, .settingsPatch])
+        #expect(try params(SettingsPatchParams.self, at: 0, calls: calls).changes == [SettingsKey.notifyReview: .bool(false)])
+        #expect(try params(SettingsPatchParams.self, at: 1, calls: calls).changes == [SettingsKey.notifyReview: .bool(true)])
+        #expect(c.settingsError == nil)
+        #expect(c.toasts.current == nil)
+        // 服务端两个 settings.changed 依次到达，覆盖随之清空，值停在最后一次。
+        c.model.apply(event: .settingsChanged(.init(settings: [SettingsKey.notifyReview: .bool(false)])), seq: 2)
+        c.modelDidChange()
+        #expect(c.values.bool(SettingsKey.notifyReview))
+        c.model.apply(event: .settingsChanged(.init(settings: [SettingsKey.notifyReview: .bool(true)])), seq: 3)
+        c.modelDidChange()
+        #expect(c.overrides.isEmpty)
+        #expect(c.values.bool(SettingsKey.notifyReview))
+    }
+
+    @Test("先失败的 patch 只撤回自己那个键，另一键成功后行内错误仍指向失败的那个键；重试成功才清")
+    func patchFailureKeepsOtherOverrides() async throws {
+        let c = make()
+        await sender.setHoldNext([.settingsPatch])
+        await sender.setPatchFailureField(SettingsKey.privacyRetention)
+        let first = c.setRetention(.forever)
+        await settled()
+        let second = c.toggle(SettingsSwitchItem(key: SettingsKey.privacyStoreSummary, title: "本地保存消息摘要", subtitle: nil, isOn: true), to: false)
+        await sender.release(.settingsPatch)
+        await run(first)
+        await run(second)
+        #expect(await sender.calls.count == 2)
+        #expect(c.overrides[SettingsKey.privacyRetention] == nil)
+        #expect(c.values.string(SettingsKey.privacyRetention) == "30d")
+        #expect(c.overrides[SettingsKey.privacyStoreSummary] == .bool(false))
+        #expect(!c.values.bool(SettingsKey.privacyStoreSummary))
+        #expect(c.settingsError == "内容保留时长：关键词最多 20 个，现在有 21 个")
+        #expect(c.settingsErrorField == SettingsKey.privacyRetention)
+        #expect(c.toasts.current?.text == "操作未完成：关键词最多 20 个，现在有 21 个")
+        // 重试同一个键成功后才清掉行内错误。
+        await sender.setPatchFailureField(nil)
+        await run(c.setRetention(.forever))
+        #expect(c.settingsError == nil && c.settingsErrorField == nil)
+        #expect(c.values.string(SettingsKey.privacyRetention) == "forever")
+    }
+
+    @Test("配对码：随 pairing_active 显示；被用掉或过期就不再显示；重新发放的码同样过期即清")
+    func oneTimeCodeLifecycle() async throws {
+        var config: JSONObject = ["secret_set": .bool(true), "pairing_active": .bool(false)]
+        let feishu = Fixture.source(id: "src_feishu", type: .feishu, name: "飞书", letter: "飞", status: .ok, config: config)
+        let cindy = Fixture.client(id: "cli_cindy", name: "Cindy")
+        let c = make(Fixture.snapshot(sources: [feishu], clients: [cindy]))
+        c.open(.feishu)
+        await run(c.showPairingCode())
+        #expect(c.pairing?.code == "123456")
+        // 服务端生成码后推 source.upserted（pairing_active=true）：继续显示。
+        config["pairing_active"] = .bool(true)
+        c.model.apply(event: .sourceUpserted(.init(source: Fixture.source(id: "src_feishu", type: .feishu, name: "飞书", letter: "飞", status: .ok, config: config))), seq: 2)
+        c.modelDidChange()
+        #expect(c.pairing != nil)
+        // 刚生成的 5 秒宽限内，即使 pairing_active 还是 false 也不清（等事件到达）。
+        c.tick()
+        #expect(c.pairing != nil)
+        // 用户在飞书里发了码，服务端把 pairing_active 置回 false 并绑定：码不再显示。
+        clock.now = Fixture.time(30).date!
+        config["pairing_active"] = .bool(false)
+        config["owner_label"] = .string("王小明")
+        c.model.apply(event: .sourceUpserted(.init(source: Fixture.source(id: "src_feishu", type: .feishu, name: "飞书", letter: "飞", status: .ok, config: config))), seq: 3)
+        c.modelDidChange()
+        #expect(c.pairing == nil)
+        #expect(c.feishuCard.ownerLabel == "王小明")
+        // 已绑定也能再显示配对码（换绑流程 §9.4.2 第 4 步）；服务端置 pairing_active 后到期才清。
+        await run(c.showPairingCode())
+        #expect(c.pairing != nil)
+        config["pairing_active"] = .bool(true)
+        c.model.apply(event: .sourceUpserted(.init(source: Fixture.source(id: "src_feishu", type: .feishu, name: "飞书", letter: "飞", status: .ok, config: config))), seq: 4)
+        c.modelDidChange()
+        c.tick()
+        #expect(c.pairing != nil)
+        clock.now = Fixture.time(601).date!
+        c.tick()
+        #expect(c.pairing == nil)
+        // 重新发放的凭据码：10 分钟后清掉（假发送器给的到期时间是 +600 秒，时钟拨回起点）。
+        clock.now = Fixture.time(0).date!
+        c.selectAgent("cli_cindy")
+        await run(c.reissueCredentials())
+        #expect(c.reissueCode != nil)
+        c.tick()
+        #expect(c.reissueCode != nil)
+        clock.now = Fixture.time(601).date!
+        c.tick()
+        #expect(c.reissueCode == nil)
+    }
+
+    @Test("未配置的飞书卡片：状态是「未配置」而不是「已暂停」")
+    func unconfiguredFeishuCard() {
+        #expect(SettingsConnectorStatus.from(.unconfigured, testing: false) == .unconfigured)
+        #expect(SettingsConnectorStatus.unconfigured.title == "未配置")
+        #expect(!SettingsConnectorStatus.unconfigured.needsHandling)
+        let unconfigured = Fixture.source(id: "src_feishu", type: .feishu, name: "飞书", letter: "飞", status: .unconfigured, routable: false)
+        let c = make(Fixture.snapshot(sources: [unconfigured], clients: []))
+        c.open(.feishu)
+        let card = c.feishuCard
+        #expect(card.unconfigured)
+        #expect(card.status == .unconfigured)
+        #expect(!card.paused && !card.needsReauth)
+        #expect(!card.secretSet && card.appID.isEmpty)
+        // 模型里没有 src_feishu 时也按未配置渲染。
+        let empty = make()
+        empty.open(.feishu)
+        #expect(empty.feishuCard.unconfigured)
+    }
+
+    @Test("离开飞书卡片时清掉 App Secret 草稿；重新打开时 Secret 为空、App ID 保留")
+    func secretDraftClearedOnLeave() async throws {
+        let feishu = Fixture.source(id: "src_feishu", type: .feishu, name: "飞书", letter: "飞", status: .ok,
+                                    feishu: FeishuView(appID: "cli_app", secretSet: true, pairingActive: false))
+        let cli = Fixture.source(id: "src_cli_cli_git", type: .cli, name: "git-log", letter: "G", status: .ok)
+        let git = Fixture.client(id: "cli_git", kind: .source, name: "git-log", letter: "G")
+        let c = make(Fixture.snapshot(sources: [feishu, cli], clients: [git]))
+        c.open(.feishu)
+        c.feishuSecretDraft = "s3cret"
+        c.backToGallery()
+        #expect(c.feishuSecretDraft == "")
+        c.open(.feishu)
+        #expect(c.feishuAppIDDraft == "cli_app" && c.feishuSecretDraft == "")
+        c.feishuSecretDraft = "s3cret"
+        c.locate(sourceID: "src_cli_cli_git")
+        #expect(c.connectorDetail == .cli(sourceID: "src_cli_cli_git", clientID: "cli_git"))
+        #expect(c.feishuSecretDraft == "")
+        #expect(await sender.calls.isEmpty)
+    }
+
+    @Test("只读开关（固定开启、v1 禁用）不发 settings.patch")
+    func lockedToggleSendsNothing() async throws {
+        let c = make()
+        let locked = SettingsSwitchItem(key: SettingsKey.rulesRequireReview, title: "任务完成后必须进入「需要我验收」", subtitle: nil,
+                                        isOn: true, enabled: false, locked: true)
+        await run(c.toggle(locked, to: false))
+        let disabled = SettingsSwitchItem(key: SettingsKey.notifyReply, title: "等待的人回复时通知", subtitle: nil, isOn: false, enabled: false)
+        await run(c.toggle(disabled, to: true))
+        #expect(await sender.calls.isEmpty)
+        #expect(c.overrides.isEmpty && c.settingsError == nil)
+    }
+
+    @Test("断线时导出不弹保存面板，提示未连接；导出文档必须带 version 2")
+    func exportStaleAndVersion() async throws {
+        let c = make()
+        spy.savePanelResult = FileManager.default.temporaryDirectory.appendingPathComponent("p19r-\(UUID().uuidString).json")
+        c.model.markDisconnected()
+        await c.exportData()
+        #expect(await sender.calls.isEmpty)
+        #expect(spy.written.isEmpty)
+        #expect(c.toasts.current?.text == "导出失败：未连接到本地任务服务")
+        #expect(!SettingsExportAssembler.isValidDocument("{\"format\":\"loopback-export\"}"))
+        #expect(!SettingsExportAssembler.isValidDocument("{\"format\":\"loopback-export\",\"version\":1}"))
+        #expect(!SettingsExportAssembler.isValidDocument("{\"format\":\"loopback-export\",\"version\":\"2\"}"))
+        #expect(!SettingsExportAssembler.isValidDocument("{\"format\":\"loopback-export\",\"version\":2.5}"))
+        #expect(SettingsExportAssembler.isValidDocument("{\"format\":\"loopback-export\",\"version\":2,\"items\":[]}"))
+        // 重连后：缺 version 的半截文档也拒绝，不写文件。
+        c.model.replace(with: Fixture.defaults)
+        await sender.setExportChunks(["{\"format\":\"loopback-export\",\"version\":"])
+        await c.exportData()
+        #expect(await sender.calls.map(\.method) == [.dataExport])
+        #expect(c.toasts.current?.text == "导出失败：导出内容不是一份完整的文档")
+        #expect(spy.written.isEmpty)
+    }
+
+    @Test("端点按键：空格和回车都是「点端点」，Esc 取消选中，其他键忽略；走与点击同一个入口")
+    func portKeyMapping() async throws {
+        let endpoint = SettingsEndpoint.agent("cli_cindy")
+        #expect(SettingsPortKey(" ").action(for: endpoint) == .tap(endpoint))
+        #expect(SettingsPortKey("\r").action(for: endpoint) == .tap(endpoint))
+        #expect(SettingsPortKey("\u{1b}").action(for: endpoint) == .clearSelection)
+        #expect(SettingsPortKey("a").action(for: endpoint) == .ignore)
+        #expect(SettingsPortKey("\t").action(for: endpoint) == .ignore)
+        let c = make(Fixture.snapshot(sources: [], clients: [Fixture.client(id: "cli_cindy", name: "Cindy")]))
+        // 键盘：先空格选来源……
+        if case .tap(let target) = SettingsPortKey(" ").action(for: .source("src_manual")) { c.endpointTapped(target) } else { Issue.record("应为 tap") }
+        #expect(c.routeGraph.selected == .source("src_manual"))
+        // ……Esc 取消。
+        if SettingsPortKey("\u{1b}").action(for: .source("src_manual")) == .clearSelection { c.clearRouteSelection() } else { Issue.record("应为 clearSelection") }
+        #expect(c.routeGraph.selected == nil)
+        // 再空格选来源、到另一侧空格完成：发 routes.add。
+        c.endpointTapped(.source("src_manual"))
+        if case .tap(let target) = SettingsPortKey(" ").action(for: endpoint) { await run(c.endpointTapped(target)) } else { Issue.record("应为 tap") }
+        #expect(await sender.calls.map(\.method) == [.routesAdd])
+    }
+
+    @Test("待批准行：显示注册名，显示名与已接入的客户端相似时给出提示（§9.6、§17.3）")
+    func pendingApprovalSimilarName() {
+        #expect(SettingsSimilarName.similar("Cindy", "c1ndy"))
+        #expect(SettingsSimilarName.similar("cindy", "CINDY"))
+        #expect(!SettingsSimilarName.similar("Cindy", "Codex"))
+        #expect(!SettingsSimilarName.similar("ab", "acb"))
+        #expect(SettingsSimilarName.similar("deploy-tool", "deploy-toool"))
+        #expect(!SettingsSimilarName.similar("deploy-tool", "deploy-xxxx"))
+        let cindy = Fixture.client(id: "cli_cindy", name: "cindy", letter: "C")
+        let lookalike = Fixture.client(id: "cli_new", name: "c1ndy", state: .pending, online: nil, lastSeen: nil)
+        let snapshot = Fixture.snapshot(sources: [], clients: [cindy, lookalike])
+        let row = SettingsPendingApproval.make(lookalike, snapshot: snapshot, now: Fixture.now.date!, calendar: calendar)
+        #expect(row.name == "c1ndy")
+        #expect(row.similarHint == "名字与已接入的 cindy 相似")
+        #expect(row.metaLine == "智能体 · 首次出现 1 小时前 · 名字与已接入的 cindy 相似")
+        var named = Fixture.client(id: "cli_tool", kind: .source, name: "deploy", state: .pending, online: nil, lastSeen: nil)
+        named.displayName = "发布工具"
+        let namedRow = SettingsPendingApproval.make(named, snapshot: snapshot, now: Fixture.now.date!, calendar: calendar)
+        #expect(namedRow.loginName == "deploy")
+        #expect(namedRow.metaLine == "命令行来源 · deploy · 首次出现 1 小时前")
+        #expect(namedRow.similarHint == nil)
+        // 两个相近的名字同时在等待：提示「等待接入」。
+        let other = Fixture.client(id: "cli_new2", name: "c1ndy-2", state: .pending, online: nil, lastSeen: nil)
+        let two = Fixture.snapshot(sources: [], clients: [lookalike, other])
+        #expect(SettingsPendingApproval.make(other, snapshot: two, now: Fixture.now.date!, calendar: calendar).similarHint == "名字与等待接入的 c1ndy 相似")
+        // 控制器把这些拼进行里。
+        let c = make(snapshot)
+        #expect(c.pendingApprovals.first?.similarHint == "名字与已接入的 cindy 相似")
+    }
+
+    @Test("换绑确认在途时不重复发 confirm_owner；open_id 取待确认请求里的那一个")
+    func pendingOwnerSingleFlight() async throws {
+        let config: JSONObject = ["pending_owner_open_id": .string("ou_9"), "pending_owner_label": .string("李雷")]
+        let feishu = Fixture.source(id: "src_feishu", type: .feishu, name: "飞书", letter: "飞", status: .ok, config: config)
+        let c = make(Fixture.snapshot(sources: [feishu], clients: []))
+        await sender.setHoldNext([.feishuConfirmOwner])
+        let first = c.decidePendingOwner(accept: true)
+        await settled()
+        #expect(c.isBusy(SettingsController.pendingOwnerKey))
+        #expect(c.decidePendingOwner(accept: false) == nil)
+        await sender.release(.feishuConfirmOwner)
+        await run(first)
+        let calls = await sender.calls
+        #expect(calls.map(\.method) == [.feishuConfirmOwner])
+        #expect(try params(FeishuConfirmOwnerParams.self, at: 0, calls: calls).openID == "ou_9")
+        #expect(c.toasts.current?.text == "已绑定：李雷")
+        #expect(!c.isBusy(SettingsController.pendingOwnerKey))
+    }
 }
