@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/csh0101/loopback/server/internal/core"
 	"github.com/csh0101/loopback/server/internal/protocol"
@@ -54,10 +55,23 @@ func clientsHandleRegister(ctx context.Context, env *Env, p *protocol.ClientsReg
 			return res, nil
 		}
 	}
+	// 带码时必须先在单写通道判定码是否有效。无效码回落到匹配 token 的
+	// 只读分支时，撤回预分配的 cursor，保留先前已提交的快照序号。
+	var snapshot *protocol.ClientsRegisterResult
+	readOnly := errors.New("clients.register: read-only result")
 	raw, err := env.Core.Mutator.Mutate(ctx, env.Principal, env.Method, "", env.RawParams,
 		func(ctx context.Context, tx store.WriteTx) (any, error) {
-			return env.Core.Clients.Register(ctx, tx, env.Token, p)
+			res, err := env.Core.Clients.Register(ctx, tx, env.Token, p)
+			if err == nil && res.Token == "" {
+				res.Cursor = tx.Cursor() - 1
+				snapshot = res
+				return nil, readOnly
+			}
+			return res, err
 		})
+	if errors.Is(err, readOnly) {
+		return snapshot, nil
+	}
 	if err != nil {
 		return nil, err
 	}

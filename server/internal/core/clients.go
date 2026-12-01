@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/oklog/ulid/v2"
+
 	"github.com/csh0101/loopback/server/internal/config"
 	"github.com/csh0101/loopback/server/internal/protocol"
 	"github.com/csh0101/loopback/server/internal/store"
@@ -202,6 +204,20 @@ func clientsByName(tx store.ReadTx, name string) (*store.Client, error) {
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil
 	}
+	// ClientByName orders historical ties by random ULID. A rejected name
+	// stays reserved until its own record is explicitly removed, even if an
+	// older removed record sorts first in the same millisecond.
+	if err == nil && (c.State == protocol.ClientRemoved || c.State == protocol.ClientExpired) {
+		rejected, err := tx.ListClients(store.ClientQuery{States: []protocol.ClientState{protocol.ClientRejected}})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rejected {
+			if r.Name == name {
+				return r, nil
+			}
+		}
+	}
 	return c, err
 }
 
@@ -305,16 +321,18 @@ func (k *clientsImpl) Register(ctx context.Context, tx store.WriteTx, presentedT
 	if err != nil {
 		return nil, err
 	}
-	for _, a := range approved {
-		if strings.EqualFold(a.DisplayName, r.displayName) {
-			return nil, protocol.BadRequest("display_name", "显示名与已接入的「"+a.DisplayName+"」重复")
-		}
+	if err := clientsCheckDisplayName(approved, r.displayName); err != nil {
+		return nil, err
 	}
 	token, err := k.c.RandomToken(TokenBytes)
 	if err != nil {
 		return nil, err
 	}
-	cl := &store.Client{ID: k.c.NewID("cli_"), Kind: r.kind, Name: r.name, DisplayName: r.displayName, Letter: r.letter,
+	id, err := ulid.New(ulid.Timestamp(now), k.c.Rand)
+	if err != nil {
+		return nil, err
+	}
+	cl := &store.Client{ID: "cli_" + id.String(), Kind: r.kind, Name: r.name, DisplayName: r.displayName, Letter: r.letter,
 		State: protocol.ClientPending, TokenHash: HashSecret(token), CredentialGen: 1, CreatedAt: now,
 		ClientVersion: r.clientVersion}
 	if err := tx.InsertClient(cl); err != nil {
@@ -331,6 +349,15 @@ func (k *clientsImpl) Register(ctx context.Context, tx store.WriteTx, presentedT
 		return nil, err
 	}
 	return &protocol.ClientsRegisterResult{CredentialGen: cl.CredentialGen, ClientID: cl.ID, State: cl.State, Token: token}, nil
+}
+
+func clientsCheckDisplayName(approved []*store.Client, displayName string) error {
+	for _, a := range approved {
+		if strings.EqualFold(a.DisplayName, displayName) {
+			return protocol.BadRequest("display_name", "显示名与已接入的「"+a.DisplayName+"」重复")
+		}
+	}
+	return nil
 }
 
 // tooManyPending 构造 RATE_LIMITED：retry_after_ms 取最早一个 pending 到期的剩余时间（至少 1 秒）。
@@ -516,18 +543,19 @@ func (k *clientsImpl) WaitApproval(ctx context.Context, p Principal, in *protoco
 	}()
 	timer := time.NewTimer(time.Duration(in.TimeoutS) * time.Second)
 	defer timer.Stop()
+	timedOut := in.TimeoutS == 0
 	for {
-		state, err := k.readState(ctx, id)
+		state, err := k.readState(ctx, p.Client)
 		if err != nil {
 			return nil, err
 		}
-		if state != protocol.ClientPending {
+		if timedOut || state != protocol.ClientPending {
 			return &protocol.ClientsWaitApprovalResult{State: state}, nil
 		}
 		select {
 		case <-w.ch:
 		case <-timer.C:
-			return &protocol.ClientsWaitApprovalResult{State: state}, nil
+			timedOut = true
 		case <-ctx.Done():
 			// 连接关闭或服务停止：如实返回当前状态，不当作内部错误。
 			return &protocol.ClientsWaitApprovalResult{State: state}, nil
@@ -535,16 +563,19 @@ func (k *clientsImpl) WaitApproval(ctx context.Context, p Principal, in *protoco
 	}
 }
 
-func (k *clientsImpl) readState(ctx context.Context, id string) (protocol.ClientState, error) {
+func (k *clientsImpl) readState(ctx context.Context, principal *store.Client) (protocol.ClientState, error) {
 	var state protocol.ClientState
 	err := k.c.Store.Read(ctx, func(tx store.ReadTx) error {
-		c, err := tx.Client(id)
+		c, err := tx.Client(principal.ID)
 		if errors.Is(err, store.ErrNotFound) {
 			state = protocol.ClientRemoved
 			return nil
 		}
 		if err != nil {
 			return err
+		}
+		if c.CredentialGen != principal.CredentialGen {
+			return protocol.NewError(protocol.CodeUnauthenticated, "")
 		}
 		state = c.State
 		return nil
@@ -589,6 +620,13 @@ func (k *clientsImpl) Approve(ctx context.Context, tx store.WriteTx, p Principal
 	if cl.State != protocol.ClientPending {
 		return clientsErrState(cl.State)
 	}
+	approved, err := tx.ListClients(store.ClientQuery{States: []protocol.ClientState{protocol.ClientApproved}})
+	if err != nil {
+		return err
+	}
+	if err := clientsCheckDisplayName(approved, cl.DisplayName); err != nil {
+		return err
+	}
 	cl.State, cl.ApprovedAt = protocol.ClientApproved, &now
 	if err := tx.UpdateClient(cl); err != nil {
 		return err
@@ -625,6 +663,9 @@ func (k *clientsImpl) Reject(ctx context.Context, tx store.WriteTx, p Principal,
 		return clientsErrState(cl.State)
 	}
 	now := k.now()
+	if k.overdue(cl, now) {
+		return clientsErrState(protocol.ClientExpired)
+	}
 	wasApproved := cl.State == protocol.ClientApproved
 	if wasApproved {
 		if err := k.detach(ctx, tx, cl, now); err != nil {
@@ -670,7 +711,7 @@ func (k *clientsImpl) Remove(ctx context.Context, tx store.WriteTx, p Principal,
 		return err
 	}
 	if prev == protocol.ClientPending {
-		if err := k.c.Transitions.ResolveAlert(ctx, tx, protocol.AlertClientApproval, cl.ID, ""); err != nil {
+		if err := k.c.Transitions.ResolveAlert(ctx, tx, protocol.AlertClientApproval, cl.ID, "接入记录已移除"); err != nil {
 			return err
 		}
 	}
@@ -722,11 +763,14 @@ func (k *clientsImpl) Reissue(_ context.Context, tx store.WriteTx, p Principal, 
 	if !clientsIsLive(cl) {
 		return nil, clientsErrState(cl.State)
 	}
-	code, err := clientsSixDigitCode(k.c.Rand)
+	now := k.now()
+	if k.overdue(cl, now) {
+		return nil, clientsErrState(protocol.ClientExpired)
+	}
+	code, err := clientsSixDigitCode(k.c.Rand, cl.ReissueCodeHash)
 	if err != nil {
 		return nil, err
 	}
-	now := k.now()
 	exp := now.Add(ReissueCodeTTL)
 	hash := HashSecret(code)
 	cl.ReissueCodeHash, cl.ReissueExpiresAt = &hash, &exp
@@ -740,7 +784,7 @@ func (k *clientsImpl) Reissue(_ context.Context, tx store.WriteTx, p Principal, 
 }
 
 // clientsSixDigitCode 返回均匀分布的 6 位十进制码（CSPRNG，拒绝采样避免取模偏差，§17.2）。
-func clientsSixDigitCode(r io.Reader) (string, error) {
+func clientsSixDigitCode(r io.Reader, previousHash *string) (string, error) {
 	const limit = 4294000000 // 10^6 的整数倍，且不超过 2^32
 	var b [4]byte
 	for i := 0; i < 64; i++ {
@@ -748,7 +792,10 @@ func clientsSixDigitCode(r io.Reader) (string, error) {
 			return "", err
 		}
 		if v := binary.BigEndian.Uint32(b[:]); v < limit {
-			return fmt.Sprintf("%06d", v%1000000), nil
+			code := fmt.Sprintf("%06d", v%1000000)
+			if previousHash == nil || !SecretEqual(HashSecret(code), *previousHash) {
+				return code, nil
+			}
 		}
 	}
 	return "", errors.New("core: 随机数源异常")
@@ -770,7 +817,7 @@ func (k *clientsImpl) ExpirePending(ctx context.Context, tx store.WriteTx, now t
 		if err := tx.UpdateClient(cl); err != nil {
 			return err
 		}
-		if err := k.c.Transitions.ResolveAlert(ctx, tx, protocol.AlertClientApproval, cl.ID, ""); err != nil {
+		if err := k.c.Transitions.ResolveAlert(ctx, tx, protocol.AlertClientApproval, cl.ID, "接入请求已过期"); err != nil {
 			return err
 		}
 		if err := tx.AppendEventLog(now, cl.Name+" 的接入请求已过期"); err != nil {

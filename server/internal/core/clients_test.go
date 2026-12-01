@@ -344,6 +344,8 @@ func TestP06_WaitApprovalAndExpiry(t *testing.T) {
 	}
 	if a := e.p12Alert(late.ClientID); a == nil || a.State != protocol.StateResolved {
 		t.Fatalf("alert after expiry = %+v", a)
+	} else if tl := e.lastTL(a.Seq); tl.Type != protocol.TLAlertResolved || tl.Text != "接入请求已过期" {
+		t.Fatalf("resolve timeline = %+v", tl)
 	}
 	again := e.p12MustRegister(late.Token, protocol.ClientAgent, "slowpoke")
 	if again.ClientID == late.ClientID || again.Token == "" || again.State != protocol.ClientPending {
@@ -620,6 +622,8 @@ func TestP11_RemoveClient(t *testing.T) {
 	}
 	if a := e.p12Alert(p.ClientID); a == nil || a.State != protocol.StateResolved {
 		t.Fatalf("alert = %+v", a)
+	} else if tl := e.lastTL(a.Seq); tl.Type != protocol.TLAlertResolved || tl.Text != "接入记录已移除" {
+		t.Fatalf("resolve timeline = %+v", tl)
 	}
 	// 非 ui 不能移除。
 	wantCode(t, e.try(func(tx store.WriteTx) error { return e.c.Clients.Remove(e.ctx, tx, e.agent("beta"), e.ids["gamma"]) }),
@@ -789,6 +793,9 @@ func TestP12_SimilarPendingAndOverdueApprove(t *testing.T) {
 	if s, _ := p12DetailOf(err, protocol.DetailState).(string); s != string(protocol.ClientExpired) {
 		t.Fatalf("state detail = %q", s)
 	}
+	wantCode(t, e.p12Admin(e.c.Clients.Reject, first.ClientID), protocol.CodeInvalidState)
+	_, err = e.p12Reissue(first.ClientID)
+	wantCode(t, err, protocol.CodeInvalidState)
 }
 
 // 第 5 次尝试（前 4 次错误）用对码仍然有效；第 5 次也错之后，正确的码作废。
@@ -816,4 +823,101 @@ func TestP08_ReissueAttemptBoundary(t *testing.T) {
 	}
 	_, err = e.p12Register("", protocol.ClientAgent, "codex", p12WithCode(code.Code))
 	wantCode(t, err, protocol.CodeClientNameTaken)
+}
+
+func TestClientsApproveDuplicateDisplay(t *testing.T) {
+	e := newP3(t)
+	a := e.p12MustRegister("", protocol.ClientAgent, "agent-a", p12WithDisplay("Shared"))
+	b := e.p12MustRegister("", protocol.ClientSource, "source-b", p12WithDisplay("SHARED"))
+	if err := e.p12Admin(e.c.Clients.Approve, a.ClientID); err != nil {
+		t.Fatal(err)
+	}
+	err := e.p12Admin(e.c.Clients.Approve, b.ClientID)
+	wantCode(t, err, protocol.CodeBadRequest)
+	if p12DetailOf(err, protocol.DetailField) != "display_name" || e.p12Client(b.ClientID).State != protocol.ClientPending {
+		t.Fatalf("second approval: %v", err)
+	}
+}
+
+func TestClientsConcurrentRegister(t *testing.T) {
+	e := newP3(t)
+	start := make(chan struct{})
+	results := make(chan error, 12)
+	for i := 0; i < cap(results); i++ {
+		go func() {
+			<-start
+			_, err := e.p12Register("", protocol.ClientAgent, "shared")
+			results <- err
+		}()
+	}
+	close(start)
+	created := 0
+	for i := 0; i < cap(results); i++ {
+		if err := <-results; err == nil {
+			created++
+		} else {
+			wantCode(t, err, protocol.CodeClientNameTaken)
+		}
+	}
+	if created != 1 {
+		t.Fatalf("created %d", created)
+	}
+}
+
+func TestClientsCodeCollision(t *testing.T) {
+	old := HashSecret("000001")
+	code, err := clientsSixDigitCode(strings.NewReader("\x00\x00\x00\x01\x00\x00\x00\x02"), &old)
+	if err != nil || code != "000002" {
+		t.Fatalf("code collision was not retried: %v", err)
+	}
+}
+
+func TestClientsWaitApprovalRotatedToken(t *testing.T) {
+	e := newP3(t)
+	res := e.p12MustRegister("", protocol.ClientAgent, "waiter")
+	p := Principal{Role: protocol.RolePending, Client: e.p12Client(res.ClientID)}
+	code, err := e.p12Reissue(res.ClientID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.c.Clients.WaitApproval(e.ctx, p, &protocol.ClientsWaitApprovalParams{TimeoutS: 30})
+		done <- err
+	}()
+	e.p12MustRegister("", protocol.ClientAgent, "waiter", p12WithCode(code.Code))
+	select {
+	case err := <-done:
+		wantCode(t, err, protocol.CodeUnauthenticated)
+	case <-time.After(5 * time.Second):
+		t.Fatal("wait did not end after credential rotation")
+	}
+	k := e.c.Clients.(*clientsImpl)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if len(k.waiters) != 0 {
+		t.Fatal("finished wait is still registered")
+	}
+}
+
+func TestClientsRejectedNameWithHistoricalTie(t *testing.T) {
+	e := newP3(t)
+	e.write(func(tx store.WriteTx) error {
+		return tx.InsertClient(&store.Client{ID: "cli_ZZZZ", Kind: protocol.ClientAgent, Name: "same", DisplayName: "Same", Letter: "S",
+			State: protocol.ClientRemoved, CreatedAt: e.clk.Now(), TokenHash: "old-hash", CredentialGen: 1})
+	})
+	res := e.p12MustRegister("", protocol.ClientAgent, "same")
+	if err := e.p12Admin(e.c.Clients.Reject, res.ClientID); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.p12Register("", protocol.ClientAgent, "same")
+	wantCode(t, err, protocol.CodeClientRejected)
+}
+
+func TestClientsIDEntropyFailure(t *testing.T) {
+	e := newP3(t)
+	e.c.Rand = strings.NewReader(strings.Repeat("x", TokenBytes))
+	if _, err := e.p12Register("", protocol.ClientAgent, "entropy"); err == nil {
+		t.Fatal("register succeeded without ID entropy")
+	}
 }

@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -162,6 +163,10 @@ func TestP05_RegisterOverSocket(t *testing.T) {
 	if strings.Contains(string(r.Result), `"token"`) {
 		t.Fatalf("token field present: %s", r.Result)
 	}
+	fallback := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, res.Token, "agent", "codex", `,"reissue_code":"000000"`))
+	if fallback != again || h.cursor() != cur {
+		t.Fatal("invalid code changed token-matching registration")
+	}
 	// 注册响应不进幂等缓存：带 request_id 重发不会重放第一次的结果（第二次按“名字已存在、没带 token”处理）。
 	c2 := h.dial()
 	r1 := h.register(c2, "", "source", "ci", `,"request_id":"same-id"`)
@@ -268,6 +273,7 @@ func TestP07_LimitsOverSocket(t *testing.T) {
 
 func TestP08_ReissueOverSocket(t *testing.T) {
 	h := newP12Harness(t)
+	h.core.Mutator = &idemMutator{c: h.core}
 	c := h.dial()
 	res := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", ""))
 	if r := h.adminCall(protocol.MethodClientsApprove, res.ClientID); !r.OK {
@@ -284,15 +290,22 @@ func TestP08_ReissueOverSocket(t *testing.T) {
 	k1 := p12DecodeResult[protocol.CodeResult](t, ui.call(uiToken, protocol.MethodClientsReissue, p))
 	k2 := p12DecodeResult[protocol.CodeResult](t, ui.call(uiToken, protocol.MethodClientsReissue, p))
 	h.asCLI()
-	_ = h.st.Read(context.Background(), func(tx store.ReadTx) error {
-		if rec, err := tx.Idempotency("ui", "rq-1"); err == nil && rec != nil {
-			t.Fatalf("reissue code cached: %+v", rec)
+	if err := h.st.Read(context.Background(), func(tx store.ReadTx) error {
+		if k2.Cursor != tx.Cursor() {
+			t.Fatalf("reissue cursor %d, store cursor %d", k2.Cursor, tx.Cursor())
+		}
+		_, err := tx.Idempotency("ui", "rq-1")
+		if !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("expected empty cache: %v", err)
 		}
 		return nil
-	})
-	if k1.Code != k2.Code {
-		mustCode(t, h.register(c, "", "agent", "codex", `,"reissue_code":"`+k1.Code+`"`), protocol.CodeClientNameTaken)
+	}); err != nil {
+		t.Fatal(err)
 	}
+	if k1.Code == k2.Code || k1.Cursor <= code.Cursor || k2.Cursor <= k1.Cursor {
+		t.Fatal("replay must rotate code and advance cursor")
+	}
+	mustCode(t, h.register(c, "", "agent", "codex", `,"reissue_code":"`+k1.Code+`"`), protocol.CodeClientNameTaken)
 	nr := p12DecodeResult[protocol.ClientsRegisterResult](t, h.register(c, "", "agent", "codex", `,"reissue_code":"`+k2.Code+`"`))
 	if nr.ClientID != res.ClientID || nr.CredentialGen != 2 || nr.Token == "" || nr.State != protocol.ClientApproved {
 		t.Fatalf("register with code = %+v", nr)
