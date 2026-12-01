@@ -77,8 +77,8 @@
 
 ### 3.1 RI-1 / RI-2：App、后台服务与系统通知（2026-12-01）
 
-环境：Mac mini（Apple Silicon），macOS 27.0.1；构建自 `dc840ee`（`scripts/install-dev.sh`），App 0.1.0。
-日志：安装 `/tmp/loopback-RI-install.log`；界面与服务状态的 AX 树转储 `/tmp/loopback-ri/*.txt`，汇总 `/tmp/loopback-RI-evidence.log`。
+环境：Mac mini（Apple Silicon），macOS 27.0.1；第一轮构建自 `dc840ee`，第二轮（AM-034 回归与通知验证）构建自 `1ba1897`（CFBundleVersion 192）；App 0.1.0。
+日志：安装 `/tmp/loopback-RI-install.log`、`/tmp/loopback-RI-install-AM034.log`；界面与服务状态的 AX 树转储 `/tmp/loopback-ri/*.txt`，汇总 `/tmp/loopback-RI-evidence.log`；通知投递时的 `log stream` `/tmp/loopback-ri/notif-logstream.txt`。
 
 安装与进程（§3.6）：
 
@@ -100,15 +100,30 @@ RI-1（App 与通知）：
 | 已闭环事项（§11.6） | 通过 | Push 进入，标题「已闭环事项」，「还没有已闭环事项」 |
 | 快速记录（§9.2、§11.5） | 通过 | 面板：「事项」输入框（占位「例如：整理 Q4 路演素材」）、「交给谁」我自己 / 待领取、「取消」「记录」。空标题提交显示「请写下这件事是什么，再记录。」；填入「RI-1 真机联调测试事项（无敏感信息）」后记录成功：「需要你 1」出现该行，提示条「已记录到「需要你」」，图标数字变为 1 |
 | 设置窗口（§11.9） | 通过 | 760×520，标题等于当前分区；五个分区齐全。连接器：「已连接 0 个」、分类按钮、「可添加 1」飞书「连接」、「即将支持 5」项均禁用。智能体接入：事件路由、「本地任务服务」接受新任务「运行中」+ 开关、「接入 Skill」「回环任务」「复制 Skill」+ `~/.local/bin/loopbackctl` + 信任边界说明。生成规则：§9.5.1 开关，最后一项固定开启禁用。数据与隐私：「本地保存消息摘要」、「内容保留时长」30 天、「导出…」「清除…」。打开设置时收起 Popover；关闭后重新打开 Popover，焦点回到「设置」按钮 |
-| Esc 逐层返回（§11.7、§11.5） | **失败** | 缺陷 D-RI1-1，见下 |
-| 系统通知显示（§12.1） | **阻塞，待用户操作** | 系统对 `dev.loopback.app` 的通知授权已是 **denied**：App「通知」页顶部显示「系统通知已关闭」「应用内的提示条照常显示，系统通知需要你在系统设置里允许。」和「打开系统设置」按钮（§12.1 规定的 denied 表现，正确）；系统设置 › 通知 列表显示「回环、关闭」。denied 之后 App 无法再弹授权框，要由用户在系统设置里打开「允许通知」后才能验证通知显示。起因：App 启动约 40 秒后显示器休眠、屏幕锁定，授权请求无人回应，与 RI-0 记录的「无人回应 → denied」一致。「打开系统设置」按钮本身已验证：打开系统设置的「通知」面板 |
+| Esc 逐层返回（§11.7、§11.5） | **部分通过**（AM-034 后） | 固定时各层正确；未固定时按 Esc 会先退一层（重新打开后停在列表、焦点回到原来那一行，面板关闭后焦点回到「快速记录」），但 Popover 随即收起。见下 |
+| 系统通知显示（§12.1） | 通过 | 第一轮时系统授权为 **denied**（App「通知」页显示「系统通知已关闭」+「打开系统设置」，系统设置 › 通知 列表显示「回环、关闭」；起因是 App 启动约 40 秒后显示器休眠、授权框无人回应，与 RI-0 记录一致），「打开系统设置」按钮已验证能打开通知面板。用户在系统设置打开「允许通知」后重装复测：`loopbackctl register --agent ri1-notify-test` 触发 `CLIENT_APPROVAL`，服务端 `notify_intents` 在 0.7 秒内 pending → pushed → **acked**（§12.4）；`log stream` 显示 App 把请求交给 usernoted 并被接受（`hasError: 0`，`NotificationRequest: Completed`）；通知中心 AX 树列出「ri1-notify-test 请求接入回环 / ri1-notify-test 请求接入」及到达时间，列表同时出现「请求接入」的系统提醒事项，图标计数随之变为 4。点击通知后 App 被激活（`applicationDidBecomeActive`）并打开该提醒事项的详情页（§12.1）。三条测试通知均在通知中心显示；横幅被系统按「当镜像或共享屏幕时：关闭通知」静默（usernoted `resolutionReason: display shared`，本机当时有远程桌面会话），属于系统策略而非 App 问题，横幅样式留待不共享屏幕时观察。测试后在设置「待批准」拒绝三个测试客户端（提示「已拒绝 … 接入」），服务端状态 `rejected`，三条提醒事项自动 `resolved`（D-27），图标回到 1；测试产生的 `~/.config/loopback/` 凭据目录已删除 |
 
-缺陷 **D-RI1-1：Esc 不逐层返回，直接收起整个 Popover。**
+缺陷 **D-RI1-1：Esc 不逐层返回，直接收起整个 Popover。**（第一轮发现，AM-034 修复后真机回归见下）
 
 - 复现：打开 Popover → 进入「事项详情」或「已闭环事项」，或打开「快速记录」面板 → 按 Esc → 整个 Popover 收起；重新打开后仍停在原来的页面 / 面板。
 - 预期（§11.7、§11.5）：面板 → 详情或归档（焦点回到原来那一行）→ 收起 Popover；Esc 应先关面板、Popover 留着。
 - 原因：`app/Sources/LoopbackApp/Shell/ShellPopoverController.swift` 的 `show()` 用 `NSEvent.addLocalMonitorForEvents(matching: .keyDown)` 监听 keyCode 53，对发往 Popover 窗口的 Esc 一律 `close()` 并 `return nil`；`PopoverRootView` 上的 `.onExitCommand { controller.handleKey(.escape) }`（`nav.escape`，分层逻辑）收不到事件。
 - 最小修复建议：监视器只在导航位于根（没有面板、没有 push 页面）时收起并吞掉事件，其余情况 `return event` 交给 `.onExitCommand`；或者去掉监视器，由 `handleKey(.escape)` 统一处理（需确认没有焦点元素时 `onExitCommand` 是否触发，这可能是当初加监视器的原因）。
+
+AM-034 真机回归（`1ba1897`，外壳监视器改为调用 `popoverEscape()` = `handleKey(.escape)`）。Esc 用两种方式投递：按 pid 投递 `CGEventPostToPid`，以及把回环置前后以 HID 级别发送（Popover 窗口为 focused window），两者结果一致：
+
+| 层 / 状态 | 结果 | 证据 |
+|---|---|---|
+| 「固定窗口」开启：详情 → Esc | 通过 | 退回列表，焦点回到原来那一行，Popover 保持打开 |
+| 「固定窗口」开启：根列表 → Esc | 通过 | 不收起（§11.2） |
+| 「固定窗口」开启：「快速记录」面板 → Esc | 通过 | 面板关闭，焦点回到「快速记录」，Popover 保持打开 |
+| 取消固定后根列表 → Esc | 通过 | 收起 |
+| **未固定**：详情 / 已闭环 / 「快速记录」面板 → Esc | **失败** | 导航确实退了一层（重新打开后停在列表、焦点在原来那一行；面板已关闭），但 Popover 随即收起，没有留在退回后的那一层 |
+| 「回到 X」确认框 → Esc | 未做 | 需要 RI-3 / RI-4 的进行中事项才能打开确认框 |
+| 无焦点元素时 | 未能构造 | SwiftUI 始终保有焦点元素（点击空白处也不清除）；App 在后台、Popover 不是前台 key 窗口时按 pid 投递 Esc 同样能退层，说明不依赖 SwiftUI 焦点 |
+| 按住 Esc（keyDown + 8 个 autorepeat） | 无越层 | 固定时从详情 / 面板只退一层；未固定时与单次结果相同（退一层后收起） |
+
+剩余问题的特征：结果只取决于是否固定，而 `closePopover()` 只在根列表的 `nav.escape(pinned:)` 分支调用，等价于同一次 Esc 让 `handleKey(.escape)` 执行了两次（第二次已在根列表；固定时第二次被忽略，所以不收起）。两次的来源从外部无法区分：可能是监视器吞掉事件后 SwiftUI `.onExitCommand` 仍收到，也可能是监视器的 `event.window === hosting.view.window` 守卫不成立、事件落到响应链后由 SwiftUI 和 transient Popover 各处理一次。建议修复方在 `handleKeyDown` 与 `handleKey(.escape)` 加日志确认每次按键的调用次数，并保证同一次 Esc 只走一条路径。
 
 RI-2（后台服务与登录项）：
 
@@ -128,7 +143,10 @@ RI-2（后台服务与登录项）：
 - SwiftUI `TextField` 不响应 `AXSetValue`（AX 值写入成功但模型不变，提交触发空标题校验）；按 pid 投递键盘事件可以正常输入。
 - 菜单栏图标是开关：已打开时再按一次会收起。
 - `~/.local/bin/cua-driver-start` 在本机不存在；按技能文档用 `open -n -g -a CuaDriver.app --args serve` 后台拉起 daemon。
-- 系统通知权限被拒绝后的恢复步骤（给用户）：系统设置 › 通知 › 回环 › 打开「允许通知」；App 在下次被激活时重新读取权限（§12.1）。
+- 系统通知权限被拒绝后的恢复步骤（给用户）：系统设置 › 通知 › 回环 › 打开「允许通知」；App 在下次被激活时重新读取权限（§12.1）。设置窗口的授权状态只在视图首次出现时读取，判断当前状态要以新启动的 App 为准。
+- 通知中心里的通知是 `AXNotificationCenterBanner` 组（挂在「通知中心」进程的 `Notification Center` 窗口下），用 Accessibility API 按 id 做 `AXPress` 可以点击；经 cua-driver 的 `element_token` 点击时，App 被激活后驱动的焦点恢复会让 transient Popover 随 App 失活而收起，这是驱动的回焦行为，不是 App 缺陷。
+- 这台 Mac 在联调时有远程桌面会话，usernoted 按「当镜像或共享屏幕时：关闭通知」把横幅静默（`resolutionReason: display shared`），但通知照常进入通知中心并被 App ack。要观察横幅样式，需在不共享屏幕时重做。
+- `bring_to_front` 会把回环留在前台，不会自动恢复之前的应用。
 
 ## 4. 残余风险
 
