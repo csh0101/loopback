@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"unicode"
 
 	"github.com/csh0101/loopback/server/internal/protocol"
 	"github.com/csh0101/loopback/server/internal/store"
@@ -43,6 +44,19 @@ const (
 
 // ---- 参数校验（SPEC §5.10 第 5 级） ----
 
+func sourcesIsBidi(r rune) bool     { return unicode.Is(unicode.Bidi_Control, r) }
+func sourcesUnsafeRune(r rune) bool { return unicode.IsControl(r) || sourcesIsBidi(r) }
+
+// 自由文本剔除双向控制符；ref 和 URL 需保留原值，含控制符时直接拒绝。
+func sourcesText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if sourcesIsBidi(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 // ValidateSourcesPush 校验 items.push 的字段（SPEC §6.5.3、§4.2、§9.3）：ref 1–128 字符，标题非空，
 // kind 为 task、self、wait 之一，wait 时 wait_on_label 必填，url 必须是白名单 scheme。
 // 不通过返回 BAD_REQUEST 并指明字段。标题、摘要的长度按 §4.2 截断，不在这里拒绝。
@@ -51,10 +65,10 @@ func ValidateSourcesPush(in *protocol.ItemsPushParams) error {
 		return protocol.BadRequest("ref", "缺少参数")
 	}
 	ref := in.Ref
-	if runeLen(ref) < 1 || runeLen(ref) > sourcesMaxRef || NormalizeText(ref, false) == "" {
+	if strings.IndexFunc(ref, sourcesUnsafeRune) >= 0 || runeLen(ref) < 1 || runeLen(ref) > sourcesMaxRef || NormalizeText(ref, false) == "" {
 		return protocol.BadRequest("ref", "ref 应为 1–128 个字符")
 	}
-	if NormalizeText(in.Title, true) == "" {
+	if NormalizeText(sourcesText(in.Title), true) == "" {
 		return protocol.BadRequest("title", "缺少标题")
 	}
 	switch in.Kind {
@@ -62,7 +76,7 @@ func ValidateSourcesPush(in *protocol.ItemsPushParams) error {
 	default:
 		return protocol.BadRequest("kind", "kind 应为 task、self 或 wait")
 	}
-	if in.Kind == protocol.PushKindWait && (in.WaitOnLabel == nil || NormalizeText(*in.WaitOnLabel, true) == "") {
+	if in.Kind == protocol.PushKindWait && (in.WaitOnLabel == nil || NormalizeText(sourcesText(*in.WaitOnLabel), true) == "") {
 		return protocol.BadRequest("wait_on_label", "缺少 wait_on_label")
 	}
 	if in.URL != nil {
@@ -116,7 +130,10 @@ func ValidateSourcesRemove(in *protocol.SourceIDParams) error {
 // sourcesCheckURL 检查 origin.url 的白名单 scheme（SPEC §4.2 M-28）：https、http、lark、feishu。
 func sourcesCheckURL(field, raw string) error {
 	if raw == "" {
-		return nil
+		return protocol.BadRequest(field, "url 缺少 scheme")
+	}
+	if strings.IndexFunc(raw, sourcesUnsafeRune) >= 0 {
+		return protocol.BadRequest(field, "url 含有控制字符")
 	}
 	if strings.TrimSpace(raw) != raw {
 		return protocol.BadRequest(field, "url 不能有首尾空白")
@@ -177,17 +194,17 @@ func (s *sources) Push(ctx context.Context, tx store.WriteTx, p Principal, in *p
 	}
 	kind := protocol.Kind(in.Kind)
 	now := s.c.Clock.Now()
-	label := src.DisplayName
+	label := sourcesText(src.DisplayName)
 	if in.ChannelLabel != nil {
-		if l := NormalizeText(*in.ChannelLabel, true); l != "" {
+		if l := NormalizeText(sourcesText(*in.ChannelLabel), true); l != "" {
 			label = l
 		}
 	}
 	origin := protocol.Origin{SourceID: &src.ID, SourceType: protocol.SourceTypeCLI, ChannelLabel: label,
 		SenderLabel: sourcesCleanLabel(in.SenderLabel), URL: in.URL, Ref: &protocol.OriginRef{Key: &in.Ref},
 		Trust: protocol.TrustThirdParty, ContentTrust: protocol.ContentTrustThirdParty, ReceivedAt: protocol.NewTime(now)}
-	item, err := s.c.Transitions.CreateFromSource(ctx, tx, NewSourceItem{Kind: kind, Title: in.Title, Summary: *sourcesNonNilString(in.Summary),
-		Origin: origin, RefKey: in.Ref, AssigneeID: assignee, WaitOnLabel: in.WaitOnLabel, Reason: "cli_push", Actor: p.Actor()})
+	item, err := s.c.Transitions.CreateFromSource(ctx, tx, NewSourceItem{Kind: kind, Title: sourcesText(in.Title), Summary: sourcesText(*sourcesNonNilString(in.Summary)),
+		Origin: origin, RefKey: in.Ref, AssigneeID: assignee, WaitOnLabel: sourcesCleanLabel(in.WaitOnLabel), Reason: "cli_push", Actor: p.Actor()})
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +217,17 @@ func (s *sources) Push(ctx context.Context, tx store.WriteTx, p Principal, in *p
 
 // cliSource 返回命令行来源行；行不存在时按已批准的来源客户端补建（§4.1.9、§9.3）。
 func (s *sources) cliSource(tx store.WriteTx, p Principal) (*store.Source, error) {
-	id := protocol.SourceIDCLIPrefix + p.ClientID()
+	cl, err := tx.Client(p.ClientID())
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, protocol.NewError(protocol.CodeUnauthenticated, "")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if cl.State != protocol.ClientApproved || cl.Kind != protocol.ClientSource || cl.CredentialGen != p.Client.CredentialGen || cl.TokenHash != p.Client.TokenHash {
+		return nil, protocol.NewError(protocol.CodeUnauthenticated, "")
+	}
+	id := protocol.SourceIDCLIPrefix + cl.ID
 	src, err := tx.Source(id)
 	if err == nil {
 		return src, nil
@@ -208,11 +235,11 @@ func (s *sources) cliSource(tx store.WriteTx, p Principal) (*store.Source, error
 	if !errors.Is(err, store.ErrNotFound) {
 		return nil, err
 	}
-	name := p.Client.DisplayName
+	name := sourcesText(cl.DisplayName)
 	if name == "" {
-		name = p.Client.Name
+		name = sourcesText(cl.Name)
 	}
-	src = &store.Source{ID: id, Type: protocol.SourceTypeCLI, DisplayName: name, Letter: p.Client.Letter,
+	src = &store.Source{ID: id, Type: protocol.SourceTypeCLI, DisplayName: name, Letter: sourcesText(cl.Letter),
 		Status: protocol.SourceOK, StatusSince: s.c.Clock.Now(), Config: protocol.Object{}}
 	if err := tx.UpsertSource(src); err != nil {
 		return nil, err
@@ -227,7 +254,7 @@ func (s *sources) resolveAssignee(tx store.ReadTx, assign *string) (*string, err
 	}
 	key := NormalizeText(*assign, false)
 	if key == "" {
-		return nil, nil
+		return nil, errNotEligible()
 	}
 	if cl, err := tx.ClientByName(key); err == nil && sourcesApprovedAgent(cl) {
 		return &cl.ID, nil
@@ -251,7 +278,7 @@ func sourcesCleanLabel(v *string) *string {
 	if v == nil {
 		return nil
 	}
-	n := NormalizeText(*v, true)
+	n := NormalizeText(sourcesText(*v), true)
 	if n == "" {
 		return nil
 	}
@@ -289,6 +316,9 @@ func (s *sources) Report(ctx context.Context, tx store.WriteTx, p Principal, in 
 	if src.Status == protocol.SourceRemoved {
 		return errNotFound()
 	}
+	if src.Status == protocol.SourcePaused {
+		return nil
+	}
 	return s.applyStatus(ctx, tx, src, status, msg)
 }
 
@@ -304,8 +334,11 @@ func (s *sources) Pause(ctx context.Context, tx store.WriteTx, p Principal, in *
 		return err
 	}
 	src, err := tx.Source(in.SourceID)
-	if err != nil {
+	if errors.Is(err, store.ErrNotFound) {
 		return errNotFound()
+	}
+	if err != nil {
+		return err
 	}
 	if err := s.requireCLISource(src); err != nil {
 		return err
@@ -330,8 +363,11 @@ func (s *sources) Remove(ctx context.Context, tx store.WriteTx, p Principal, in 
 		return err
 	}
 	src, err := tx.Source(in.SourceID)
-	if err != nil {
+	if errors.Is(err, store.ErrNotFound) {
 		return errNotFound()
+	}
+	if err != nil {
+		return err
 	}
 	if err := s.requireCLISource(src); err != nil {
 		return err
@@ -341,7 +377,10 @@ func (s *sources) Remove(ctx context.Context, tx store.WriteTx, p Principal, in 
 		return protocol.BadRequest("source_id", "来源 ID 不合法")
 	}
 	if cl, err := tx.Client(clientID); err == nil {
-		if cl.State != protocol.ClientRemoved && s.c.Clients != nil {
+		if cl.State == protocol.ClientApproved {
+			return s.c.Clients.Remove(ctx, tx, p, clientID)
+		}
+		if cl.State != protocol.ClientRemoved {
 			if err := s.c.Clients.Remove(ctx, tx, p, clientID); err != nil {
 				return err
 			}
@@ -371,8 +410,19 @@ func (s *sources) SetStatus(ctx context.Context, tx store.WriteTx, sourceID stri
 	if sourceID == "" {
 		return protocol.BadRequest("source_id", "缺少 source_id")
 	}
+	switch status {
+	case protocol.SourceOK, protocol.SourcePaused, protocol.SourceDisconnected, protocol.SourceAuthFailed, protocol.SourceSecretUnavailable, protocol.SourceError, protocol.SourceUnconfigured, protocol.SourceRemoved:
+	default:
+		return protocol.BadRequest("status", "未知来源状态")
+	}
 	src, err := tx.Source(sourceID)
+	if errors.Is(err, store.ErrNotFound) {
+		return errNotFound()
+	}
 	if err != nil {
+		return err
+	}
+	if src.Status == protocol.SourceRemoved && status != protocol.SourceRemoved {
 		return errNotFound()
 	}
 	return s.applyStatus(ctx, tx, src, status, message)
@@ -381,7 +431,7 @@ func (s *sources) SetStatus(ctx context.Context, tx store.WriteTx, sourceID stri
 // applyStatus 写入来源状态与状态消息，并同步提醒（T21、T22）。
 func (s *sources) applyStatus(ctx context.Context, tx store.WriteTx, src *store.Source, status protocol.SourceStatus, message string) error {
 	now := s.c.Clock.Now()
-	msg := TruncateRunes(NormalizeText(message, false), MaxStatusMessage)
+	msg := TruncateRunes(NormalizeText(sourcesText(message), false), MaxStatusMessage)
 	changed := src.Status != status
 	if src.Status == status && src.StatusMessage == msg {
 		return nil
@@ -400,7 +450,7 @@ func (s *sources) applyStatus(ctx context.Context, tx store.WriteTx, src *store.
 // 进入 auth_failed 产生 SOURCE_AUTH；进入 error、secret_unavailable 产生 SOURCE_ERROR；
 // 回到 ok，或变为 paused、unconfigured、removed 时解决两者（T22）。其余状态不动提醒。
 func (s *sources) syncAlerts(ctx context.Context, tx store.WriteTx, src *store.Source) error {
-	name := src.DisplayName
+	name := sourcesText(src.DisplayName)
 	if name == "" {
 		name = src.ID
 	}
@@ -425,7 +475,18 @@ func (s *sources) syncAlerts(ctx context.Context, tx store.WriteTx, src *store.S
 				return err
 			}
 		}
-		return nil
+		intents, err := tx.ListNotifyIntents(store.NotifyQuery{States: []store.IntentState{store.IntentPending, store.IntentHeldDND, store.IntentHeldDigest}})
+		if err != nil {
+			return err
+		}
+		for _, intent := range intents {
+			if intent.Category == protocol.NotifyBlocked && strings.HasPrefix(intent.CollapseKey, "source:"+src.ID+":") {
+				intent.State = store.IntentDropped
+				if err := tx.UpdateNotifyIntent(intent); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return nil
 }

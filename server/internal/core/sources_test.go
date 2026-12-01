@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -45,58 +44,14 @@ func (n *p14Notifier) snapshot() []Intent {
 	return append([]Intent(nil), n.got...)
 }
 
-// p14Clients 是 P12 的替身：Remove 把客户端标为 removed 并记录调用，其余方法不实现（本包测试不调用）。
-type p14Clients struct{ removed []string }
-
-func (c *p14Clients) Register(context.Context, store.WriteTx, string, *protocol.ClientsRegisterParams) (*protocol.ClientsRegisterResult, error) {
-	return nil, protocol.ErrNotImplemented("clients.register")
-}
-
-func (c *p14Clients) WaitApproval(context.Context, Principal, *protocol.ClientsWaitApprovalParams) (*protocol.ClientsWaitApprovalResult, error) {
-	return nil, protocol.ErrNotImplemented("clients.wait_approval")
-}
-
-func (c *p14Clients) Approve(context.Context, store.WriteTx, Principal, string) error {
-	return protocol.ErrNotImplemented("clients.approve")
-}
-
-func (c *p14Clients) Reject(context.Context, store.WriteTx, Principal, string) error {
-	return protocol.ErrNotImplemented("clients.reject")
-}
-
-func (c *p14Clients) Remove(_ context.Context, tx store.WriteTx, _ Principal, clientID string) error {
-	cl, err := tx.Client(clientID)
-	if err != nil {
-		return err
-	}
-	cl.State = protocol.ClientRemoved
-	if err := tx.UpdateClient(cl); err != nil {
-		return err
-	}
-	if err := tx.RemoveRoutesOf("", clientID); err != nil {
-		return err
-	}
-	c.removed = append(c.removed, clientID)
-	return nil
-}
-
-func (c *p14Clients) Reissue(context.Context, store.WriteTx, Principal, string) (*protocol.CodeResult, error) {
-	return nil, protocol.ErrNotImplemented("clients.reissue")
-}
-
-func (c *p14Clients) ExpirePending(context.Context, store.WriteTx, time.Time) error { return nil }
-
-func (c *p14Clients) OnCommit(store.Commit) {}
-
 type p14Env struct {
-	t       testing.TB
-	ctx     context.Context
-	st      store.Store
-	c       *Core
-	clk     *FakeClock
-	notes   *p14Notifier
-	clients *p14Clients
-	ids     map[string]string
+	t     testing.TB
+	ctx   context.Context
+	st    store.Store
+	c     *Core
+	clk   *FakeClock
+	notes *p14Notifier
+	ids   map[string]string
 }
 
 func p14New(t testing.TB) *p14Env {
@@ -109,9 +64,8 @@ func p14New(t testing.TB) *p14Env {
 	}
 	t.Cleanup(func() { st.Close() })
 	e := &p14Env{t: t, ctx: ctx, st: st, clk: NewFakeClock(p14T0, nil), notes: newP14Notifier(),
-		clients: &p14Clients{}, ids: map[string]string{}}
+		ids: map[string]string{}}
 	e.c = New(Deps{Store: st, Config: config.Defaults(), Clock: e.clk, Version: "test", Notifier: e.notes})
-	e.c.Clients = e.clients
 	e.write(func(tx store.WriteTx) error {
 		now := p14T0
 		if err := tx.InsertClient(&store.Client{ID: "cli_ALPHA", Kind: protocol.ClientAgent, Name: "alpha",
@@ -693,8 +647,8 @@ func TestR07_RemoveSourceResolvesAlerts(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(e.clients.removed, []string{e.ids["src"]}) {
-		t.Fatalf("removed clients = %+v", e.clients.removed)
+	if e.src().Client.State != protocol.ClientRemoved {
+		t.Fatal("client still active")
 	}
 	if src := e.source(srcID); src.Status != protocol.SourceRemoved {
 		t.Fatalf("source = %+v", src)
@@ -721,9 +675,6 @@ func TestR07_RemoveSourceResolvesAlerts(t *testing.T) {
 		return e.c.Sources.Remove(e.ctx, tx, e.ui(), &protocol.SourceIDParams{SourceID: srcID})
 	}); err != nil {
 		t.Fatalf("second remove: %v", err)
-	}
-	if len(e.clients.removed) != 1 {
-		t.Fatalf("clients removed twice: %+v", e.clients.removed)
 	}
 }
 
@@ -809,4 +760,139 @@ func TestP14_PushRequiresSourceRole(t *testing.T) {
 			&protocol.SourcesReportParams{Status: protocol.ReportStatusOK})
 	})
 	p14WantCode(t, err, protocol.CodeForbidden)
+}
+
+func TestP14_ConcurrentPushAndClaim(t *testing.T) {
+	e := p14New(t)
+	p := e.src()
+	const workers = 8
+	start := make(chan struct{})
+	type result struct {
+		push *protocol.ItemsPushResult
+		err  error
+	}
+	results := make(chan result, workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			<-start
+			var res *protocol.ItemsPushResult
+			err := e.try(func(tx store.WriteTx) error {
+				var err error
+				res, err = e.c.Sources.Push(e.ctx, tx, p, &protocol.ItemsPushParams{Ref: "same", Title: "消息"})
+				return err
+			})
+			results <- result{res, err}
+		}()
+	}
+	close(start)
+	created := 0
+	for i := 0; i < workers; i++ {
+		r := <-results
+		if r.err != nil {
+			t.Fatal(r.err)
+		}
+		if !r.push.Deduplicated {
+			created++
+		}
+	}
+	if created != 1 || len(e.listItems()) != 1 {
+		t.Fatal("duplicate creation", created)
+	}
+	claim := func() error {
+		return e.try(func(tx store.WriteTx) error {
+			agent, err := tx.Client(e.ids["alpha"])
+			if err != nil {
+				return err
+			}
+			_, _, err = e.c.Claims.ClaimOnce(e.ctx, tx, Principal{Role: protocol.RoleAgent, Client: agent}, claimNext())
+			return err
+		})
+	}
+	p14WantCode(t, claim(), protocol.CodeNoTaskAvailable)
+	e.write(func(tx store.WriteTx) error {
+		return tx.AddRoute(protocol.Route{SourceID: p14SrcID(e), ClientID: e.ids["alpha"]})
+	})
+	if err := claim(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestP14_RemovalPaths(t *testing.T) {
+	for _, path := range []string{"sources.remove", "clients.remove", "clients.reject"} {
+		t.Run(path, func(t *testing.T) {
+			e := p14New(t)
+			src := p14SrcID(e)
+			if err := e.report(protocol.ReportStatusError, p14Sp("错误")); err != nil {
+				t.Fatal(err)
+			}
+			it := e.p14Alerts(protocol.AlertSourceError, src)[0]
+			n := e.notes.snapshot()[0]
+			e.write(func(tx store.WriteTx) error {
+				_, err := tx.InsertNotifyIntent(&store.NotifyIntent{ID: "held", Category: n.Category, ItemSeq: n.ItemSeq, CollapseKey: n.CollapseKey, CreatedAt: p14T0, State: store.IntentHeldDigest})
+				if err != nil {
+					return err
+				}
+				return tx.AddRoute(protocol.Route{SourceID: src, ClientID: e.ids["alpha"]})
+			})
+			commit := e.write(func(tx store.WriteTx) error {
+				switch path {
+				case "sources.remove":
+					return e.c.Sources.Remove(e.ctx, tx, e.ui(), &protocol.SourceIDParams{SourceID: src})
+				case "clients.remove":
+					return e.c.Clients.Remove(e.ctx, tx, e.ui(), e.ids["src"])
+				default:
+					return e.c.Clients.Reject(e.ctx, tx, e.ui(), e.ids["src"])
+				}
+			})
+			if !commit.Changes.Sources[src] || !commit.Changes.Items[it.Seq] || e.source(src).Status != protocol.SourceRemoved {
+				t.Fatal("missing removal changes", commit)
+			}
+			if tl := e.timeline(it.Seq); len(tl) != 2 || tl[1].Type != protocol.TLAlertResolved {
+				t.Fatal(tl)
+			}
+			e.read(func(tx store.ReadTx) error {
+				n, err := tx.NotifyIntent("held")
+				if err != nil {
+					return err
+				}
+				if n.State != store.IntentDropped {
+					t.Fatal(n.State)
+				}
+				r, err := tx.Routes()
+				if len(r) != 0 {
+					t.Fatal(r)
+				}
+				return err
+			})
+			p14WantCode(t, e.report(protocol.ReportStatusOK, nil), protocol.CodeUnauthenticated)
+			_, err := e.push(&protocol.ItemsPushParams{Ref: "late", Title: "late"})
+			p14WantCode(t, err, protocol.CodeUnauthenticated)
+		})
+	}
+}
+
+func TestP14_PausedReportAndBidi(t *testing.T) {
+	e := p14New(t)
+	res, err := e.push(&protocol.ItemsPushParams{Ref: "r", Title: "a\u202eb", Summary: p14Sp("x\u2066y"), SenderLabel: p14Sp("a\u061cb")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq, _ := protocol.ParseItemID(res.ItemID)
+	it := e.item(seq)
+	if it.Title != "ab" || it.Summary != "xy" || *it.Origin.SenderLabel != "ab" {
+		t.Fatal(it)
+	}
+	p14WantField(t, ValidateSourcesPush(&protocol.ItemsPushParams{Ref: "r\u200e", Title: "x"}), "ref")
+	p14WantField(t, ValidateSourcesPush(&protocol.ItemsPushParams{Ref: "r", Title: "x", URL: p14Sp("https://example.org/\u202e")}), "url")
+	if err := e.pause(p14SrcID(e), true); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []protocol.ReportStatus{protocol.ReportStatusOK, protocol.ReportStatusError, protocol.ReportStatusAuthFailed} {
+		if err := e.report(status, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e.source(p14SrcID(e)).Status != protocol.SourcePaused || len(e.notes.snapshot()) != 0 {
+		t.Fatal("report bypassed pause")
+	}
 }

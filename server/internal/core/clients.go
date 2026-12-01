@@ -730,24 +730,14 @@ func (k *clientsImpl) detach(ctx context.Context, tx store.WriteTx, cl *store.Cl
 	if err := tx.RemoveRoutesOf(srcID, ""); err != nil {
 		return err
 	}
-	src, err := tx.Source(srcID)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-	case err != nil:
+	_, err := tx.Source(srcID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
 		return err
-	case src.Status != protocol.SourceRemoved:
-		src.Status, src.StatusMessage, src.StatusSince = protocol.SourceRemoved, "", now
-		if err := tx.UpsertSource(src); err != nil {
-			return err
-		}
 	}
-	// §9.6：来源变为 removed 时，SOURCE_AUTH、SOURCE_ERROR 提醒自动解决。
-	for _, code := range []protocol.AlertCode{protocol.AlertSourceAuth, protocol.AlertSourceError} {
-		if err := k.c.Transitions.ResolveAlert(ctx, tx, code, srcID, ""); err != nil {
-			return err
-		}
-	}
-	return nil
+	return k.c.Sources.SetStatus(ctx, tx, srcID, protocol.SourceRemoved, "")
 }
 
 // Reissue 实现 clients.reissue（SPEC §6.3、§6.5.4）：为 pending 或 approved 的客户端生成 6 位一次性码，10 分钟有效，

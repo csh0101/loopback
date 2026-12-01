@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/csh0101/loopback/server/internal/config"
 	"github.com/csh0101/loopback/server/internal/core"
@@ -80,14 +79,13 @@ func TestP14_ValidateFields(t *testing.T) {
 
 // p14Server 搭一个带真实 store 与 core 的 rpc 环境，用于走 Handler.Dispatch。
 type p14Server struct {
-	t       *testing.T
-	ctx     context.Context
-	store   store.Store
-	core    *core.Core
-	reg     *Registry
-	src     core.Principal
-	ui      core.Principal
-	clients *p14RPCClients
+	t     *testing.T
+	ctx   context.Context
+	store store.Store
+	core  *core.Core
+	reg   *Registry
+	src   core.Principal
+	ui    core.Principal
 }
 
 func p14NewServer(t *testing.T) *p14Server {
@@ -110,12 +108,10 @@ func p14NewServer(t *testing.T) *p14Server {
 	if err := st.Read(ctx, func(tx store.ReadTx) error { var err error; cl, err = tx.Client("cli_CI"); return err }); err != nil {
 		t.Fatal(err)
 	}
-	clients := &p14RPCClients{}
-	c.Clients = clients
 	reg := NewRegistry()
 	RegisterSources(reg)
 	return &p14Server{t: t, ctx: ctx, store: st, core: c, reg: reg,
-		src: core.Principal{Role: protocol.RoleSource, Client: cl}, ui: core.Principal{Role: protocol.RoleUI}, clients: clients}
+		src: core.Principal{Role: protocol.RoleSource, Client: cl}, ui: core.Principal{Role: protocol.RoleUI}}
 }
 
 func (s *p14Server) dispatch(m protocol.Method, p core.Principal, params any) (json.RawMessage, error) {
@@ -129,7 +125,14 @@ func (s *p14Server) dispatch(m protocol.Method, p core.Principal, params any) (j
 		s.t.Fatal(err)
 	}
 	env := &Env{Core: s.core, Principal: p, Method: info, RawParams: raw}
-	return s.reg.Dispatch(s.ctx, env, params, raw)
+	out, err := s.reg.Dispatch(s.ctx, env, params, raw)
+	if err == nil {
+		var result protocol.MutationResult
+		if err := json.Unmarshal(out, &result); err != nil || result.Cursor <= 0 {
+			s.t.Fatalf("%s missing commit cursor: %s", m, out)
+		}
+	}
+	return out, err
 }
 
 // TestP14_DispatchPushAndReport 覆盖 SPEC §6.5.3、§6.5.4、§5.10：按登记表走完整分发（校验 → 业务）。
@@ -231,7 +234,7 @@ func TestP14_DispatchPauseRemove(t *testing.T) {
 	if _, err := s.dispatch(protocol.MethodSourcesRemove, s.ui, &protocol.SourceIDParams{SourceID: srcID}); err != nil {
 		t.Fatal(err)
 	}
-	// 来源已是 removed，对应的客户端也被移除（P12 的 Remove；本仓库尚未合并时由 core.Sources.Remove 调用它）。
+	// 来源已是 removed，对应的客户端也被移除（由 P12 的 Remove 处理）。
 	if err := s.store.Read(s.ctx, func(tx store.ReadTx) error {
 		src, err := tx.Source(srcID)
 		if err != nil {
@@ -276,43 +279,3 @@ func TestP14_DispatchForbiddenRoles(t *testing.T) {
 
 // p14S 是字符串指针的简写。
 func p14S(s string) *string { return &s }
-
-// p14RPCClients 是 P12 的替身（本波尚未合并）：Remove 把客户端标为 removed，其余方法不实现。
-type p14RPCClients struct{ removed []string }
-
-func (c *p14RPCClients) Register(context.Context, store.WriteTx, string, *protocol.ClientsRegisterParams) (*protocol.ClientsRegisterResult, error) {
-	return nil, protocol.ErrNotImplemented("clients.register")
-}
-
-func (c *p14RPCClients) WaitApproval(context.Context, core.Principal, *protocol.ClientsWaitApprovalParams) (*protocol.ClientsWaitApprovalResult, error) {
-	return nil, protocol.ErrNotImplemented("clients.wait_approval")
-}
-
-func (c *p14RPCClients) Approve(context.Context, store.WriteTx, core.Principal, string) error {
-	return protocol.ErrNotImplemented("clients.approve")
-}
-
-func (c *p14RPCClients) Reject(context.Context, store.WriteTx, core.Principal, string) error {
-	return protocol.ErrNotImplemented("clients.reject")
-}
-
-func (c *p14RPCClients) Remove(_ context.Context, tx store.WriteTx, _ core.Principal, clientID string) error {
-	cl, err := tx.Client(clientID)
-	if err != nil {
-		return err
-	}
-	cl.State = protocol.ClientRemoved
-	if err := tx.UpdateClient(cl); err != nil {
-		return err
-	}
-	c.removed = append(c.removed, clientID)
-	return tx.RemoveRoutesOf("", clientID)
-}
-
-func (c *p14RPCClients) Reissue(context.Context, store.WriteTx, core.Principal, string) (*protocol.CodeResult, error) {
-	return nil, protocol.ErrNotImplemented("clients.reissue")
-}
-
-func (c *p14RPCClients) ExpirePending(context.Context, store.WriteTx, time.Time) error { return nil }
-
-func (c *p14RPCClients) OnCommit(store.Commit) {}
