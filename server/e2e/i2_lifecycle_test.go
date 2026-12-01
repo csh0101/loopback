@@ -1,0 +1,282 @@
+package e2e
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	p "github.com/csh0101/loopback/server/internal/protocol"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestE2E06Notifications(t *testing.T) {
+	s := i2Start(t)
+	ui := s.ui()
+	a := s.agent(ui, "worker")
+	src := p.SourceIDCLIPrefix + s.source(ui, "bot")
+	ui.mustOK("", p.MethodSettingsPatch, p.SettingsPatchParams{Changes: p.Settings{p.SettingNotifyDND: false}}, nil)
+	sub := s.subscribe()
+	review := func(title string) string {
+		id := i2Assigned(ui, a, title)
+		r := i2Next(s)
+		i2Held(s, r, nil, "submit", "--summary", title)
+		return id
+	}
+	ack := func(n p.Notify) { ui.mustOK("", p.MethodNotifyAck, p.NotifyAckParams{IDs: []string{n.ID}}, nil) }
+	id := review("在线")
+	sub.waitFor("review", func() bool {
+		for _, n := range sub.notifies {
+			if n.Category == p.NotifyReview && n.ItemID != nil && *n.ItemID == id {
+				return true
+			}
+		}
+		return false
+	})
+	for _, n := range sub.notifiesCopy() {
+		ack(n)
+	}
+	sub.consistent(ui, id)
+	sub.close()
+	id1 := review("离开一")
+	id2 := review("离开二")
+	s.ctlJSON(nil, "--source", "bot", "sources", "report", "--status", "auth_failed")
+	ui.mustOK("", p.MethodSourcesRemove, p.SourceIDParams{SourceID: src}, nil)
+	sub = s.subscribe()
+	sub.waitFor("离开期间汇总", func() bool { return len(sub.notifies) > 0 })
+	ns := sub.notifiesCopy()
+	if len(ns) != 1 || ns[0].Title != "离开期间：2 件事项需要你" || ns[0].Category != p.NotifySummary {
+		t.Fatalf("unexpected notifications: %+v", ns)
+	}
+	ack(ns[0])
+	sub.consistent(ui, id1, id2)
+	id = review("重连后")
+	sub.waitFor("reconnected review", func() bool {
+		for _, n := range sub.notifies {
+			if n.ItemID != nil && *n.ItemID == id {
+				return true
+			}
+		}
+		return false
+	})
+	if len(sub.notifiesCopy()) != 2 {
+		t.Fatal("unexpected extra notifications")
+	}
+}
+func i2Export(ui *conn) ([]byte, int) {
+	ui.t.Helper()
+	var b bytes.Buffer
+	var cursor *string
+	for i := 1; i <= 1000; i++ {
+		var r p.DataExportResult
+		ui.mustOK("", p.MethodDataExport, p.DataExportParams{Cursor: cursor}, &r)
+		b.WriteString(r.Chunk)
+		cursor = r.Next
+		if cursor == nil {
+			if !json.Valid(b.Bytes()) {
+				ui.t.Fatal("invalid export")
+			}
+			return b.Bytes(), i
+		}
+	}
+	ui.t.Fatal("export never ended")
+	return nil, 0
+}
+func i2Backup(s *i2Sys) string {
+	s.t.Helper()
+	dir := filepath.Join(s.d.Data, "backups")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		s.t.Fatal(err)
+	}
+	path := filepath.Join(dir, "loopback-v3-20261201T000000.000Z.db")
+	cmd := exec.Command("/usr/bin/sqlite3", "-readonly", filepath.Join(s.d.Data, "loopback.db"), ".backup "+path)
+	cmd.Env = s.d.env()
+	if b, err := cmd.CombinedOutput(); err != nil {
+		s.t.Fatalf("backup: %v %s", err, b)
+	}
+	return path
+}
+func i2CheckExportFields(t *testing.T, v any) {
+	t.Helper()
+	switch x := v.(type) {
+	case map[string]any:
+		for k, child := range x {
+			switch k {
+			case "token", "token_hash", "lease", "lease_hash", "app_secret", "pairing_code", "reissue_code":
+				t.Errorf("credential field in export: %s", k)
+			}
+			i2CheckExportFields(t, child)
+		}
+	case []any:
+		for _, child := range x {
+			i2CheckExportFields(t, child)
+		}
+	}
+}
+func TestE2E07ExportClear(t *testing.T) {
+	s := i2Start(t)
+	ui := s.ui()
+	a := s.agent(ui, "worker")
+	src := p.SourceIDCLIPrefix + s.source(ui, "bot")
+	ui.mustOK("", p.MethodRoutesAdd, p.RouteParams{ClientID: a, SourceID: src}, nil)
+	id := i2Assigned(ui, a, "导出")
+	file := i2Artifact(s, ui, i2Next(s))
+	for i := 0; i < 45; i++ {
+		i2Create(ui, strings.Repeat("项", 100), p.AssignTo{Kind: p.AssignToSelf})
+	}
+	b, n := i2Export(ui)
+	if n < 2 || !bytes.Contains(b, []byte(id)) {
+		t.Fatal("expected multi-part export")
+	}
+	// The Feishu adapter is outside I2. Even on this fresh instance the export
+	// must not define fields for storing credentials or pairing material.
+	var document any
+	if err := json.Unmarshal(b, &document); err != nil {
+		t.Fatal(err)
+	}
+	i2CheckExportFields(t, document)
+	for _, tok := range []string{s.uiToken, s.credential("worker").Token, s.credential("bot").Token} {
+		if bytes.Contains(b, []byte(tok)) {
+			t.Fatal("export contains credentials")
+		}
+	}
+	backup := i2Backup(s)
+	log := filepath.Join(s.d.Data, "logs", "loopbackd.log")
+	f, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString("i2-before-clear\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sub := s.subscribe()
+	ui.mustOK("", p.MethodDataClear, p.DataClearParams{Confirm: p.DataClearConfirm}, nil)
+	sub.waitClosed()
+	mustNotExist(t, file)
+	mustNotExist(t, backup)
+	if b, err := os.ReadFile(log); err != nil || bytes.Contains(b, []byte("i2-before-clear")) {
+		t.Fatal("log purge", err)
+	}
+	sub = s.subscribe()
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	if len(sub.items) != 0 || len(sub.clients) != 2 || len(sub.routes) != 1 || sub.routes[0].SourceID != src || sub.routes[0].ClientID != a {
+		t.Fatal("clear failed to preserve configuration")
+	}
+}
+
+// Observe the real CLI request on its isolated Unix socket before restarting the daemon.
+func i2Observe(s *i2Sys, method p.Method) (string, <-chan p.Request) {
+	s.t.Helper()
+	path := filepath.Join(s.d.Base, string(method)+".sock")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(func() { l.Close() })
+	seen := make(chan p.Request, 8)
+	go func() {
+		for {
+			client, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer client.Close()
+				srv, err := net.Dial("unix", s.d.Socket)
+				if err != nil {
+					return
+				}
+				defer srv.Close()
+				go func() {
+					defer srv.Close()
+					r := bufio.NewReader(client)
+					for {
+						line, err := r.ReadBytes('\n')
+						if err != nil {
+							return
+						}
+						if _, err = srv.Write(line); err != nil {
+							return
+						}
+						var req p.Request
+						if json.Unmarshal(line, &req) == nil && req.Method == method {
+							seen <- req
+						}
+					}
+				}()
+				_, _ = io.Copy(client, srv)
+			}()
+		}
+	}()
+	return path, seen
+}
+func i2Seen(t *testing.T, ch <-chan p.Request) p.Request {
+	t.Helper()
+	select {
+	case r := <-ch:
+		return r
+	case <-time.After(i2Deadline):
+		t.Fatal("wait request absent")
+		return p.Request{}
+	}
+}
+func TestE2E08Restart(t *testing.T) {
+	s := i2Start(t)
+	ui := s.ui()
+	a := s.agent(ui, "worker")
+	path, ch := i2Observe(s, p.MethodTasksClaim)
+	cli := s.ctlAsync("--json", "--socket", path, "--agent", "worker", "tasks", "next", "--wait", "25")
+	before := i2Seen(t, ch)
+	s.restart()
+	after := i2Seen(t, ch)
+	if !bytes.Equal(before.Params, after.Params) {
+		t.Fatal("claim params changed on reconnect")
+	}
+	ui = s.ui()
+	id := i2Assigned(ui, a, "重启")
+	second := i2Assigned(ui, a, "下一件")
+	o := cli.wait(t)
+	if o.Code != 0 {
+		t.Fatal(o.Stderr)
+	}
+	var r p.TaskLeaseResult
+	i2DecodeOne(t, o, &r)
+	var cp p.TasksClaimParams
+	if err := json.Unmarshal(before.Params, &cp); err != nil || cp.RequestID == "" {
+		t.Fatal("missing request id")
+	}
+	var replay p.TaskLeaseResult
+	s.raw().mustOK(s.credential("worker").Token, p.MethodTasksClaim, cp, &replay)
+	if r.Task.ID != id || replay.Task.ID != id || replay.Lease == r.Lease || i2Item(ui, second).State != p.StatePending {
+		t.Fatal("claim replay")
+	}
+	var ask p.TaskResult
+	i2Held(s, replay, &ask, "ask", "--question", "继续？")
+	path, ch = i2Observe(s, p.MethodTasksWait)
+	cli = s.ctlAsync("--json", "--socket", path, "--agent", "worker", "tasks", "wait", "--task", id, "--lease", replay.Lease, "--after", fmt.Sprint(ask.Cursor), "--timeout", "25")
+	i2Seen(t, ch)
+	s.restart()
+	i2Seen(t, ch)
+	ui = s.ui()
+	ui.mustOK("", p.MethodItemsAnswer, p.ItemsAnswerParams{ItemID: id, Text: "继续", ExpectedVersion: i2Version(ui, id)}, nil)
+	o = cli.wait(t)
+	if o.Code != 0 {
+		t.Fatal(o.Stderr)
+	}
+	var wr p.TasksWaitResult
+	i2DecodeOne(t, o, &wr)
+	if wr.Reason != p.WaitAnswered {
+		t.Fatal(wr.Reason)
+	}
+}
