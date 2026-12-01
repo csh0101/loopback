@@ -33,6 +33,8 @@ enum PopoverFocus: Hashable {
     case back
     case detail(DetailAction)
     case archiveRow(ItemID)
+    /// Any other focusable control, keyed by a stable name.
+    case control(String)
 }
 
 /// Navigation stack, sheet and dialog layers, and the list selection (SPEC §11.7, A-06).

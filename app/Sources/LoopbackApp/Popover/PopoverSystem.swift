@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import LoopbackClient
+import UniformTypeIdentifiers
 
 // MARK: - 「回到 X」 (SPEC §8.3, App side)
 
@@ -27,7 +28,10 @@ enum ResumeCommandBuilder {
 
     /// §8.3 `session_id` pattern.
     static func isValidSessionID(_ id: String) -> Bool {
-        id.range(of: #"^[A-Za-z0-9._:-]{1,128}$"#, options: .regularExpression) != nil
+        (1...128).contains(id.utf8.count) && id.utf8.allSatisfy {
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0)
+                || [45, 46, 58, 95].contains($0)
+        }
     }
 
     /// §8.3 `cwd`: an existing absolute directory without control characters.
@@ -42,8 +46,7 @@ enum ResumeCommandBuilder {
         "'" + value.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
     }
 
-    /// O-4 is still open: the Cindy link format is decided by Cindy. Until then this placeholder scheme
-    /// is used (amendment request P18-3).
+    /// The link format of Cindy Desktop’s “Copy session link” action.
     static func cindyURL(sessionID: String) -> URL? {
         URL(string: "cindy://session/\(sessionID)")
     }
@@ -55,6 +58,7 @@ enum ResumeCommandBuilder {
             guard let url = cindyURL(sessionID: resume.sessionID) else { return .failure(.invalidSessionID) }
             return .success(ResumeCommand(template: .cindy, commandLine: url.absoluteString, directory: nil, action: .openURL(url)))
         case .claudeCode, .codex:
+            guard !resume.sessionID.hasPrefix("-") else { return .failure(.invalidSessionID) }
             guard let cwd = resume.cwd, isValidDirectory(cwd, exists: directoryExists) else { return .failure(.invalidDirectory) }
             let tool = resume.template == .claudeCode
                 ? "claude --resume \(shellQuote(resume.sessionID))"
@@ -140,6 +144,13 @@ enum ArtifactPolicy {
     /// The stricter of the service's `open_policy` values and the local extension check.
     static func effectivePolicy(_ meta: ArtifactMeta, resolved: OpenPolicy? = nil) -> OpenPolicy {
         if meta.openPolicy == .revealOnly || resolved == .revealOnly { return .revealOnly }
+        if let type = UTType(meta.uti), [.script, .svg, .html].contains(where: { type.conforms(to: $0) }) {
+            return .revealOnly
+        }
+        let allowed: [UTType] = [.plainText, .json, .image, .pdf, .movie, .audio]
+        guard meta.uti == "net.daringfireball.markdown" ||
+                UTType(meta.uti).map({ type in allowed.contains(where: { type.conforms(to: $0) }) }) == true
+        else { return .revealOnly }
         let ext = (meta.name as NSString).pathExtension.lowercased()
         return revealOnlyExtensions.contains(ext) ? .revealOnly : .preview
     }
@@ -157,15 +168,23 @@ enum ArtifactPolicy {
 /// NSWorkspace calls behind the artifact buttons, injectable for tests. Nothing here ever executes a file.
 @MainActor
 protocol ArtifactSystem: AnyObject {
+    func requiresReveal(_ file: URL) -> Bool
     func openWithDefaultApp(_ file: URL)
     func revealInFinder(_ file: URL)
 }
 
 @MainActor
 final class LiveArtifactSystem: ArtifactSystem {
+    func requiresReveal(_ file: URL) -> Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              let mode = attributes[.posixPermissions] as? NSNumber else { return true }
+        return mode.intValue & 0o111 != 0
+    }
+
     func openWithDefaultApp(_ file: URL) {
         // §17.5: only for `preview` files (UTI whitelist, no exec bit); never for executables.
-        guard !FileManager.default.isExecutableFile(atPath: file.path) else {
+        guard !requiresReveal(file) else {
             NSWorkspace.shared.activateFileViewerSelecting([file])
             return
         }

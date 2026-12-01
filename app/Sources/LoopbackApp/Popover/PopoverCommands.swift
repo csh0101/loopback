@@ -36,6 +36,7 @@ struct PopoverCommandRunner: Sendable {
     ) async throws -> R {
         var attempt = 0
         while true {
+            try Task.checkCancellation()
             do {
                 return try await sender.send(method, params: params, as: R.self)
             } catch {
@@ -49,9 +50,11 @@ struct PopoverCommandRunner: Sendable {
 
     /// The request may or may not have reached the service: safe to replay with the same request_id.
     static func outcomeUnknown(_ error: any Error) -> Bool {
+        if let channel = error as? RPCChannelError { return channel == .connectionClosed || channel == .timedOut }
         guard let error = error as? LoopbackClientError else { return false }
         switch error {
-        case .transport, .channel, .notConnected: return true
+        case .transport, .notConnected: return true
+        case .channel(let channel): return channel == .connectionClosed || channel == .timedOut
         default: return false
         }
     }

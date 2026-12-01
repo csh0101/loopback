@@ -66,11 +66,13 @@ final class PopoverController {
     private(set) var now: Date
     /// `items.get` results (timeline included), refreshed when the item changes (§11.4).
     private(set) var fetchedDetails: [ItemID: ItemView] = [:]
+    @ObservationIgnored private var archiveGeneration = 0
     private(set) var archive = ArchiveState()
     /// The view applies this focus request and clears it (§11.5, §11.7).
     var focusRequest: PopoverFocus?
 
     // Sheet drafts (§11.5).
+    private var sheetVersion: Int?
     var draftText = "" { didSet { if draftText != oldValue { draftError = nil } } }
     private(set) var draftError: String?
     var quickRecordTarget: QuickRecordTarget.Kind = .mySelf
@@ -91,8 +93,6 @@ final class PopoverController {
     @ObservationIgnored let calendar: Calendar
     /// §11.3: 260 ms fade before 「完成」 runs; zero in tests.
     @ObservationIgnored var rowFadeDuration: Duration = .milliseconds(260)
-    /// Items created from 「快速记录」: no 「新消息已进入「待领取」」 toast for them.
-    @ObservationIgnored private var createdByMe: Set<ItemID> = []
 
     init(model: LoopbackModel,
          runner: PopoverCommandRunner,
@@ -134,7 +134,7 @@ final class PopoverController {
     /// Rows reachable with ↑ / ↓, in display order (§11.7).
     var visibleRowIDs: [ItemID] { sections.flatMap { $0.visibleRows.map(\.id) } }
 
-    func item(_ id: ItemID) -> ItemView? { model.item(id: id) ?? fetchedDetails[id] }
+    func item(_ id: ItemID) -> ItemView? { model.item(id: id) }
 
     func detail(_ id: ItemID) -> PopoverDetail? {
         item(id).map { PopoverDetailBuilder.detail($0, context: context) }
@@ -166,7 +166,7 @@ final class PopoverController {
         toasts.show(pinned ? "已固定，点击外部不会收起" : "已取消固定")
     }
 
-    func openSettings() { hooks.openSettings(.connectors) }
+    func openSettings() { focusRequest = .settings; hooks.openSettings(.connectors) }
 
     func openQuickRecord() {
         guard !isStale else { return }
@@ -210,8 +210,12 @@ final class PopoverController {
     func handleKey(_ key: Key) -> Bool {
         switch key {
         case .escape:
+            if sheetBusy || replyStatus == .sending { return true }
+            let previous = nav.confirm
             switch nav.escape(pinned: hooks.isPinned()) {
-            case .closedConfirm: return true
+            case .closedConfirm:
+                restoreConfirmFocus(previous)
+                return true
             case .closedSheet(let focus), .poppedToList(let focus):
                 focusRequest = focus
                 return true
@@ -222,32 +226,50 @@ final class PopoverController {
                 return true
             }
         case .up, .down:
-            guard nav.screen == .list, nav.sheet == nil, nav.confirm == nil else { return false }
+            guard !isStale, nav.screen == .list, nav.sheet == nil, nav.confirm == nil else { return false }
             nav.moveSelection(by: key == .up ? -1 : 1, in: visibleRowIDs)
             focusRequest = nav.selection.map(PopoverFocus.row)
             return nav.selection != nil
         case .enter:
-            guard nav.screen == .list, nav.sheet == nil, nav.confirm == nil,
+            guard !isStale, nav.screen == .list, nav.sheet == nil, nav.confirm == nil,
                   let id = nav.selection, visibleRowIDs.contains(id) else { return false }
             activateRow(id)
             return true
         }
     }
 
-    func dismissSheet() { focusRequest = nav.dismissSheet() }
-    func dismissConfirm() { nav.dismissConfirm() }
+    func dismissSheet() {
+        guard !sheetBusy, replyStatus != .sending else { return }
+        focusRequest = nav.dismissSheet()
+    }
+    func dismissConfirm() {
+        let previous = nav.confirm
+        nav.dismissConfirm()
+        restoreConfirmFocus(previous)
+    }
+
+    private func restoreConfirmFocus(_ previous: PopoverConfirm?) {
+        switch previous {
+        case .resume:
+            focusRequest = nav.sheet == nil ? .detail(.resume) : .control("artifacts.resume")
+        case .approveClient: focusRequest = .detail(.approveClient)
+        case .rejectClient: focusRequest = .detail(.rejectClient)
+        case nil: break
+        }
+    }
 
     // MARK: - Row quick actions (§11.3)
 
     func perform(_ action: PopoverRow.QuickAction, on id: ItemID) {
         guard !isStale else { return }
         nav.selection = id
+        let from = PopoverFocus.control("qa.\(id).\(action.label)")
         switch action {
         case .complete: Task { await accept(id, fadeOut: true) }
-        case .snooze: presentSheet(.snooze(id), from: .row(id))
-        case .answer: presentSheet(.answer(id), from: .row(id))
+        case .snooze: presentSheet(.snooze(id), from: from)
+        case .answer: presentSheet(.answer(id), from: from)
         case .handle: openDetail(id)
-        case .assign: presentSheet(.assign(id), from: .row(id))
+        case .assign: presentSheet(.assign(id), from: from)
         case .wake: Task { await wake(id) }
         }
     }
@@ -283,15 +305,22 @@ final class PopoverController {
 
     private func presentSheet(_ sheet: PopoverSheet, from focus: PopoverFocus) {
         resetDraft()
+        switch sheet {
+        case .answer(let id), .reject(let id), .assign(let id), .snooze(let id):
+            sheetVersion = item(id)?.version
+        default: sheetVersion = nil
+        }
         nav.present(sheet, returnFocus: focus)
     }
 
     private func resetDraft() {
+        sheetVersion = nil
         draftText = ""
         draftError = nil
         replyStatus = .editing
         sheetBusy = false
         selectedArtifactID = nil
+        artifactPaths.removeAll()
     }
 
     // MARK: - Commands (§6.5.4, §5.6 request_id, expected_version)
@@ -300,7 +329,7 @@ final class PopoverController {
     private func send<P: Codable & Sendable & Equatable, R: Codable & Sendable & Equatable>(
         _ method: MethodName, _ params: P, as resultType: R.Type, item id: ItemID?, quiet: Bool = false
     ) async -> Result<R, any Error> {
-        if let id { busy.insert(id) }
+        if let id, !busy.insert(id).inserted { return .failure(CancellationError()) }
         defer { if let id { busy.remove(id) } }
         do {
             return .success(try await runner.run(method, params: params, as: R.self))
@@ -330,23 +359,25 @@ final class PopoverController {
 
     /// T15 「标记完成」; from a row the row first fades out for 260 ms (§11.3).
     func accept(_ id: ItemID, fadeOut: Bool) async {
-        guard !isStale, let item = item(id), !busy.contains(id) else { return }
+        guard !isStale, let item = item(id), !leaving.contains(id), !busy.contains(id) else { return }
         let params = actionParams(item)
         if fadeOut {
             leaving.insert(id)
             if rowFadeDuration > .zero { try? await Task.sleep(for: rowFadeDuration) }
         }
+        defer { leaving.remove(id) }
+        guard !isStale, !Task.isCancelled else { return }
         nav.dismissSheet()
         let ok = await undoable(.itemsAccept, params, item: id, toast: "已闭环：\(PopoverText.shortTitle(item.title))")
-        leaving.remove(id)
         if ok { leaveDetail(id) }
     }
 
     /// T17 「稍后」; the 「稍后处理」 group opens afterwards (§11.2).
     func snooze(_ id: ItemID, choice: SnoozeChoice) async {
         guard !isStale, let item = item(id) else { return }
+        guard !busy.contains(id) else { return }
         let params = ItemsSnoozeParams(requestID: runner.newRequestID(), itemID: id, option: choice.option,
-                                       expectedVersion: item.version)
+                                       expectedVersion: nav.sheet == .snooze(id) ? sheetVersion ?? item.version : item.version)
         focusRequest = nav.dismissSheet()
         if await undoable(.itemsSnooze, params, item: id, toast: "已搁置 · \(choice.label)") {
             laterCollapsed = false
@@ -383,7 +414,7 @@ final class PopoverController {
     func assign(_ id: ItemID, to clientID: String?) async {
         guard !isStale, let item = item(id) else { return }
         let params = ItemsAssignParams(requestID: runner.newRequestID(), itemID: id, clientID: clientID,
-                                       expectedVersion: item.version)
+                                       expectedVersion: nav.sheet == .assign(id) ? sheetVersion ?? item.version : item.version)
         focusRequest = nav.dismissSheet() ?? focusRequest
         let name = clientID.flatMap { model.snapshot.clients[$0]?.displayName } ?? clientID ?? ""
         await undoable(.itemsAssign, params, item: id,
@@ -396,7 +427,7 @@ final class PopoverController {
         let agent = (item.holder ?? item.executor)?.displayName ?? "智能体"
         if let error = SheetValidation.error(draftText, form: .answer(agent: agent)) { draftError = error; return }
         let params = ItemsAnswerParams(requestID: runner.newRequestID(), itemID: id, text: draftText,
-                                       expectedVersion: item.version)
+                                       expectedVersion: nav.sheet == .answer(id) ? sheetVersion ?? item.version : item.version)
         sheetBusy = true
         let result = await send(.itemsAnswer, params, as: MutationResult.self, item: id)
         sheetBusy = false
@@ -409,7 +440,7 @@ final class PopoverController {
         let agent = item.executor?.displayName ?? "智能体"
         if let error = SheetValidation.error(draftText, form: .reject(agent: agent)) { draftError = error; return }
         let params = ItemsRejectParams(requestID: runner.newRequestID(), itemID: id, feedback: draftText,
-                                       expectedVersion: item.version)
+                                       expectedVersion: nav.sheet == .reject(id) ? sheetVersion ?? item.version : item.version)
         sheetBusy = true
         let ok = await undoable(.itemsReject, params, item: id, toast: "已打回给 \(agent)，它下次来领时会先处理")
         sheetBusy = false
@@ -420,14 +451,17 @@ final class PopoverController {
     func submitQuickRecord() async {
         guard !isStale, !sheetBusy else { return }
         if let error = SheetValidation.error(draftText, form: .quickRecord) { draftError = error; return }
-        let target = quickRecordTargets.first { $0.kind == quickRecordTarget } ?? quickRecordTargets[0]
+        guard let target = quickRecordTargets.first(where: { $0.kind == quickRecordTarget }) else {
+            quickRecordTarget = .mySelf
+            draftError = "请选择交给谁"
+            return
+        }
         let title = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
         let params = ItemsCreateParams(requestID: runner.newRequestID(), title: title, assignTo: target.assignTo)
         sheetBusy = true
         let result = await send(.itemsCreate, params, as: ItemsCreateResult.self, item: nil)
         sheetBusy = false
-        guard case .success(let created) = result else { return }
-        createdByMe.insert(created.itemID)
+        guard case .success = result else { return }
         dismissSheet()
         toasts.show(target.successToast)
     }
@@ -446,6 +480,10 @@ final class PopoverController {
             dismissSheet()
             toasts.show("已回复到飞书")
         case .failure(let error):
+            if PopoverCommandRunner.outcomeUnknown(error) {
+                replyStatus = .unknown
+                return
+            }
             switch PopoverErrorText.code(error) {
             case .sendOutcomeUnknown: replyStatus = .unknown
             case .sourceUnavailable: replyStatus = .unavailable
@@ -481,6 +519,7 @@ final class PopoverController {
 
     /// §11.8 「撤销」.
     func undo(_ token: String) async {
+        guard !isStale else { return }
         toasts.dismiss()
         let params = ItemsUndoParams(requestID: runner.newRequestID(), undoToken: token)
         _ = await send(.itemsUndo, params, as: MutationResult.self, item: nil)
@@ -551,7 +590,10 @@ final class PopoverController {
     }
 
     func artifactActions(_ meta: ArtifactMeta) -> [ArtifactAction] {
-        ArtifactPolicy.actions(for: meta, resolved: artifactPaths[meta.id]?.openPolicy)
+        if let url = artifactURL(meta), artifactSystem.requiresReveal(url) {
+            return ArtifactPolicy.actions(for: meta, resolved: .revealOnly)
+        }
+        return ArtifactPolicy.actions(for: meta, resolved: artifactPaths[meta.id]?.openPolicy)
     }
 
     /// The local file for an artifact, once `items.artifact_path` answered with an absolute path.
@@ -575,17 +617,20 @@ final class PopoverController {
     func refreshDetail(_ id: ItemID) async {
         let params = ItemsGetParams(itemID: id)
         if case .success(let result) = await send(.itemsGet, params, as: ItemsGetResult.self, item: nil, quiet: true) {
-            fetchedDetails[id] = result.item
+            if result.item.version >= (fetchedDetails[id]?.version ?? 0) { fetchedDetails[id] = result.item }
         }
     }
 
     /// `items.archive` paging (§11.6).
     func loadArchive(reset: Bool) async {
-        if reset { archive = ArchiveState() }
+        guard !isStale else { return }
+        if reset { archiveGeneration += 1; archive = ArchiveState() }
+        let generation = archiveGeneration
         guard !archive.loading, !archive.reachedEnd else { return }
         archive.loading = true
         let params = ItemsArchiveParams(before: reset ? nil : archive.next, limit: ArchiveState.pageSize)
         let result = await send(.itemsArchive, params, as: ItemsArchiveResult.self, item: nil, quiet: true)
+        guard generation == archiveGeneration else { return }
         archive.loading = false
         guard case .success(let page) = result else { return }
         let known = Set(archive.items.map(\.id))
@@ -614,11 +659,12 @@ final class PopoverController {
                 Task { await refreshDetail(id) }
             }
         }
+        fetchedDetails = fetchedDetails.filter { new[$0.key] != nil }
         expanded = expanded.filter { new[$0]?.state == .inProgress }
-        guard !old.isEmpty, !model.isStale else { return }
+        guard !model.isStale else { return }
         for (id, item) in new.sorted(by: { $0.key < $1.key }) {
             guard let previous = old[id] else {
-                if item.state == .pending, !createdByMe.contains(id) {
+                if item.state == .pending, item.origin.sourceType != .manual {
                     toasts.show("新消息已进入「待领取」", action: .view(id))
                 }
                 continue

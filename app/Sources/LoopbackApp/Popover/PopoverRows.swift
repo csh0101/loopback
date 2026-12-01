@@ -71,6 +71,8 @@ struct PopoverRow: Equatable, Identifiable {
     let quickActions: [QuickAction]
     /// §11.3: clicking an in-progress row expands it instead of opening the detail page.
     let clickExpands: Bool
+    /// F1: the executor of an in-progress row is offline (ring and steps go gray).
+    var offline = false
 
     /// The single-line meta as displayed.
     var meta: String { [status, detail.isEmpty ? nil : detail].compactMap { $0 }.joined(separator: " · ") }
@@ -155,7 +157,8 @@ enum PopoverListBuilder {
                 ? .spinner
                 : .ring(done: item.plan.filter { $0.status == .done }.count, total: item.plan.count)
             return PopoverRow(id: item.id, title: item.title, leading: leading, status: nil, statusIsWarning: false,
-                              detail: runningMeta(item, context: context), quickActions: [], clickExpands: true)
+                              detail: runningMeta(item, context: context), quickActions: [], clickExpands: true,
+                              offline: context.isOffline(item.holder))
         case .snoozed, .waitingOn:
             let label = item.state == .waitingOn ? "等待对方回复" : (item.snooze?.label ?? "已搁置")
             return PopoverRow(id: item.id, title: item.title, leading: .hollow, status: nil, statusIsWarning: false,
