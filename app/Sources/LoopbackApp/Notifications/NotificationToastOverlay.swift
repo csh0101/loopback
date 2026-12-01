@@ -70,6 +70,8 @@ final class NotificationToastOverlayController {
     private let visibleFrame: @MainActor () -> NSRect
     private let preferences: AccessibilityPreferences
     private let announce: @MainActor @Sendable (String) -> Void
+    /// 「查看」前把 App 带到前面并打开 Popover（AM-032）；生产实现走 `NotificationClickRouter.reveal`，测试注入替身。
+    private let reveal: @MainActor (AppEnvironment) -> Void
     private var observing = false
 
     private(set) var isShown = false
@@ -78,17 +80,21 @@ final class NotificationToastOverlayController {
     private(set) var shownCount = 0
     /// 正在显示的提示条编号：同一条不重绘、不重播报。
     private(set) var shownToastID: Int?
+    /// 最近一次向 VoiceOver 播报的提示条编号：窗口开合导致同一条提示在 Popover 与浮层之间搬家时不重播。
+    private var announcedToastID: Int?
 
     init(env: AppEnvironment,
          panel: NotificationToastPanel = NotificationToastPanel(),
          visibleFrame: @escaping @MainActor () -> NSRect = { NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900) },
          preferences: AccessibilityPreferences = .live,
-         announce: @escaping @MainActor @Sendable (String) -> Void = AccessibilityAnnouncer.makeLive()) {
+         announce: @escaping @MainActor @Sendable (String) -> Void = AccessibilityAnnouncer.makeLive(),
+         reveal: @escaping @MainActor (AppEnvironment) -> Void = NotificationClickRouter.reveal(env:)) {
         self.env = env
         self.panel = panel
         self.visibleFrame = visibleFrame
         self.preferences = preferences
         self.announce = announce
+        self.reveal = reveal
         hosting = NSHostingController(rootView: AnyView(EmptyView()))
         hosting.sizingOptions = []
         hosting.view.appearance = NSAppearance(named: .darkAqua)
@@ -114,7 +120,11 @@ final class NotificationToastOverlayController {
     var panelAlpha: CGFloat { panel.alphaValue }
 
     /// 执行浮层上的动作：撤销或查看都走 P18 提供的 `env.toastAction`。
+    /// 浮层只在两个窗口都没开时显示，而 `toastAction(.view)` 只在已经显示的 Popover 里切换页面，
+    /// 所以「查看」先经 `reveal`（`NotificationClickRouter.reveal`）打开 Popover，再进入详情；顺序不能反，
+    /// 外壳是在打开 Popover 时才创建 P18 的控制器并给 `toastAction` 赋值的。「撤销」是纯命令，不需要窗口。
     func perform(_ action: AppToast.Action) {
+        if case .view = action { reveal(env) }
         Task { await env.toastAction(action) }
     }
 
@@ -167,7 +177,10 @@ final class NotificationToastOverlayController {
         shownToastID = toast.id
         isShown = true
         shownCount += 1
-        announce(toast.text)
+        if announcedToastID != toast.id {
+            announce(toast.text)
+            announcedToastID = toast.id
+        }
     }
 
     private func hide() {

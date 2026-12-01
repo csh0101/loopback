@@ -20,8 +20,10 @@ private final class Recorder<Value> {
     func append(_ value: Value) { values.append(value) }
 }
 
+/// `reveal` 的记录器；默认不激活 App、不打开窗口（真实的 `NotificationClickRouter.reveal` 会 `NSApp.activate`）。
 @MainActor
-private func makeOverlay(preferences: AccessibilityPreferences = .standard)
+private func makeOverlay(preferences: AccessibilityPreferences = .standard,
+                         reveal: @escaping @MainActor (AppEnvironment) -> Void = { _ in })
     -> (AppEnvironment, NotificationToastOverlayController, NSRect, Recorder<String>, Recorder<AppToast.Action>) {
     _ = NSApplication.shared
     let model = LoopbackModel()
@@ -34,7 +36,7 @@ private func makeOverlay(preferences: AccessibilityPreferences = .standard)
     let actions = Recorder<AppToast.Action>()
     env.toastAction = { actions.append($0) }
     let controller = NotificationToastOverlayController(env: env, visibleFrame: { screen }, preferences: preferences,
-                                                        announce: { announced.append($0) })
+                                                        announce: { announced.append($0) }, reveal: reveal)
     return (env, controller, screen, announced, actions)
 }
 
@@ -88,10 +90,11 @@ struct NotificationToastOverlayTests {
         await waitUntil { controller.isShown }
         #expect(controller.shownCount == 2)
 
-        // 新提示替换旧提示：同一条提示不重播报，换了一条才播报。
+        // 新提示替换旧提示：同一条提示不重播报（窗口开合导致它在 Popover 与浮层之间搬家时也不重播），换了一条才播报。
         env.toasts.show("Cindy 需要你补充信息", action: .view("task_2"))
-        await waitUntil { announced.values.count == 3 }
+        await waitUntil { announced.values.count == 2 }
         #expect(controller.isShown)
+        #expect(announced.values == ["已闭环：整理周报", "Cindy 需要你补充信息"])
         #expect(controller.shownToastID == env.toasts.current?.id)
         #expect(controller.shownCount == 3)
         env.toasts.dismiss()
@@ -146,6 +149,36 @@ struct NotificationToastOverlayTests {
         // 浮层没有自己的计时器：current 还在，就还显示。
         #expect(controller.isShown)
         #expect(env.toasts.current?.action == .undo(token: "undo-1"))
+    }
+
+    @Test("浮层上的「查看」：两个窗口都没开时先让外壳打开 Popover，再进入详情；「撤销」不打开窗口")
+    func viewRevealsPopover() async {
+        var events: [String] = []
+        // 生产实现是 NotificationClickRouter.reveal：激活 App、两个窗口都没开时 env.openPopover；
+        // 这里用替身按同样顺序记录，外壳打开 Popover 后会把 isPopoverOpen 置为 true。
+        let (env, controller, _, _, _) = makeOverlay(reveal: { env in
+            events.append("reveal")
+            env.openPopover()
+        })
+        env.toastAction = { action in
+            if case .view(let id) = action { events.append("view:\(id)") } else { events.append("undo") }
+        }
+        env.openPopover = { events.append("openPopover"); env.isPopoverOpen = true }
+        controller.start()
+        env.toasts.show("Cindy 需要你补充信息", action: .view("task_2"))
+        await waitUntil { controller.isShown }
+        controller.perform(.view("task_2"))
+        await waitUntil { events.contains("view:task_2") }
+        // 顺序不能反：外壳是在打开 Popover 时才创建 P18 的控制器并给 toastAction 赋值的；
+        // 不打开 Popover 的话，toastAction(.view) 只会在看不见的 Popover 里切换页面。
+        #expect(events == ["reveal", "openPopover", "view:task_2"])
+
+        events.removeAll()
+        env.toasts.show("已闭环：整理周报", action: .undo(token: "undo-1"))
+        await waitUntil { controller.shownToastID == env.toasts.current?.id }
+        controller.perform(.undo(token: "undo-1"))
+        await waitUntil { events.count == 1 }
+        #expect(events == ["undo"])
     }
 
     @Test("stop 后不再显示；增强对比度用不透明背景和高对比调色板")

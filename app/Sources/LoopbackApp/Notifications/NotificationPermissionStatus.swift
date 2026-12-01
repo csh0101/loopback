@@ -14,7 +14,8 @@ final class NotificationPermissionStatus {
 
     private(set) var authorization: NotificationAuthorization = .notDetermined
     private(set) var updatedAt: Date?
-    /// 请求权限时系统直接报错（例如 App 没有登记到 LaunchServices，RI-0 见过）；此时按「已关闭」处理。
+    /// 请求权限时系统直接报错（例如 App 没有登记到 LaunchServices，RI-0 见过）。这是系统故障不是用户拒绝：
+    /// 系统状态仍是「未决定」，投递器扣住不 ack；设置页可据此提示用户，而不是显示「系统通知已关闭」。
     private(set) var requestFailed = false
 
     var isDenied: Bool { authorization == .denied }

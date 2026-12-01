@@ -27,7 +27,8 @@ struct NotificationDeliveryEntry: Equatable {
 /// - 同一编号只显示一次：在队列里或已显示的再次到达不重投；本会话 ack 过的再次到达只补一次 ack。
 /// - `add` 失败不丢：保留在队列里按退避重试，期间绝不 ack。
 /// - ack 失败不丢：保留到下一次重试；期间新显示的通知合并进同一次 ack，不重复编号。
-/// - 权限未决定时先扣住；被拒绝时不显示、直接 ack；请求权限时系统报错按已拒绝处理。
+/// - 权限未决定时先扣住；被拒绝时不显示、直接 ack；请求权限时系统报错不算拒绝，仍按「未决定」扣住，
+///   等下次启动再请求，服务端重推的就是这些没 ack 的通知。
 @MainActor
 final class NotificationDelivery {
     /// 服务端一次 `notify.ack` 最多 1000 个编号（docs/IMPLEMENTATION.md §6.5.4）。
@@ -124,10 +125,10 @@ final class NotificationDelivery {
         await runFlush()
     }
 
-    /// 向系统查询权限并写进 `status`。请求权限时系统报错的，仍按「已拒绝」显示。
+    /// 向系统查询权限并写进 `status`。请求权限时系统报错不改写成「已拒绝」：那是系统故障不是用户的决定，
+    /// 系统状态仍是「未决定」，队列照旧扣住、不 ack（`status.requestFailed` 留给设置页提示）。
     func refreshAuthorization() async {
-        let state = await center.authorizationStatus()
-        status.update(state == .notDetermined && status.requestFailed ? .denied : state)
+        status.update(await center.authorizationStatus())
     }
 
     // MARK: - Intake

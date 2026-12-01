@@ -19,11 +19,8 @@ enum NotificationAuthorization: Equatable, Sendable {
 
 /// 一条要投递的系统通知（§6.4 `Notify` → `UNNotificationRequest`）。纯值，测试不必碰 UserNotifications。
 struct NotificationRequest: Equatable, Sendable {
-    /// §12.1：关闭「显示预览」或锁屏时显示的正文占位。macOS 的 UserNotifications 没有设置占位文字的接口
-    /// （`hiddenPreviewsBodyPlaceholder` 只在 iOS 上有），系统按自己的「显示预览」设置隐藏标题和正文；
-/// 这里保留文案，供测试和将来的平台能力核对（见 AM 申请）。
-    static let hiddenPreviewsBodyPlaceholder = "回环有新事项"
     /// 通知类别。App 只注册这一个类别，且不勾「预览隐藏时仍显示标题/副标题」（§12.1 锁屏不泄露内容）。
+    /// macOS 没有 `hiddenPreviewsBodyPlaceholder`（仅 iOS），关闭「显示预览」时显示什么由系统决定（AM-032）。
     static let categoryIdentifier = "dev.loopback.notify"
     /// `userInfo` 里的事项编号与类别键，点击通知时据此打开事项。
     static let itemIDKey = "item_id"
@@ -74,19 +71,21 @@ struct NotificationResponse: Equatable, Sendable {
     let itemID: ItemID?
     let category: String?
 
-    /// 点击要打开的目标：有 `item_id` 就是该事项；没有（多条汇总）时不导航。
+    /// 点击要打开的目标：有 `item_id` 就是该事项；没有（多条汇总）时打开列表；划掉不导航。
     var clickTarget: NotificationClickTarget {
         guard action == .open else { return action == .appSettings ? .settings : .none }
-        return itemID.map(NotificationClickTarget.item) ?? .none
+        return itemID.map(NotificationClickTarget.item) ?? .list
     }
 }
 
 /// 通知点击后要打开的地方。
 enum NotificationClickTarget: Equatable, Sendable {
     case item(ItemID)
+    /// 没有单一事项的汇总（§12.4「离开期间：N 件事项需要你」等）：打开 Popover 列表。
+    case list
     /// App 自己的「通知」设置分区。
     case settings
-    /// 不导航（划掉、没有事项的汇总）。
+    /// 不导航（划掉、自定义动作）。
     case none
 }
 

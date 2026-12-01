@@ -196,7 +196,7 @@ struct NotificationDeliveryTests {
         #expect(ack.calls.map(\.count) == [1000, 1000, 500])
     }
 
-    @Test("点击通知打开事项；划掉不导航；没有事项的汇总只激活 App；内设置按钮打开「通知」分区")
+    @Test("点击通知打开事项；划掉不导航；没有事项的汇总打开列表；内设置按钮打开「通知」分区")
     func clickRouting() {
         let (delivery, _, opening) = make()
         delivery.handle(NotificationResponse(identifier: "ntf_a", action: .open, itemID: "task_7", category: "review"))
@@ -204,8 +204,9 @@ struct NotificationDeliveryTests {
         delivery.handle(NotificationResponse(identifier: "ntf_s", action: .open, itemID: nil, category: "summary"))
         delivery.handle(NotificationResponse(identifier: "", action: .appSettings, itemID: nil, category: nil))
         delivery.handle(NotificationResponse(identifier: "ntf_a", action: .other("reply"), itemID: "task_7", category: "input"))
-        #expect(opening.opened == [.item("task_7"), .none, .settings])
+        #expect(opening.opened == [.item("task_7"), .list, .settings])
         #expect(NotificationResponse(identifier: "x", action: .appSettings, itemID: "task_1", category: nil).clickTarget == .settings)
+        #expect(NotificationResponse(identifier: "x", action: .dismiss, itemID: "task_1", category: nil).clickTarget == .none)
     }
 
     @Test("首次启动请求一次权限，之后按系统状态；拒绝时设置页能读到")
@@ -233,8 +234,8 @@ struct NotificationDeliveryTests {
         #expect(deniedStatus.isDenied)
     }
 
-    @Test("请求权限时系统直接报错（没登记的 App）：按已拒绝处理，队列里的通知 ack 掉")
-    func requestFailureIsDenied() async {
+    @Test("请求权限时系统直接报错（没登记 LaunchServices 的 App）：不算拒绝，不显示也不 ack，扣着等下次启动再请求")
+    func requestFailureHolds() async {
         let center = NotificationCenterStub(.notDetermined)
         center.requestResult = .failure(CocoaError(.featureUnsupported))
         let status = NotificationPermissionStatus()
@@ -243,9 +244,17 @@ struct NotificationDeliveryTests {
         delivery.start(requestAuthorization: true)
         await delivery.settle()
         #expect(delivery.requestError != nil)
-        #expect(status.authorization == .denied)
+        // 系统状态仍是「未决定」：没有「系统通知已关闭」，更不能把没显示过的通知 ack 掉。
+        #expect(status.authorization == .notDetermined)
+        #expect(!status.isDenied)
         #expect(status.requestFailed)
         #expect(center.added.isEmpty)
+        #expect(ack.calls.isEmpty)
+        #expect(delivery.queuedCount == 1)
+        // 同一次会话里权限被决定后（例如用户在系统设置里打开），照常显示并 ack。
+        center.authorization = .allowed
+        await delivery.applicationDidBecomeActive()
+        #expect(center.added.map(\.identifier) == ["ntf_a"])
         #expect(ack.calls == [["ntf_a"]])
     }
 
@@ -288,7 +297,6 @@ struct NotificationDeliveryTests {
         #expect(request.category == "review")
         #expect(request.threadIdentifier == "item:task_1")
         #expect(NotificationRequest(notify("ntf_s", item: nil, category: "summary")).threadIdentifier == "summary")
-        #expect(NotificationRequest.hiddenPreviewsBodyPlaceholder == "回环有新事项")
 
         let live = LiveNotificationCenterClient.makeRequest(request)
         #expect(live.identifier == "ntf_a")
@@ -324,27 +332,45 @@ struct NotificationDeliveryTests {
         #expect(center.added.map(\.identifier) == ["ntf_new", "ntf_more"])
     }
 
-    @Test("点击路由只用现有接缝：有事项走 toastAction(.view)，设置分区走 openSettings")
+    @Test("点击路由：有事项先打开 Popover 再走 toastAction(.view)；汇总打开 Popover 列表；设置分区走 openSettings")
     func clickRouter() async {
         let model = LoopbackModel()
         let env = AppEnvironment(model: model, client: LoopbackAppClient(
             options: .init(paths: LoopbackPaths(dataDir: "/test/data", socketPath: "/test/socket", uiTokenPath: "/test/token"),
                            clientVersion: "1"), model: model))
-        var actions: [AppToast.Action] = []
-        env.toastAction = { actions.append($0) }
+        var events: [String] = []
+        env.toastAction = { action in
+            if case .view(let id) = action { events.append("view:\(id)") }
+        }
         var activations = 0
         let previous = NotificationClickRouter.activateApp
         NotificationClickRouter.activateApp = { activations += 1 }
         defer { NotificationClickRouter.activateApp = previous }
+        // 与外壳一致：打开 Popover 后 isPopoverOpen 为 true，所以后到的 .list 不会再开一次。
+        env.openPopover = { events.append("openPopover"); env.isPopoverOpen = true }
         var opened: [SettingsSection] = []
         env.openSettings = { section, _ in opened.append(section) }
         NotificationClickRouter.open(.item("task_9"), env: env)
+        NotificationClickRouter.open(.list, env: env)
         NotificationClickRouter.open(.none, env: env)
         NotificationClickRouter.open(.settings, env: env)
-        await waitUntil { actions.count == 1 }
-        #expect(actions == [.view("task_9")])
-        #expect(activations == 2)
+        await waitUntil { events.contains("view:task_9") }
+        // 打开 Popover 在 toastAction(.view) 之前：外壳是打开 Popover 时才给 toastAction 赋值的。
+        #expect(events == ["openPopover", "view:task_9"])
+        #expect(activations == 3)
         #expect(opened == [.notifications])
+
+        // Popover 已开（或设置窗口开着，关闭后会重新打开 Popover）时不再重复打开。
+        events.removeAll()
+        env.isPopoverOpen = true
+        NotificationClickRouter.open(.item("task_1"), env: env)
+        NotificationClickRouter.open(.list, env: env)
+        await waitUntil { events.count == 1 }
+        #expect(events == ["view:task_1"])
+        env.isPopoverOpen = false
+        env.isSettingsOpen = true
+        NotificationClickRouter.open(.item("task_1"), env: env)
+        #expect(!events.contains("openPopover"))
     }
 
     @Test("权限状态对象：设置页读 isDenied、调 openSystemSettings / refresh")

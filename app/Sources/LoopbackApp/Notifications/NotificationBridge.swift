@@ -49,16 +49,27 @@ final class NotificationRuntime {
 ///
 /// 使用 AM-031/032 接缝：`env.toastAction(.view(id))` 让 Popover 进入该事项的详情，设置窗口开着时
 /// 先关掉它（外壳随后按 §11.9 重新打开 Popover）；两个窗口都没开时由 `openPopover` 主动显示。
+/// 屏幕提示条浮层上的「查看」也走这里的 `reveal`，因为两个窗口都关着时 `toastAction(.view)`
+/// 只会在看不见的 Popover 里切换页面。
 @MainActor
 enum NotificationClickRouter {
     static var activateApp: @MainActor () -> Void = { NSApp.activate(ignoringOtherApps: true) }
 
+    /// 把 App 带到前面；两个窗口都没开时打开 Popover（AM-032 的 `env.openPopover`）。
+    /// 必须在 `toastAction(.view)` 之前同步调用：外壳在这时才创建 Popover 并给 `toastAction` 赋值。
+    static func reveal(env: AppEnvironment) {
+        activateApp()
+        if !env.isPopoverOpen && !env.isSettingsOpen { env.openPopover() }
+    }
+
     static func open(_ target: NotificationClickTarget, env: AppEnvironment) {
         switch target {
         case .item(let id):
-            activateApp()
-            if !env.isPopoverOpen && !env.isSettingsOpen { env.openPopover() }
+            reveal(env: env)
             Task { await env.toastAction(.view(id)) }
+        case .list:
+            // 没有单一事项的汇总（§12.4「离开期间：N 件事项需要你」）：打开 Popover 列表，「需要你」在最上面。
+            reveal(env: env)
         case .settings:
             activateApp()
             env.openSettings(.notifications, nil)
