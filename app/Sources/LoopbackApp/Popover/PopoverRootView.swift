@@ -87,7 +87,8 @@ struct PopoverRootView: View {
         }
         .onKeyPress(.upArrow) { controller.handleKey(.up) ? .handled : .ignored }
         .onKeyPress(.downArrow) { controller.handleKey(.down) ? .handled : .ignored }
-        .onExitCommand { controller.handleKey(.escape) }
+        // Esc 不在这里处理（AM-035）：外壳 ShellPopoverController 的事件监听是唯一入口，经 AppEnvironment.popoverEscape
+        // 交给 handleKey(.escape)。SwiftUI 响应链再处理一次会让同一次按键退两层。
         .task {
             while !Task.isCancelled {
                 controller.tick()

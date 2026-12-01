@@ -395,3 +395,23 @@
 | 外壳的 Esc 监听 | 只接 Popover 窗口里的 Esc（keyCode 53），先调用 `popoverEscape`；返回 true 就吞掉事件，否则原样放行给响应链。外壳不再自己 `close`，也不依赖 SwiftUI 没有焦点时是否触发 `onExitCommand`。点击外部收起、「固定」时不收起仍由外壳负责（§11.2）。 |
 
 `PopoverNavigation.escape(pinned:)` 是唯一的逐层规则，外壳不另写状态判断。`popoverEscape` 弱引用控制器：同一环境再次创建 `PopoverController` 时后者的赋值覆盖前者，Esc 只走最新的控制器；控制器已释放时返回 false，外壳把事件放行给响应链。协议、Go 端与其他业务代码不改。测试：ShellTests 用离屏窗口构造 Esc 事件，证明监听把事件交给 `popoverEscape` 且外壳不自己收起，并验证生产接线（根列表经 `closePopover` 收起、固定时不收起）与新旧控制器替换、释放后的行为；PopoverTests 的 `escapeSequence` 经 `handleKey(.escape)` 走完确认框 → 面板 → 详情/归档 → 收起，并覆盖固定与「回到 X」确认框。真机回归由 P21 统一做。
+
+## 主控记录（AM-035，2026-12-01，RI-1 第二轮：D-RI1-1 未固定 Popover 在 Esc 退层后仍被关闭）
+
+真机复测（含 AM-034 的构建）：固定时详情 → 列表、面板关闭都正常；未固定时在详情、归档、快速记录面板按 Esc，导航退了一层，Popover 随即也关闭；根列表 Esc 收起正常。本轮在 Mac 上显示真实 Popover 并实际派发事件做了实验，查到三件事：
+
+1. `.transient` 的 NSPopover 自己会把到达 Popover 窗口的 Esc 当成关闭请求：Esc 没有被任何响应者消费时，`_NSPopoverWindow` 调用 `popoverShouldClose`，返回 true 就关闭。App 失活也走这条路。所以只要 Esc 落到窗口上，P18 退层之后 Popover 就会被关掉。
+2. AM-034 的本地监听本来能吞掉 Esc，但它可能不在。`close()` 之后关闭动画还没结束（`isShown` 仍为 true，约 0.5 秒）就再次 `show` 时，AppKit 会先补发上一次关闭的 `popoverDidClose`，再执行那次 show。旧实现在 `popoverDidClose` 里无条件拆监听并把 `isPopoverOpen` 置 false，于是 Popover 显示着却没有监听，Esc 直接进入窗口（第 1 条）。
+3. `PopoverRootView` 还保留着 `onExitCommand`，是第二条 Esc 入口。真实 run loop 下监听返回 nil 后事件不会再派发；但监听不在时，SwiftUI 这条会处理 Esc，窗口自身的那条也可能处理，两条路互不知情。一次按键只能有一条路。
+
+§11.2、§11.7 的条文不变，这里冻结由谁处理：
+
+| 接缝 | 冻结约定 |
+|---|---|
+| `ShellPopoverController` 的 `NSPopover.behavior` | 固定 `.applicationDefined`。NSPopover 不再自己处理 Esc、外部点击、App 失活；`popoverShouldClose` 删除。 |
+| 外部点击与失活 | 外壳安装本地监听（keyDown 与鼠标按下）和全局鼠标监听，并观察 `NSApplication.didResignActiveNotification`：鼠标按下落在 Popover 窗口之外，或 App 失活，且未固定，就 `close()`；事件照常派发（与 `.transient` 一致，第一次点击不会被吞）。「固定」时两者都不收起。 |
+| Esc 唯一入口 | 本地监听只接 Popover 窗口里的 Esc，调用 `popoverEscape`，返回 true 就吞掉。`PopoverRootView` 删除 `onExitCommand`，SwiftUI 响应链不再处理 Esc。即使 Esc 落到窗口（监听放行、控制器已释放），`.applicationDefined` 也保证不会关闭。 |
+| 监听生命周期 | `show()` 与 `popoverDidShow` 都安装监听（幂等）；`close()` 标记关闭中，期间再 `show` 记为重新打开；`popoverDidClose` 属于上一次关闭时不拆监听、不改 `isPopoverOpen`，下一轮 run loop 再确认是否真的已隐藏。 |
+| `applyPinned` | 保留给 `AppShell` 的 §11.2 接线，不再切换 behavior；「固定」只在收起时读取。P17 可在后续清理中删掉这个调用。 |
+
+测试：ShellTests 新增 5 个真实事件路径测试，用真实的 `ShellPopoverController` 与 `PopoverRootView` 显示 Popover，经 `NSApp.sendEvent` 派发 Esc 和鼠标事件，等待关闭动画，断言 `isShown`、`isPopoverOpen`、监听是否安装、`popoverEscape` 与 `closePopover` 的调用次数。这套事件泵比真机更严格（监听返回 nil 后仍把事件派发到窗口），所以「Esc 到达窗口也不关闭」是被真正执行过的，不是只看导航状态。对 AM-034 的旧实现跑同一组测试：未固定退层、快速重新打开、监听放行三组失败，固定与外部点击两组通过，与真机现象一致。真机回归仍由 P21 统一做。
