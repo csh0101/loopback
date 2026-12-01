@@ -73,7 +73,8 @@ final class ShellPopoverController: NSObject, NSPopoverDelegate {
 
     /// §11.1：点击图标打开或收起 Popover。
     func toggle(from anchor: NSView) {
-        if popover.isShown {
+        // 关闭动画期间 isShown 仍为 true；这次点击是在请求重新打开，不是再关闭一次（AM-036）。
+        if popover.isShown && !isClosing {
             close()
         } else {
             show(from: anchor)
