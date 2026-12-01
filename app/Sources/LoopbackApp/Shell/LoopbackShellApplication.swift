@@ -45,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ?? "dev.loopback.app"
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
         let instances = running.map {
-            RunningInstance(pid: $0.processIdentifier, bundleIdentifier: bundleIdentifier)
+            RunningInstance(pid: $0.processIdentifier, bundleIdentifier: bundleIdentifier, launchDate: $0.launchDate)
         }
         guard let duplicate = SingleInstance.otherInstance(
             currentPID: ProcessInfo.processInfo.processIdentifier,

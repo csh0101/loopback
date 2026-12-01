@@ -11,6 +11,7 @@ final class PopoverController: NSObject, NSPopoverDelegate {
     static let maximumHeight: CGFloat = 424
     static let screenInset: CGFloat = 48
 
+    private var escapeMonitor: Any?
     private let env: AppEnvironment
     private let popover = NSPopover()
     private let hosting: NSHostingController<AnyView>
@@ -54,9 +55,16 @@ final class PopoverController: NSObject, NSPopoverDelegate {
         guard let window = anchor.window else { return }
         popover.contentSize = Self.size(availableHeight: window.screen?.visibleFrame.height)
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
-        // Esc 与点击外部由 `.transient` 行为处理（§11.2）；固定时换成 `.applicationDefined`。
         applyPinned(env.isPopoverPinned)
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        if escapeMonitor == nil, popover.isShown {
+            escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, event.keyCode == 53,
+                      event.window === self.hosting.view.window else { return event }
+                if !self.env.isPopoverPinned { self.close() }
+                return nil
+            }
+        }
         popover.contentViewController?.view.window?.makeKey()
     }
 
@@ -68,6 +76,13 @@ final class PopoverController: NSObject, NSPopoverDelegate {
     /// §11.2： 「固定」开启时，点击外部和 Esc 都不收起。
     func applyPinned(_ pinned: Bool) {
         popover.behavior = pinned ? .applicationDefined : .transient
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        if let escapeMonitor {
+            NSEvent.removeMonitor(escapeMonitor)
+            self.escapeMonitor = nil
+        }
     }
 
     func popoverShouldClose(_ popover: NSPopover) -> Bool { !env.isPopoverPinned }

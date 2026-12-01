@@ -5,7 +5,10 @@ struct RunningInstance: Equatable, Sendable {
     var pid: Int32
     var bundleIdentifier: String
 
-    init(pid: Int32, bundleIdentifier: String) {
+    var launchDate: Date?
+
+    init(pid: Int32, bundleIdentifier: String, launchDate: Date? = nil) {
+        self.launchDate = launchDate
         self.pid = pid
         self.bundleIdentifier = bundleIdentifier
     }
@@ -25,6 +28,12 @@ enum SingleInstance {
         bundleIdentifier: String,
         running: [RunningInstance]
     ) -> RunningInstance? {
-        running.first { $0.bundleIdentifier == bundleIdentifier && $0.pid != currentPID }
+        let peers = running.filter { $0.bundleIdentifier == bundleIdentifier }
+        let oldest = peers.min { lhs, rhs in
+            let left = lhs.launchDate ?? .distantPast
+            let right = rhs.launchDate ?? .distantPast
+            return left == right ? lhs.pid < rhs.pid : left < right
+        }
+        return oldest?.pid == currentPID ? nil : oldest
     }
 }

@@ -87,16 +87,15 @@ struct ServiceInstaller: Sendable {
 
     /// §3.6：缺少二进制或版本不一致时安装。返回实际执行的决策（`upToDate` 表示没动）。
     @discardableResult
-    func installIfNeeded() throws -> ServiceInstallDecision {
-        try files.validatePrivateDirectory(context.dataDir)
+    func installIfNeeded(force: Bool = false) throws -> ServiceInstallDecision {
+        try prepareDirectories()
         let decision = ServiceInstallation.decide(
             bundledVersion: context.bundledVersion,
             state: installedState()
         )
         switch decision {
         case .upToDate:
-            try writeLaunchAgent()
-            try ensureLink()
+            if force { try install() } else { try writeLaunchAgent() }
             return decision
         case .install:
             try install()
@@ -104,22 +103,12 @@ struct ServiceInstaller: Sendable {
         }
     }
 
-    /// §3.6 的第 1–3 步与第 5 步；第 4 步（bootstrap）由 `startService` 完成。
-    ///
-    /// 1. 先停掉旧服务：`launchctl bootout gui/<uid>/dev.loopback.loopbackd`，不存在时忽略报错；
-    /// 2. 把两个二进制复制到 `<data_dir>/bin/`；
-    /// 3. 写入 `~/Library/LaunchAgents/dev.loopback.loopbackd.plist`；
-    /// 5. 在 `~/.local/bin/loopbackctl` 建符号链接。
-    func install() throws {
+    /// §3.6 的第 1–3 步。服务启动后再创建 CLI 链接。
+    private func install() throws {
         guard let bundled = context.bundledBinaryDirectory else {
             throw ServiceInstallError.bundledBinariesUnavailable
         }
-        try files.validatePrivateDirectory(context.dataDir)
         try stopService()
-
-        let binDir = ServiceInstallation.binaryDirectory(dataDir: context.dataDir)
-        try files.createDirectory(atPath: binDir)
-        try files.createDirectory(atPath: ServiceInstaller.directory(of: ServiceInstallation.stderrLogPath(dataDir: context.dataDir)))
 
         let pairs = [
             (bundled + "/loopbackd", ServiceInstallation.daemonPath(dataDir: context.dataDir)),
@@ -134,7 +123,27 @@ struct ServiceInstaller: Sendable {
         }
 
         try writeLaunchAgent()
-        try ensureLink()
+    }
+
+    private func prepareDirectories() throws {
+        try files.validatePrivateDirectory(context.dataDir)
+        try files.validatePrivateDirectory(ServiceInstallation.binaryDirectory(dataDir: context.dataDir))
+        let log = ServiceInstallation.stderrLogPath(dataDir: context.dataDir)
+        try files.validatePrivateDirectory(Self.directory(of: log))
+        try files.validateLogDestination(log)
+    }
+
+    func activate(userRequested: Bool, force: Bool = false) -> ServiceStartOutcome {
+        if isDisabledInLoginItems() { return .disabledInLoginItems }
+        do {
+            _ = try installIfNeeded(force: force)
+            if userRequested || !isLoaded() {
+                let outcome = startService()
+                guard outcome == .started else { return outcome }
+            }
+            try ensureLink()
+            return .started
+        } catch { return .failed(reason: error.localizedDescription) }
     }
 
     private func ensureLink() throws {
@@ -173,36 +182,38 @@ struct ServiceInstaller: Sendable {
         let result = runner.run(executable: "/bin/launchctl", arguments: [
             "bootout", "\(ServiceInstallation.guiDomain(userID: context.userID))/\(ServiceInstallation.label)",
         ])
-        if !result.succeeded && isLoaded() { throw ServiceInstallError.couldNotStopService }
+        guard !result.succeeded else { return }
+        let probe = printService()
+        // launchctl reports "Could not find service" as 113, or ESRCH for an absent process.
+        guard probe.exitCode == 113 || probe.exitCode == ESRCH else { throw ServiceInstallError.couldNotStopService }
     }
 
     /// §16 F6：「启动服务」执行 `launchctl bootstrap`（必要时）和 `kickstart`。
     ///
     /// 被禁用时（§3.6）不再重试，直接返回 `.disabledInLoginItems`。
     func isLoaded() -> Bool {
-        runner.run(executable: "/bin/launchctl", arguments: ["print", "\(ServiceInstallation.guiDomain(userID: context.userID))/\(ServiceInstallation.label)"]).succeeded
+        printService().succeeded
+    }
+
+    private func printService() -> ShellCommandResult {
+        runner.run(executable: "/bin/launchctl", arguments: ["print", "\(ServiceInstallation.guiDomain(userID: context.userID))/\(ServiceInstallation.label)"])
     }
 
     func startService() -> ServiceStartOutcome {
         let plistPath = ServiceInstallation.launchAgentPath(homeDirectory: context.homeDirectory)
         let domain = ServiceInstallation.guiDomain(userID: context.userID)
-        let bootstrap = runner.run(executable: "/bin/launchctl", arguments: ["bootstrap", domain, plistPath])
-        if bootstrap.succeeded {
-            let kick = runner.run(executable: "/bin/launchctl", arguments: [
-                "kickstart", "\(domain)/\(ServiceInstallation.label)",
-            ])
-            return kick.succeeded ? .started : .failed(reason: kick.failureReason)
+        if !isLoaded() {
+            let bootstrap = runner.run(executable: "/bin/launchctl", arguments: ["bootstrap", domain, plistPath])
+            if !bootstrap.succeeded {
+                if isDisabledInLoginItems() { return .disabledInLoginItems }
+                // Another process may have bootstrapped the job since our first check.
+                if !isLoaded() { return .failed(reason: bootstrap.failureReason) }
+            }
         }
-        // §3.6：bootstrap 失败时查 print-disabled，出现 disabled 即为被禁用。
-        if isDisabledInLoginItems() {
-            return .disabledInLoginItems
-        }
-        // 已经加载过时 bootstrap 会报错；再试一次 kickstart。
-        let kickstart = runner.run(executable: "/bin/launchctl", arguments: [
-            "kickstart", "-k", "\(domain)/\(ServiceInstallation.label)",
+        let kick = runner.run(executable: "/bin/launchctl", arguments: [
+            "kickstart", "\(domain)/\(ServiceInstallation.label)",
         ])
-        if kickstart.succeeded { return .started }
-        return .failed(reason: bootstrap.failureReason)
+        return kick.succeeded ? .started : .failed(reason: kick.failureReason)
     }
 
     /// §3.6：`launchctl print-disabled gui/<uid>` 中出现 `"dev.loopback.loopbackd" => disabled`。

@@ -17,6 +17,7 @@ final class AppShell {
     private var settings: SettingsWindowController?
     private lazy var status: StatusItemController = StatusItemController { [weak self] in
         guard let self else { return }
+        self.refreshDisabledStatus()
         self.popover.toggle(from: self.status.anchorView)
     }
 
@@ -66,8 +67,8 @@ final class AppShell {
         guard pathsValid else { return }
         Task {
             if installer != nil { await performServiceOperation(userRequested: false) }
-            await env.client.start()
             NotificationBridge.start(env: env)
+            await env.client.start()
         }
     }
 
@@ -84,13 +85,7 @@ final class AppShell {
         busy = true
         defer { busy = false }
         let outcome = await Task.detached {
-            do {
-                if force { try installer.install() }
-                else { try installer.installIfNeeded() }
-                if !userRequested && installer.isDisabledInLoginItems() { return ServiceStartOutcome.disabledInLoginItems }
-                if !userRequested && installer.isLoaded() { return .started }
-                return installer.startService()
-            } catch { return .failed(reason: error.localizedDescription) }
+            installer.activate(userRequested: userRequested, force: force)
         }.value
         switch outcome {
         case .disabledInLoginItems: await env.client.reportServiceDisabled(true)
@@ -134,6 +129,7 @@ final class AppShell {
         } onChange: { [weak self] in Task { @MainActor in self?.observe() } }
         let connected = connection.isConnected
         if connection == .notRunning && previousConnection != connection { refreshDisabledStatus() }
+        if connected { ShellRuntime.shared.noteStartResult(succeeded: true) }
         previousConnection = connection
         let previous = ShellRuntime.shared.disconnectedSince
         ShellRuntime.shared.disconnectedSince = Dictionary(uniqueKeysWithValues: disconnected.map { ($0, previous[$0] ?? Date()) })

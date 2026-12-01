@@ -35,6 +35,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             defer: false
         )
         window.title = section.title
+        window.standardWindowButton(.closeButton)?.setAccessibilityLabel("关闭设置窗口")
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.minSize = Self.contentSize

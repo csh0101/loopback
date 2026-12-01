@@ -6,6 +6,7 @@ import Foundation
 /// 写东西。`ServiceInstaller` 只依赖这个协议，测试注入的内存实现不会触碰真实系统。
 protocol ShellFileSystem: Sendable {
     func validatePrivateDirectory(_ path: String) throws
+    func validateLogDestination(_ path: String) throws
     func matchesBundledFile(_ path: String, bundled: String) -> Bool
     func fileExists(atPath path: String) -> Bool
     func createDirectory(atPath path: String) throws
@@ -30,10 +31,20 @@ struct LiveShellFileSystem: ShellFileSystem {
         }
     }
 
+    func validateLogDestination(_ path: String) throws {
+        var info = stat()
+        if lstat(path, &info) != 0 {
+            if errno == ENOENT { return }
+            throw CocoaError(.fileReadNoPermission)
+        }
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_uid == geteuid(), info.st_nlink == 1,
+              info.st_mode & 0o022 == 0 else { throw CocoaError(.fileWriteNoPermission) }
+    }
+
     func matchesBundledFile(_ path: String, bundled: String) -> Bool {
         var info = stat()
         return lstat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG &&
-            manager.isExecutableFile(atPath: path) && manager.contentsEqual(atPath: path, andPath: bundled)
+            info.st_uid == geteuid() && info.st_mode & 0o022 == 0 && manager.isExecutableFile(atPath: path) && manager.contentsEqual(atPath: path, andPath: bundled)
     }
 
     func fileExists(atPath path: String) -> Bool {
@@ -66,7 +77,9 @@ struct LiveShellFileSystem: ShellFileSystem {
     }
 
     func readFile(atPath path: String) -> String? {
-        guard let data = manager.contents(atPath: path) else { return nil }
+        var info = stat()
+        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_uid == geteuid(), info.st_mode & 0o022 == 0, let data = manager.contents(atPath: path) else { return nil }
         return String(decoding: data, as: UTF8.self)
     }
 
