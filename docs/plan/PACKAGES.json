@@ -847,7 +847,9 @@
      ],
      "owns": [
       "app/Sources/LoopbackApp/Notifications/**",
-      "app/Sources/LoopbackApp/Accessibility/**"
+      "app/Sources/LoopbackApp/Accessibility/**",
+      "app/Tests/LoopbackAppTests/Notifications/**",
+      "app/Tests/LoopbackAppTests/Accessibility/**"
      ],
      "depends_on": [
       "P17",
