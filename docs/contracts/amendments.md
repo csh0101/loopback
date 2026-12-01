@@ -291,5 +291,5 @@
 | 申请 | 裁决 | 结论 |
 |---|---|---|
 | P14 评审：同一毫秒内两次进入不同异常，blocked 的 collapse_key 可能相同 | 允许合并 | 这种情况极少见，合并成一条通知可以接受；不加转换序号。 |
-| P14 评审：客户端的 display_name、letter 可能带双向控制符 | 同意，交给集成包 I2 | `protocol.NormalizeText`（§4.2 正规化）统一去掉 Unicode Bidi_Control，所有入口和视图一起生效；补测试；已存的数据在视图投影时同样处理。 |
+| P14 评审：客户端的 display_name、letter 可能带双向控制符 | 同意，交给集成包 I2 | `core.NormalizeText`（core/timeline.go，§4.2 正规化）统一去掉 Unicode Bidi_Control，所有入口和视图一起生效；补测试；已存的数据在视图投影时同样处理。 |
 | P14 评审：P11 合并后验证没有过时推送 | 交给 I2 | 用真实通知策略验证“来源 auth_failed → 移除来源 → App 重连”，不会推送已经解决的 blocked 通知。 |
