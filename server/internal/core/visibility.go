@@ -146,7 +146,7 @@ func (v *views) ClientRef(_ context.Context, tx store.ReadTx, clientID string) (
 func clientRef(cl *store.Client) *protocol.ClientRef {
 	// 拒绝一个已批准的客户端等同移除记录（§6.5.4），同样显示为「X（已移除）」。
 	removed := cl.State == protocol.ClientRemoved || (cl.State == protocol.ClientRejected && cl.ApprovedAt != nil)
-	return &protocol.ClientRef{ID: cl.ID, Name: cl.Name, DisplayName: cl.DisplayName, Letter: cl.Letter, Removed: removed}
+	return &protocol.ClientRef{ID: cl.ID, Name: cl.Name, DisplayName: NormalizeText(cl.DisplayName, false), Letter: NormalizeText(cl.Letter, false), Removed: removed}
 }
 
 func (v *views) refPtr(ctx context.Context, tx store.ReadTx, id *string) (*protocol.ClientRef, error) {
@@ -213,7 +213,7 @@ func openExchange(tx store.ReadTx, item *store.Item) (*store.Exchange, error) {
 func (v *views) ItemView(ctx context.Context, tx store.ReadTx, item *store.Item, withTimeline bool) (protocol.ItemView, error) {
 	iv := protocol.ItemView{
 		ID: item.ID(), Kind: item.Kind, State: item.State, Group: protocol.GroupOf(item.State),
-		Title: item.Title, Summary: item.Summary, Origin: item.Origin, Round: item.Round,
+		Title: NormalizeText(item.Title, false), Summary: item.Summary, Origin: item.Origin, Round: item.Round,
 		Plan: protocol.List[protocol.Step](slices.Clone(item.Plan)), ProgressText: item.ProgressText,
 		ProgressRev: item.ProgressRev, ReworkFeedback: item.ReworkFeedback, Resume: item.Resume,
 		WaitOnLabel: item.WaitOnLabel, Tracked: item.Tracked, CloseReason: item.CloseReason,
@@ -301,7 +301,7 @@ func (v *views) ItemView(ctx context.Context, tx store.ReadTx, item *store.Item,
 // held_by_me 表示调用方是当前持有者；exchanges 为本轮全部问答；previous_submission 为上一轮的提交。
 func (v *views) TaskView(ctx context.Context, tx store.ReadTx, item *store.Item, p Principal) (protocol.TaskView, error) {
 	tv := protocol.TaskView{
-		ID: item.ID(), State: item.State, Round: item.Round, Title: item.Title, Summary: item.Summary,
+		ID: item.ID(), State: item.State, Round: item.Round, Title: NormalizeText(item.Title, false), Summary: item.Summary,
 		UntrustedFields: protocol.List[protocol.UntrustedField]{},
 		Origin: protocol.TaskOrigin{SourceType: string(item.Origin.SourceType), ChannelLabel: item.Origin.ChannelLabel,
 			SenderLabel: item.Origin.SenderLabel, URL: item.Origin.URL, Trust: item.Origin.Trust},
@@ -363,7 +363,7 @@ func (v *views) TaskView(ctx context.Context, tx store.ReadTx, item *store.Item,
 // in_progress、waiting_input、awaiting_review（含相应的 snoozed）事项数（§10 智能体详情条）；
 // tracked_open_count 为它执行的、尚未闭环的自登记任务数（§11.9）。
 func (v *views) ClientView(_ context.Context, tx store.ReadTx, cl *store.Client) (protocol.ClientView, error) {
-	cv := protocol.ClientView{ID: cl.ID, Kind: cl.Kind, Name: cl.Name, DisplayName: cl.DisplayName, Letter: cl.Letter,
+	cv := protocol.ClientView{ID: cl.ID, Kind: cl.Kind, Name: cl.Name, DisplayName: NormalizeText(cl.DisplayName, false), Letter: NormalizeText(cl.Letter, false),
 		State: protocol.ClientViewState(cl.State), CreatedAt: protocol.NewTime(cl.CreatedAt)}
 	if cl.State == protocol.ClientRemoved {
 		cv.State = protocol.ClientViewStateRejected // removed 不出现在列表里；兜底映射为不可用
@@ -405,7 +405,7 @@ func (v *views) ClientView(_ context.Context, tx store.ReadTx, cl *store.Client)
 // SourceView 投影来源视图（SPEC §6.4 SourceView、§4.1.9）：routable 表示出现在路由图左栏
 // （未配置的飞书和已移除的来源不可路由，§4.1.9、§10）；src_feishu 另带 feishu 子对象，取自不含密钥的 config。
 func (v *views) SourceView(_ context.Context, _ store.ReadTx, s *store.Source) (protocol.SourceView, error) {
-	sv := protocol.SourceView{ID: s.ID, Type: protocol.SourceViewType(s.Type), DisplayName: s.DisplayName, Letter: s.Letter,
+	sv := protocol.SourceView{ID: s.ID, Type: protocol.SourceViewType(s.Type), DisplayName: NormalizeText(s.DisplayName, false), Letter: NormalizeText(s.Letter, false),
 		Status: s.Status, StatusMessage: s.StatusMessage, Config: protocol.Object{},
 		Routable: s.Status != protocol.SourceUnconfigured && s.Status != protocol.SourceRemoved}
 	if s.LastEventAt != nil {
