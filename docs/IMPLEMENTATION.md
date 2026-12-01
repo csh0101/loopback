@@ -206,9 +206,42 @@ RI-6：
 | 出现在进行中并提交 | 通过 | 展开行显示进度条、步骤清单「写文档」「提交」、进度文字「正在写 RI-6 文档」，meta「cindy · 写文档 · 刚刚更新」；plan / progress 后 `tasks submit --artifact RI-6-文档.md` → `awaiting_review`、`CURSOR=81`；行 meta「等待验收 · cindy · cindy 自登记 · 刚刚」，文件 1002 B；UI「标记完成」→ wait `reason=accepted`、`state=done` |
 | 纯问答不登记 | 通过 | 在回环之外记录一次纯问答，不调用 track；`tasks list --scope mine` 仍只有 task_007 |
 
-未做：RI-3 的 Claude Code / Codex 轮次（RI-4 / RI-5）；「回到 Cindy」的「打开」按钮未点（会拉起另一个 Cindy 会话，不属于本轮）；沙箱放行（本 Worker 不在沙箱里）。
+未做：RI-3 的 Claude Code 轮次（RI-4，见下，本机无 CLI）；「回到 Cindy」的「打开」按钮未点（会拉起另一个 Cindy 会话，不属于本轮）；沙箱放行（本 Worker 不在沙箱里，由 RI-5 覆盖）。
 
 方法说明：本轮 Popover 内的操作全部用 Accessibility API（`AXPress`、按 pid 投递键盘事件）完成，设置窗口的「同意」用 cua-driver `element_token`；`tasks next` / `tasks wait` 的阻塞语义靠后台进程 + 轮询输出核对。AX 打开面板 / 确认框后的第一次 HID 级 Esc 仍会出现「不生效」的现象（3.1 已记录），Esc 的核对按 pid 投递为准。
+
+### 3.3 RI-4（Claude Code）：阻塞，未做（2026-12-02）
+
+preflight（`/tmp/loopback-RI4-sandbox-preflight.log`）：本机没有 Claude Code CLI。`command -v claude` 不在 PATH，`claude --version` / `--help` 都是 command not found；`~/.local/bin`、Homebrew、npm 全局包、原生安装器目录、`/Applications/Claude*.app` 都不存在，home 深度 5 内没有名为 `claude` 的可执行文件或符号链接，也没有运行中的进程；Orca 和 Cindy 只带集成 JS，不内嵌 CLI。`~/.claude/` 里有近期会话状态，说明此前用过某种运行时，但当前找不到二进制；未读取 `~/.claude.json` 或任何凭据，未尝试下载或换账号。因此流程、沙箱、「回到 claude-code」都未验证；回环侧没有 `claude-code` 注册记录。是否安装由用户另行选择。
+
+### 3.4 RI-5（Codex）：默认沙箱放行、完整流程与「回到 codex」（2026-12-02）
+
+preflight（`/tmp/loopback-RI5-preflight.log`）：`codex` 在 `/opt/homebrew/bin/codex`，`codex-cli 0.163.0`，`codex login status` 为已登录（ChatGPT）。`codex exec` 实际支持的参数：`-s/--sandbox read-only|workspace-write|danger-full-access`、`-c/--config key=value`、`--add-dir`、`-C/--cd`、`--skip-git-repo-check`、`--json`、`-o/--output-last-message`、`--strict-config`。`codex doctor`：文件系统与网络都是 restricted，approval OnRequest；`~/.codex/config.toml` 没有设置 sandbox / approval 键。`codex exec resume` 没有 `-s` / `-C`，沙箱只能用 `-c sandbox_mode="workspace-write"` 指定，工作目录沿用会话原来的目录。
+
+沙箱（日志 `/tmp/loopback-RI5-cli.log`）：
+
+| 步骤 | 结果 |
+|---|---|
+| 默认 `-s workspace-write` 下让模型执行 `~/.local/bin/loopbackctl status` | 失败，正如 SPEC 所述：退出码 2，`error: CLI_SOCKET_DENIED`「无法连接回环服务：当前环境禁止访问本地 socket（可能处于沙箱中）」 |
+| 加 `-c sandbox_workspace_write.network_access=true -c sandbox_workspace_write.writable_roots=["~/.config/loopback","/tmp/loopback-ri"]`，并带 `--strict-config` | 通过：两个键被这个版本识别（没有未知字段报错），同一命令返回「回环服务运行中 mode=normal version=0.1.0」 |
+
+实际配置只记录键与路径：`sandbox_mode="workspace-write"`、`sandbox_workspace_write.network_access=true`（代价是外网一起放开，SPEC §8.5 已说明）、`sandbox_workspace_write.writable_roots=["<home>/.config/loopback","/tmp/loopback-ri"]`；没有用 `--add-dir`、`danger-full-access` 或任何 bypass 参数，approval 策略未改。凭据目录 `~/.config/loopback/` 由 register 在沙箱内成功创建并写入。
+
+流程（真实 `codex exec`，提示中嵌入 `loopbackctl skill print` 原文，明确禁止 `items.accept`；UI 日志 `/tmp/loopback-RI5-ui.log`）：
+
+| 步骤 | 结果 | 证据 |
+|---|---|---|
+| 取真实会话 ID | 通过 | 先用一次最小 `codex exec --json` 得到 `thread.started.thread_id`，之后用 `codex exec resume <thread_id>` 在同一会话里执行任务 |
+| 注册 `codex` 并在 UI 同意 | 通过 | `register --agent codex --wait 300` 进入 pending，设置「待批准」点「同意」（提示「已同意 codex 接入」），命令以 0 退出 |
+| UI 创建明确指派给 codex 的事项 | 通过 | 快速记录的「交给谁」现在是 我自己 / cindy / codex / 待领取；选 codex 创建「RI-5 Codex 完整流程（无敏感信息）」，行显示「等待 codex 领取 · 手动记录」 |
+| 领取 / get / plan / progress / ask | 通过 | `tasks next --wait 300 --resume-template codex --session-id <thread_id> --cwd /tmp/loopback-ri` 领到 `TASK=task_009`、`CURSOR=88`、round=1；plan 3 步；`progress --step 0`；ask 后 `waiting_input`、`CURSOR=91` |
+| UI 回答「继续」 | 通过 | 详情「继续回答」面板输入「继续」→「发送给 codex？」确认框 →「发送」；codex 的 wait 返回 `reason=answered`、`answer: 继续`、`CURSOR=92` |
+| 提交成果 | 通过 | codex 在沙箱内写出 `/tmp/loopback-ri/RI-5-成果.md`（记录了它实际生效的配置键和路径），`submit --artifact` → `awaiting_review`、`CURSOR=99` |
+| UI 第一轮打回，codex 返工 | 通过 | 「打回修改」填「RI-5 返工意见：请在成果文档末尾补充「验证步骤」一节…」；codex 的 wait 返回 `reason=rejected`、`state=pending round=2`，它读到 `rework_feedback`，用 `tasks next --wait 60` 重新领到 round=2、新租约，补充「验证步骤」后重新提交（`CURSOR=101`） |
+| UI 第二轮验收 | 通过 | 「标记完成」→ codex 的 wait 返回 `reason=accepted`、`state=done round=2`，最终回复「RI-5 完成」并退出；`tasks list --scope mine`（codex）为空；已闭环列表「codex · 完成于 今天 00:26」 |
+| 「回到 codex」 | 通过 | 详情有「回到 codex」按钮；确认框显示目录 `/tmp/loopback-ri`、命令 `cd -- '/tmp/loopback-ri' && exec codex resume '<thread_id>'`、「以后不再询问」、「取消」「打开」。点「打开」后 Terminal 新开窗口运行 `loopback-resume-<UUID>.command`，进程参数为 `codex resume <thread_id>`，窗口标题含该命令；只核对了进程与标题，未读取会话内容。Popover 随 App 失活自动收起 |
+
+未做：RI-4（见 3.3）。
 
 ## 4. 残余风险
 
