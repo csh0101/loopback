@@ -32,10 +32,10 @@ func (m *mutator) Mutate(ctx context.Context, p Principal, info *protocol.Method
 	if fn == nil {
 		return nil, protocol.NewError(protocol.CodeInternal, "缺少业务函数")
 	}
-	if !info.Idempotent || requestID == "" {
+	if !info.Idempotent || requestID == "" || info.Name == protocol.MethodClientsReissue || info.Name == protocol.MethodFeishuPairingCode {
 		return m.run(ctx, fn)
 	}
-	fingerprint, err := paramsFingerprint(rawParams)
+	fingerprint, err := idemParamsFingerprint(rawParams)
 	if err != nil {
 		return nil, err
 	}
@@ -44,6 +44,20 @@ func (m *mutator) Mutate(ctx context.Context, p Principal, info *protocol.Method
 	var out json.RawMessage
 	var bizErr error // 业务错误已缓存进同一个事务时，提交后再返回给调用方
 	_, werr := m.c.Store.Write(ctx, func(tx store.WriteTx) error {
+		if p.Role == protocol.RoleAgent || p.Role == protocol.RoleSource {
+			// Authentication occurred before joining the writer queue.
+			current, err := tx.Client(p.ClientID())
+			if errors.Is(err, store.ErrNotFound) {
+				return protocol.NewError(protocol.CodeUnauthenticated, "")
+			}
+			if err != nil {
+				return err
+			}
+			if p.Client == nil || current.State != protocol.ClientApproved || current.Kind != p.Client.Kind ||
+				current.CredentialGen != p.Client.CredentialGen || current.TokenHash != p.Client.TokenHash {
+				return protocol.NewError(protocol.CodeUnauthenticated, "")
+			}
+		}
 		rec, err := tx.Idempotency(key, requestID)
 		switch {
 		case err == nil:
@@ -71,7 +85,7 @@ func (m *mutator) run(ctx context.Context, fn MutationFunc) (json.RawMessage, er
 		if err != nil {
 			return err
 		}
-		out, err = encodeResult(res, tx.Cursor())
+		out, err = idemEncodeResult(res, tx.Cursor())
 		return err
 	})
 	if err != nil {
@@ -111,7 +125,7 @@ func (m *mutator) firstRun(ctx context.Context, tx store.WriteTx, info *protocol
 		*bizErr = spErr
 		return nil
 	}
-	body, err := encodeResult(res, tx.Cursor())
+	body, err := idemEncodeResult(res, tx.Cursor())
 	if err != nil {
 		return err
 	}
@@ -188,19 +202,19 @@ func (m *mutator) rotateReplayedLease(ctx context.Context, tx store.WriteTx, p P
 	return json.Marshal(fields)
 }
 
-// encodeResult 填 cursor（MutationResult.SetCursor）并序列化结果（SPEC §6.2）。
-func encodeResult(res any, cursor int64) (json.RawMessage, error) {
+// idemEncodeResult 填 cursor（MutationResult.SetCursor）并序列化结果（SPEC §6.2）。
+func idemEncodeResult(res any, cursor int64) (json.RawMessage, error) {
 	if cs, ok := res.(protocol.CursorSetter); ok {
 		cs.SetCursor(cursor)
 	}
 	return json.Marshal(res)
 }
 
-// paramsFingerprint 是请求参数的指纹：方法名由幂等记录的 method 列单独比较，
+// idemParamsFingerprint 是请求参数的指纹：方法名由幂等记录的 method 列单独比较，
 // 这里对规范化后的参数算 SHA-256（SPEC §5.6 params_sha256）。
 // 规范化 = 解析成 JSON 值再序列化：键顺序、空白不同但语义相同的两次请求得到同一个指纹。
-func paramsFingerprint(raw json.RawMessage) (string, error) {
-	canon, err := canonicalParams(raw)
+func idemParamsFingerprint(raw json.RawMessage) (string, error) {
+	canon, err := idemCanonicalParams(raw)
 	if err != nil {
 		return "", err
 	}
@@ -208,7 +222,7 @@ func paramsFingerprint(raw json.RawMessage) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func canonicalParams(raw json.RawMessage) ([]byte, error) {
+func idemCanonicalParams(raw json.RawMessage) ([]byte, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return []byte("{}"), nil

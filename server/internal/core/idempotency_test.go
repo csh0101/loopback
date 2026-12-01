@@ -547,13 +547,18 @@ func TestU06_NonRetryableErrorCached(t *testing.T) {
 	info := protocol.LookupMethod(protocol.MethodItemsCreate)
 	var calls int32
 	fn := func(ctx context.Context, tx store.WriteTx) (any, error) {
-		atomic.AddInt32(&calls, 1)
+		if _, err := e.createFn(&calls)(ctx, tx); err != nil {
+			return nil, err
+		}
 		return nil, protocol.NewError(protocol.CodeNotFound, "")
 	}
 	for i := 0; i < 2; i++ {
 		if _, err := e.c.Mutator.Mutate(e.ctx, e.ui(), info, reqID, raw, fn); codeOf(err) != protocol.CodeNotFound {
 			t.Fatalf("第 %d 次 err = %v，want NOT_FOUND", i+1, err)
 		}
+	}
+	if got := e.countItems(); got != 0 {
+		t.Fatalf("cached error committed %d items", got)
 	}
 	if calls != 1 {
 		t.Fatalf("不可重试错误被重放时又执行了业务，执行次数 = %d", calls)
@@ -600,7 +605,7 @@ func TestW08_SubmitReplay(t *testing.T) {
 	raw2 := json.RawMessage(fmt.Sprintf(`{"task_id":%q,"lease":%q,"summary":"另一份"}`, p8id(seq), lease))
 	_, err = e.c.Mutator.Mutate(e.ctx, p, info, "req-submit", raw2, fn)
 	wantCode(t, err, protocol.CodeBadRequest)
-	if f := fieldOf(err); f != "request_id" {
+	if f := idemErrorField(err); f != "request_id" {
 		t.Fatalf("details.field = %q，want request_id", f)
 	}
 	if n := len(e.submissions(seq)); n != 1 {
@@ -694,7 +699,7 @@ func TestU05_ClaimReplayRotatesLease(t *testing.T) {
 	})
 }
 
-func fieldOf(err error) string {
+func idemErrorField(err error) string {
 	var pe *protocol.Error
 	if errors.As(err, &pe) {
 		if f, ok := pe.Details[protocol.DetailField].(string); ok {
@@ -932,4 +937,31 @@ func TestU05_IdempotencyKeyFormat(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func TestP08OneTimeCodeNeverCached(t *testing.T) {
+	e := newP8(t)
+	for _, method := range []protocol.Method{protocol.MethodClientsReissue, protocol.MethodFeishuPairingCode} {
+		var calls int
+		fn := func(context.Context, store.WriteTx) (any, error) {
+			calls++
+			return &protocol.CodeResult{Code: fmt.Sprint(calls)}, nil
+		}
+		info := protocol.LookupMethod(method)
+		for i := 0; i < 2; i++ {
+			if _, err := e.c.Mutator.Mutate(e.ctx, e.ui(), info, "once", nil, fn); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if calls != 2 {
+			t.Fatalf("%s repeated code", method)
+		}
+		e.read(func(tx store.ReadTx) error {
+			_, err := tx.Idempotency("ui", "once")
+			if !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("%s code cache lookup: %v", method, err)
+			}
+			return nil
+		})
+	}
 }

@@ -74,8 +74,8 @@ func (e *p8Env) hasRestoredEvent(seq int64, clientID string) bool {
 	return false
 }
 
-// assertRestored 检查撤销后：字段回到动作前、时间线删除了该动作的事件、version 为动作后加 1。
-func assertRestored(t *testing.T, e *p8Env, seq int64, before *store.Item, versionAfter int64, timelineBefore int) *store.Item {
+// undoAssertRestored 检查撤销后：字段回到动作前、时间线删除了该动作的事件、version 为动作后加 1。
+func undoAssertRestored(t *testing.T, e *p8Env, seq int64, before *store.Item, versionAfter int64, timelineBefore int) *store.Item {
 	t.Helper()
 	after := e.item(seq)
 	if p8fingerprint(before) != p8fingerprint(after) {
@@ -111,7 +111,7 @@ func TestU01_UndoAssign(t *testing.T) {
 	if err := e.undo(token); err != nil {
 		t.Fatalf("撤销指派：%v", err)
 	}
-	after := assertRestored(t, e, seq, before, afterAct.Version, tlBefore)
+	after := undoAssertRestored(t, e, seq, before, afterAct.Version, tlBefore)
 	if after.AssigneeClientID != nil {
 		t.Fatalf("撤销后仍有指派：%q", *after.AssigneeClientID)
 	}
@@ -135,7 +135,7 @@ func TestU01_UndoTakeOver(t *testing.T) {
 	if err := e.undo(token); err != nil {
 		t.Fatalf("撤销「我自己处理」：%v", err)
 	}
-	after := assertRestored(t, e, seq, before, afterAct.Version, tlBefore)
+	after := undoAssertRestored(t, e, seq, before, afterAct.Version, tlBefore)
 	if after.State != protocol.StatePending || after.Kind != protocol.KindTask {
 		t.Fatalf("撤销后 state=%s kind=%s，want pending/task", after.State, after.Kind)
 	}
@@ -171,7 +171,7 @@ func TestU01_UndoDismissRestoresLease(t *testing.T) {
 	if err := e.undo(token); err != nil {
 		t.Fatalf("撤销「不需要处理」：%v", err)
 	}
-	after := assertRestored(t, e, seq, before, afterAct.Version, tlBefore)
+	after := undoAssertRestored(t, e, seq, before, afterAct.Version, tlBefore)
 	if after.State != protocol.StateInProgress || after.HolderClientID == nil || *after.HolderClientID != e.ids["alpha"] {
 		t.Fatalf("撤销后 state=%s holder=%v，want in_progress/alpha", after.State, after.HolderClientID)
 	}
@@ -210,7 +210,7 @@ func TestU01_UndoUserRelease(t *testing.T) {
 	if err := e.undo(token); err != nil {
 		t.Fatalf("撤销收回：%v", err)
 	}
-	after := assertRestored(t, e, seq, before, afterAct.Version, tlBefore)
+	after := undoAssertRestored(t, e, seq, before, afterAct.Version, tlBefore)
 	if after.State != protocol.StateInProgress || after.ExecutorClientID == nil {
 		t.Fatalf("撤销后 state=%s，want in_progress 且 executor 恢复", after.State)
 	}
@@ -243,7 +243,7 @@ func TestU01_UndoAccept(t *testing.T) {
 	if err := e.undo(token); err != nil {
 		t.Fatalf("撤销完成：%v", err)
 	}
-	after := assertRestored(t, e, seq, before, afterAct.Version, tlBefore)
+	after := undoAssertRestored(t, e, seq, before, afterAct.Version, tlBefore)
 	if after.State != protocol.StateTodo || after.CloseReason != nil || after.ClosedAt != nil {
 		t.Fatalf("撤销后 state=%s close_reason=%v", after.State, after.CloseReason)
 	}
@@ -272,7 +272,7 @@ func TestU01_UndoReject(t *testing.T) {
 	if err := e.undo(token); err != nil {
 		t.Fatalf("撤销打回：%v", err)
 	}
-	after := assertRestored(t, e, seq, before, afterAct.Version, tlBefore)
+	after := undoAssertRestored(t, e, seq, before, afterAct.Version, tlBefore)
 	if after.State != protocol.StateAwaitingReview || after.Round != 1 || after.ReworkFeedback != nil {
 		t.Fatalf("撤销后 state=%s round=%d feedback=%v", after.State, after.Round, after.ReworkFeedback)
 	}
@@ -299,7 +299,7 @@ func TestU01_UndoSnooze(t *testing.T) {
 	if err := e.undo(token); err != nil {
 		t.Fatalf("撤销搁置：%v", err)
 	}
-	after := assertRestored(t, e, seq, before, afterAct.Version, tlBefore)
+	after := undoAssertRestored(t, e, seq, before, afterAct.Version, tlBefore)
 	if after.State != protocol.StateTodo || after.Snooze != nil {
 		t.Fatalf("撤销后 state=%s snooze=%+v", after.State, after.Snooze)
 	}
@@ -328,7 +328,7 @@ func TestU01_UndoWake(t *testing.T) {
 	if err := e.undo(token); err != nil {
 		t.Fatalf("撤销唤醒：%v", err)
 	}
-	after := assertRestored(t, e, seq, before, afterAct.Version, tlBefore)
+	after := undoAssertRestored(t, e, seq, before, afterAct.Version, tlBefore)
 	if after.State != protocol.StateSnoozed || after.Snooze == nil || after.Snooze.ResumeState != protocol.StateTodo {
 		t.Fatalf("撤销后 state=%s snooze=%+v，want snoozed(resume=todo)", after.State, after.Snooze)
 	}
@@ -355,7 +355,7 @@ func TestU01_UndoWakeWaitingOn(t *testing.T) {
 	if err := e.undo(token); err != nil {
 		t.Fatalf("撤销唤醒：%v", err)
 	}
-	after := assertRestored(t, e, seq, before, afterAct.Version, tlBefore)
+	after := undoAssertRestored(t, e, seq, before, afterAct.Version, tlBefore)
 	if after.State != protocol.StateWaitingOn || after.WaitOnLabel == nil || *after.WaitOnLabel != "老王" {
 		t.Fatalf("撤销后 state=%s wait_on=%v，want waiting_on/老王", after.State, after.WaitOnLabel)
 	}
@@ -496,7 +496,7 @@ func TestU01_UndoInverseOperations(t *testing.T) {
 			}
 			var err error
 			token, err = e.c.Undo.RecordInverse(e.ctx, tx, UndoSetAccepting,
-				protocol.Object{"accepting": true})
+				protocol.Object{"accepting": true, "applied": false})
 			return err
 		})
 		if e.accepting() {
@@ -678,4 +678,105 @@ func TestU01_UndoUnknownToken(t *testing.T) {
 	}
 	// 撤销成功后作废：同一个 token 再来一次是 UNDO_EXPIRED。
 	wantCode(t, e.undo(token), protocol.CodeUndoExpired)
+}
+
+func TestP08SetAcceptingConflictAndNoop(t *testing.T) {
+	for _, noop := range []bool{false, true} {
+		e := newP8(t)
+		var token string
+		e.write(func(tx store.WriteTx) error {
+			var err error
+			token, err = e.c.Undo.RecordInverse(e.ctx, tx, UndoSetAccepting, protocol.Object{"accepting": !noop, "applied": false, "noop": noop})
+			return err
+		})
+		// A later caller resumed the service.
+		err := e.undo(token)
+		if noop {
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			wantCode(t, err, protocol.CodeUndoConflict)
+		}
+		if !e.accepting() {
+			t.Fatal("undo changed the current value")
+		}
+	}
+}
+
+func TestP08ConcurrentUndoAndWake(t *testing.T) {
+	e := newP8(t)
+	seq := e.create(protocol.AssignToSelf)
+	token := e.act(seq, UndoSnooze, func(tx store.WriteTx) error {
+		_, err := e.c.Transitions.Snooze(e.ctx, tx, e.ui(), &protocol.ItemsSnoozeParams{ItemID: p8id(seq), Option: protocol.Snooze1h, ExpectedVersion: p8i64(e.item(seq).Version)})
+		return err
+	})
+	version := e.item(seq).Version
+	wake := make(chan error, 1)
+	go func() {
+		wake <- e.try(func(tx store.WriteTx) error {
+			_, err := e.c.Transitions.Wake(e.ctx, tx, e.ui(), &protocol.ItemActionParams{ItemID: p8id(seq), ExpectedVersion: &version})
+			return err
+		})
+	}()
+	undoErr := e.undo(token)
+	wakeErr := <-wake
+	if (wakeErr == nil) == (undoErr == nil) {
+		t.Fatalf("wake %v, undo %v", wakeErr, undoErr)
+	}
+	if wakeErr == nil {
+		wantCode(t, undoErr, protocol.CodeUndoConflict)
+	}
+	if it := e.item(seq); it.Version != version+1 || it.State != protocol.StateTodo {
+		t.Fatalf("state %v, version %d", it.State, it.Version)
+	}
+}
+
+func TestP08ReleaseUndoAfterHolderRemoved(t *testing.T) {
+	e := newP8(t)
+	seq := e.create(protocol.AssignToPool)
+	e.claim(seq, "alpha")
+	version := e.item(seq).Version
+	token := e.act(seq, UndoUserRelease, func(tx store.WriteTx) error {
+		_, err := e.c.Transitions.UserRelease(e.ctx, tx, e.ui(), &protocol.ItemActionParams{ItemID: p8id(seq), ExpectedVersion: &version})
+		return err
+	})
+	client := e.agent("alpha").Client
+	client.State = protocol.ClientRemoved
+	e.write(func(tx store.WriteTx) error { return tx.UpdateClient(client) })
+	wantCode(t, e.undo(token), protocol.CodeUndoConflict)
+	if it := e.item(seq); it.State != protocol.StatePending || it.LeaseHash != nil {
+		t.Fatal("restored released task to removed holder")
+	}
+}
+
+func TestP08SnoozeUndoAfterLeaseRotation(t *testing.T) {
+	e := newP8(t)
+	seq := e.create(protocol.AssignToPool)
+	lease := e.claim(seq, "alpha")
+	p := e.agent("alpha")
+	e.write(func(tx store.WriteTx) error {
+		_, err := e.c.Transitions.Ask(e.ctx, tx, p, &protocol.TasksAskParams{TaskID: p8id(seq), Lease: lease, Question: "continue?"})
+		return err
+	})
+	version := e.item(seq).Version
+	token := e.act(seq, UndoSnooze, func(tx store.WriteTx) error {
+		_, err := e.c.Transitions.Snooze(e.ctx, tx, e.ui(), &protocol.ItemsSnoozeParams{ItemID: p8id(seq), Option: protocol.Snooze1h, ExpectedVersion: &version})
+		return err
+	})
+	var rotated string
+	e.write(func(tx store.WriteTx) error {
+		it, err := tx.Item(seq)
+		if err != nil {
+			return err
+		}
+		rotated, err = e.c.RotateLease(e.ctx, tx, p, it)
+		return err
+	})
+	if err := e.undo(token); err != nil {
+		t.Fatal(err)
+	}
+	if it := e.item(seq); it.LeaseHash == nil || *it.LeaseHash != HashSecret(rotated) || it.State != protocol.StateWaitingInput {
+		t.Fatal("undo lost current lease")
+	}
 }

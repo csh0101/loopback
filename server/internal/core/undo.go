@@ -116,7 +116,7 @@ func (u *undo) Record(_ context.Context, tx store.WriteTx, draft *UndoDraft) (st
 // RecordInverse 登记反向操作类撤销（路由增删、暂停服务，SPEC §5.7，AM-015）。inverse 描述反向操作，格式：
 //   - routes.add 的撤销：{"source_id": "...", "client_id": "..."}（撤销 = 删除这条路由）
 //   - routes.remove 的撤销：{"source_id": "...", "client_id": "..."}（撤销 = 恢复这条路由）
-//   - service.set_accepting 的撤销：{"accepting": <动作前的值>}
+//   - service.set_accepting 的撤销：{"accepting": <动作前的值>, "applied": <动作后的值>}
 //
 // 动作没有改变任何东西时（路由本来就有或本来就没有），另带 "noop": true：撤销时什么都不做，正常返回。
 func (u *undo) RecordInverse(_ context.Context, tx store.WriteTx, action UndoAction, inverse protocol.Object) (string, error) {
@@ -176,7 +176,7 @@ func (u *undo) Apply(ctx context.Context, tx store.WriteTx, _ Principal, token s
 		}
 	}
 	action := UndoAction(rec.Action)
-	if isInverseAction(action) {
+	if undoIsInverseAction(action) {
 		if err := u.applyInverse(tx, action, pl.Inverse); err != nil {
 			return err
 		}
@@ -199,6 +199,31 @@ func (u *undo) Apply(ctx context.Context, tx store.WriteTx, _ Principal, token s
 		var before store.Item
 		if err := json.Unmarshal(tgt.Before, &before); err != nil {
 			return err
+		}
+		// A claim replay rotates the lease without changing version. Only actions
+		// that ended the lease may put a historical hash back on the item.
+		if !undoRestoresLease(action) {
+			before.LeaseHash = cur.LeaseHash
+		}
+		// Removal may leave a released item untouched: its version alone
+		// cannot tell whether the former holder can still receive the task.
+		if tgt.Lease != nil && undoRestoresLease(action) {
+			agent, err := approvedAgent(tx, tgt.Lease.ClientID)
+			if err != nil {
+				return err
+			}
+			if agent == nil {
+				return protocol.NewError(protocol.CodeUndoConflict, "")
+			}
+		}
+		if before.AssigneeClientID != nil && (cur.AssigneeClientID == nil || *before.AssigneeClientID != *cur.AssigneeClientID) {
+			agent, err := approvedAgent(tx, *before.AssigneeClientID)
+			if err != nil {
+				return err
+			}
+			if agent == nil {
+				return protocol.NewError(protocol.CodeUndoConflict, "")
+			}
 		}
 		restores[i] = &before
 	}
@@ -227,7 +252,7 @@ func (u *undo) restore(ctx context.Context, tx store.WriteTx, action UndoAction,
 	it.Version = tgt.VersionAfter + 1
 	it.UpdatedAt = now
 
-	leaseRestored := tgt.Lease != nil && restoresLease(action)
+	leaseRestored := tgt.Lease != nil && undoRestoresLease(action)
 	if leaseRestored {
 		// Restore 清空 end_reason 并写回 item.LeaseHash，随后由 UpdateItem 一起保存。
 		if err := u.c.Leases.Restore(ctx, tx, it, tgt.Lease.LeaseHash); err != nil {
@@ -237,13 +262,13 @@ func (u *undo) restore(ctx context.Context, tx store.WriteTx, action UndoAction,
 	if err := tx.UpdateItem(it); err != nil {
 		return err
 	}
-	if leaseRestored && dropsArtifacts(action) {
+	if leaseRestored {
 		// 只在这一代成果是本次动作作废的时才恢复（AM-008、AM-010）。
 		if err := u.c.Artifacts.RestoreOrphaned(ctx, tx, it, tgt.Lease.ClaimGen); err != nil {
 			return err
 		}
 	}
-	if clientID := wakeTarget(it); clientID != "" {
+	if clientID := undoWakeTarget(it); clientID != "" {
 		if err := tx.AppendAgentEvent(&store.AgentEvent{ItemSeq: it.Seq, ClientID: clientID,
 			Reason: protocol.WaitRestored, At: now}); err != nil {
 			return err
@@ -261,11 +286,11 @@ func (u *undo) applyInverse(tx store.WriteTx, action UndoAction, inverse protoco
 	}
 	switch action {
 	case UndoRouteAdd, UndoRouteRemove:
-		route, err := routeOfInverse(inverse)
+		route, err := undoRouteOfInverse(inverse)
 		if err != nil {
 			return err
 		}
-		exists, err := hasRoute(tx, route)
+		exists, err := undoHasRoute(tx, route)
 		if err != nil {
 			return err
 		}
@@ -276,6 +301,20 @@ func (u *undo) applyInverse(tx store.WriteTx, action UndoAction, inverse protoco
 			// 动作添加的路由已经不在了：别的动作改过，无法安全还原。
 			return protocol.NewError(protocol.CodeUndoConflict, "")
 		case action == UndoRouteRemove && !exists:
+			agent, err := approvedAgent(tx, route.ClientID)
+			if err != nil {
+				return err
+			}
+			if agent == nil {
+				return protocol.NewError(protocol.CodeUndoConflict, "")
+			}
+			src, err := tx.Source(route.SourceID)
+			if errors.Is(err, store.ErrNotFound) || (err == nil && src.Status == protocol.SourceRemoved) {
+				return protocol.NewError(protocol.CodeUndoConflict, "")
+			}
+			if err != nil {
+				return err
+			}
 			return tx.AddRoute(route)
 		default:
 			// 动作删除的路由已经被加回来了：无法安全还原。
@@ -286,6 +325,19 @@ func (u *undo) applyInverse(tx store.WriteTx, action UndoAction, inverse protoco
 		if !ok {
 			return protocol.BadRequest("accepting", "反向操作缺少 accepting")
 		}
+		applied, ok := inverse["applied"].(bool)
+		if !ok {
+			// Older changed records stored only the previous boolean value.
+			applied = !v
+		}
+		current, err := Accepting(tx)
+		if err != nil {
+			return err
+		}
+		if current != applied {
+			return protocol.NewError(protocol.CodeUndoConflict, "")
+		}
+		tx.Changes().Service = true
 		return tx.PutSettings(protocol.Settings{protocol.SettingServiceAccepting: v})
 	default:
 		return protocol.NewError(protocol.CodeInternal, "未知的反向操作")
@@ -300,8 +352,8 @@ func (u *undo) finish(tx store.WriteTx, token string, action UndoAction, now tim
 	return tx.AppendEventLog(now, "撤销："+undoLabel(action))
 }
 
-// isInverseAction 报告该动作的撤销是否只是执行一次反向操作（SPEC §5.7）。
-func isInverseAction(a UndoAction) bool {
+// undoIsInverseAction 报告该动作的撤销是否只是执行一次反向操作（SPEC §5.7）。
+func undoIsInverseAction(a UndoAction) bool {
 	switch a {
 	case UndoRouteAdd, UndoRouteRemove, UndoSetAccepting:
 		return true
@@ -309,9 +361,9 @@ func isInverseAction(a UndoAction) bool {
 	return false
 }
 
-// restoresLease 报告撤销该动作时是否按快照恢复租约（SPEC §5.7：T14、T24）。
+// undoRestoresLease 报告撤销该动作时是否按快照恢复租约（SPEC §5.7：T14、T24）。
 // T13、T23 也会结束租约，但它们是智能体或移除类动作，不可撤销（AM-008）。
-func restoresLease(a UndoAction) bool {
+func undoRestoresLease(a UndoAction) bool {
 	switch a {
 	case UndoUserRelease, UndoDismiss:
 		return true
@@ -319,17 +371,8 @@ func restoresLease(a UndoAction) bool {
 	return false
 }
 
-// dropsArtifacts 报告该动作是否会作废本轮未挂接的成果（T14、T24；T13、T23、T6b 同理但不可撤销，AM-008）。
-func dropsArtifacts(a UndoAction) bool {
-	switch a {
-	case UndoUserRelease, UndoDismiss:
-		return true
-	}
-	return false
-}
-
-// wakeTarget 返回要以 restored 唤醒的智能体（§18.9：持有者，没有时用执行者）。
-func wakeTarget(it *store.Item) string {
+// undoWakeTarget 返回要以 restored 唤醒的智能体（§18.9：持有者，没有时用执行者）。
+func undoWakeTarget(it *store.Item) string {
 	if it.HolderClientID != nil && *it.HolderClientID != "" {
 		return *it.HolderClientID
 	}
@@ -339,8 +382,8 @@ func wakeTarget(it *store.Item) string {
 	return ""
 }
 
-// routeOfInverse 解析路由类反向操作的参数。
-func routeOfInverse(inverse protocol.Object) (protocol.Route, error) {
+// undoRouteOfInverse 解析路由类反向操作的参数。
+func undoRouteOfInverse(inverse protocol.Object) (protocol.Route, error) {
 	sourceID, ok1 := inverse["source_id"].(string)
 	clientID, ok2 := inverse["client_id"].(string)
 	if !ok1 || !ok2 || sourceID == "" || clientID == "" {
@@ -349,8 +392,8 @@ func routeOfInverse(inverse protocol.Object) (protocol.Route, error) {
 	return protocol.Route{SourceID: sourceID, ClientID: clientID}, nil
 }
 
-// hasRoute 报告路由是否已存在（store 的 AddRoute 在重复时返回 ErrDuplicate）。
-func hasRoute(tx store.ReadTx, r protocol.Route) (bool, error) {
+// undoHasRoute 报告路由是否已存在（store 的 AddRoute 在重复时返回 ErrDuplicate）。
+func undoHasRoute(tx store.ReadTx, r protocol.Route) (bool, error) {
 	rs, err := tx.Routes()
 	if err != nil {
 		return false, err
