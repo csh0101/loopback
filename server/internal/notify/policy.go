@@ -216,7 +216,7 @@ func (p *Policy) deliverLocked(ctx context.Context, b pushBatch) error {
 	}
 	if set.dnd().contains(p.now(), p.location()) {
 		// 登记之后才进入免打扰：不投递，免打扰结束时汇总（§12.3）。
-		return p.mark(ctx, due, store.IntentHeldDND, false)
+		return p.holdForDND(ctx, due)
 	}
 	var sent []*store.NotifyIntent
 	for _, n := range due {
@@ -263,6 +263,58 @@ func (p *Policy) mark(ctx context.Context, ns []*store.NotifyIntent, to store.In
 				return err
 			}
 			changed = true
+		}
+		if !changed {
+			return errNothing
+		}
+		return nil
+	})
+	if errors.Is(err, errNothing) {
+		return nil
+	}
+	return err
+}
+
+// holdForDND 另起写事务，把仍为 pending 的意图改为 held_dnd。其中的汇总不扣住：标为 dropped，
+// 它代为投递的意图改为 held_dnd，免打扰结束时一起重新汇总（与 rejudge 的处理一致）。
+func (p *Policy) holdForDND(ctx context.Context, ns []*store.NotifyIntent) error {
+	_, err := p.core.Write(ctx, func(tx store.WriteTx) error {
+		var pushed []*store.NotifyIntent
+		loaded, changed := false, false
+		for _, n := range ns {
+			cur, err := tx.NotifyIntent(n.ID)
+			if errors.Is(err, store.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if cur.State != store.IntentPending {
+				continue
+			}
+			changed = true
+			if cur.Category != protocol.NotifySummary {
+				if err := setState(tx, cur, store.IntentHeldDND, nil); err != nil {
+					return err
+				}
+				continue
+			}
+			if !loaded {
+				if pushed, err = tx.ListNotifyIntents(store.NotifyQuery{States: []store.IntentState{store.IntentPushed}}); err != nil {
+					return err
+				}
+				loaded = true
+			}
+			for _, m := range pushed {
+				if m.State == store.IntentPushed && coveredBy(m, cur) {
+					if err := setState(tx, m, store.IntentHeldDND, nil); err != nil {
+						return err
+					}
+				}
+			}
+			if err := setState(tx, cur, store.IntentDropped, nil); err != nil {
+				return err
+			}
 		}
 		if !changed {
 			return errNothing
@@ -358,8 +410,14 @@ func (p *Policy) onUIConnect(ctx context.Context) error {
 		}
 		return nil
 	})
+	cursor := c.Cursor
 	if errors.Is(err, errNothing) {
-		return nil
+		if len(ids) == 0 {
+			return nil
+		}
+		if err = p.core.Store.Read(ctx, func(tx store.ReadTx) error { cursor = tx.Cursor(); return nil }); err != nil {
+			return err
+		}
 	}
 	if err != nil {
 		return err
@@ -367,7 +425,7 @@ func (p *Policy) onUIConnect(ctx context.Context) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return p.deliverLocked(ctx, pushBatch{cursor: c.Cursor, ids: ids})
+	return p.deliverLocked(ctx, pushBatch{cursor: cursor, ids: ids})
 }
 
 // rejudge 按 §12.4 重新判断离开期间未送达（pending）与推送后 60 秒未确认（pushed）的意图：
@@ -399,21 +457,32 @@ func (p *Policy) rejudge(tx store.WriteTx, now time.Time) (push []string, change
 		add(n)
 	}
 	stale := now.Add(-AckTimeout)
+	isStale := func(n *store.NotifyIntent) bool { return n.PushedAt == nil || !n.PushedAt.After(stale) }
+	// 还在等确认的汇总（推送不到 60 秒）代为投递的意图不重判，即使汇总创建得更早。
+	var live []*store.NotifyIntent
 	for _, n := range pushed {
-		if n.PushedAt == nil || !n.PushedAt.After(stale) {
-			add(n)
+		if n.Category == protocol.NotifySummary && !isStale(n) {
+			live = append(live, n)
 		}
+	}
+	for _, n := range pushed {
+		if !isStale(n) || slices.ContainsFunc(live, func(s *store.NotifyIntent) bool { return coveredBy(n, s) }) {
+			continue
+		}
+		add(n)
 	}
 	if len(cand) == 0 {
 		return nil, false, nil
 	}
 	var items []*store.NotifyIntent
+	dropped := false
 	for i := 0; i < len(cand); i++ {
 		n := cand[i]
 		if n.Category != protocol.NotifySummary {
 			items = append(items, n)
 			continue
 		}
+		dropped = true
 		for _, m := range pushed {
 			if coveredBy(m, n) && !in[m.ID] {
 				in[m.ID] = true
@@ -440,10 +509,12 @@ func (p *Policy) rejudge(tx store.WriteTx, now time.Time) (push []string, change
 	case 0:
 		return nil, true, nil
 	case 1:
+		// 只有 1 条：原样投递。它本来就是 pending、也没有别的改动时不写库（不空推进 event_cursor）。
+		unchanged := !dropped && len(items) == 1 && rel[0].State == store.IntentPending
 		if err := setState(tx, rel[0], store.IntentPending, nil); err != nil {
 			return nil, true, err
 		}
-		return []string{rel[0].ID}, true, nil
+		return []string{rel[0].ID}, !unchanged, nil
 	}
 	s, err := p.summarize(tx, SummaryAway, now, rel, func(n int) string { return fmt.Sprintf("离开期间：%d 件事项需要你", n) })
 	if err != nil {
@@ -500,6 +571,15 @@ func (p *Policy) tickDigest(tx store.WriteTx, set settings, now time.Time, loc *
 			return err
 		} else if ok {
 			slot = next
+		}
+	}
+	if !due && !repair {
+		// 下次时间比“下一期之后的一期”还晚：系统时间曾被拨到未来又改回，按当前时间重新计算，
+		// 否则摘要会一直停到墙钟追上为止（§16 F16、AM-017 补做）。小幅回拨不在此列，同一期不会重复。
+		if next, ok, err := sched.NextAt(tx); err != nil {
+			return err
+		} else if ok && next.After(sched.Next(sched.Next(now))) {
+			repair = true
 		}
 	}
 	if due || repair {
@@ -617,9 +697,11 @@ func (p *Policy) summarize(tx store.WriteTx, kind string, now time.Time, rel []*
 	if err != nil {
 		return nil, err
 	}
-	n := len(items)
-	if n == 0 {
-		n = len(rel)
+	n := len(items) // 按事项计数；没有对应事项的意图各算一件
+	for _, m := range rel {
+		if m.ItemSeq == nil {
+			n++
+		}
 	}
 	s := &store.NotifyIntent{Category: protocol.NotifySummary, Title: title(n), Body: titleList(items),
 		State: store.IntentPending, CreatedAt: at}
