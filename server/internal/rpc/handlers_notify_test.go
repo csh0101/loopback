@@ -122,11 +122,11 @@ func TestNotifyAck_Handler(t *testing.T) {
 
 	// 字段校验在业务之前：意图不变。
 	for name, params := range map[string]any{
-		"缺少 ids": map[string]any{},
+		"缺少 ids":     map[string]any{},
 		"ids 为 null": map[string]any{"ids": nil},
-		"空编号":      map[string]any{"ids": []string{id, ""}},
-		"编号过长":     map[string]any{"ids": []string{strings.Repeat("x", 65)}},
-		"太多编号":     map[string]any{"ids": make([]string, 1001)},
+		"空编号":        map[string]any{"ids": []string{id, ""}},
+		"编号过长":       map[string]any{"ids": []string{strings.Repeat("x", 65)}},
+		"太多编号":       map[string]any{"ids": make([]string, 1001)},
 	} {
 		_, err := e.call(ui, params, svc)
 		code, field := notifyErr(err)
