@@ -190,6 +190,10 @@ func (r *runner) openServiceLog() {
 	}
 	r.log, r.logFile = l, f
 	r.feishuSDKLog = platform.NewSDKLogger(l, "feishu")
+	// core 没有自己的 logger，提交后清理等出错时用 slog.Default 记录，让它也进服务日志（AM-015）。
+	slog.SetDefault(l)
+	// data.clear 截断日志文件时走轮转文件自己的 Purge（§13.4、AM-015）。
+	rpc.DataClearLogPurge = f.Purge
 }
 
 func (r *runner) closeServiceLog() {
@@ -208,6 +212,7 @@ func (r *runner) wireServices(startup, ctx context.Context, opts *rpc.Options, s
 	c := core.New(core.Deps{Store: st, Config: cfg, Clock: clock, Version: Version, Snooze: timers.SnoozeUntil,
 		Presence: presence})
 	pol := notify.New(c)
+	pol.SetPusher(rpc.NotifyPusher(c)) // notify 事件只推给最近建立的 UI 订阅（§6.6、AM-015）
 	c.Notifier = pol
 	c.AddCommitListener(pol)
 	arts := artifacts.New(c, cfg.Paths.DataDir)

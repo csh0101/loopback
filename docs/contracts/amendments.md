@@ -251,3 +251,37 @@
 | 申请 | 裁决 | 结论 |
 |---|---|---|
 | P08-1 撤销暂停服务时无法判断冲突 | 同意，补充 AM-015 | `set_accepting` 的 inverse 改为 `{accepting: 动作前的值, applied: 动作后的值}`，动作没有改变时另带 `noop:true`。Apply 只在当前值等于 `applied` 时恢复为 `accepting`，否则返回 `UNDO_CONFLICT`。P13 评审按此登记，P08 评审按此实现 Apply。 |
+
+## 主控裁决（AM-019，2026-12-01，合并 P13 时）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P13 评审：客户端没有 updated_at | v1 保持现状 | 不新增迁移；按 P13 评审的近似排序（created_at、approved_at、last_seen_at、offline_since、已解决审批提醒的时间中最新的一个）。已登记到 IMPLEMENTATION.md。 |
+| P13 评审：订阅 hub 按 Core 全局登记、无法注销 | v1 保持现状 | 生产进程只有一个 Core；登记为残余风险。 |
+| AM-015 P13-1 loopbackd 接线 | 已处理 | `pol.SetPusher(rpc.NotifyPusher(c))`、`rpc.DataClearLogPurge = f.Purge`、`slog.SetDefault(l)`。保留期清理由计时器负责，启动时不另外调用。 |
+
+## 主控裁决（AM-020，2026-12-01，P12 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P12-1 重新发放码的明文会进幂等记录 | 同意 P12 的做法 | `clients.reissue`、`feishu.pairing_code` 不走 §5.6 幂等缓存：同一个 request_id 重放时，重新生成码并作废旧码（§5.6 补注）。`protocol.Methods` 的标记不改；处理函数不把 request_id 交给 Mutator，结果仍要带 cursor（P12 评审核对）。P16 的 pairing_code 用同一条规则。 |
+| P12-2 两个 pending 客户端显示名相同、先后都被同意 | 同意时再查一次 | 同意时若已有显示名相同（不区分大小写）的已批准客户端，返回 `BAD_REQUEST`（field=display_name）（§6.5.4 补注，交给 P12 评审）。 |
+| P12-3 T22 文案 | 同意 | 增加「接入请求已过期」「接入记录已移除」（§5.3 补注，交给 P12 评审）。 |
+| P12-4 登记实现取舍 | 已处理 | 八项已写入 `docs/IMPLEMENTATION.md` §2。 |
+| P12-5 移除命令行来源时没有调用 Sources.SetStatus | 后合并的一方核对 | P12 与 P14 谁后合并，谁的评审核对两者效果一致；如果 SetStatus 在 removed 时还有其他副作用，就改为调用 `c.Sources.SetStatus`。sources.remove 调用 Clients.Remove 时用 ui 或系统身份。 |
+
+## 主控记录（合并 P12 时）
+
+| 事项 | 结论 |
+|---|---|
+| P12 评审：移除命令行来源的副作用 | 按 AM-020 P12-5，由后合并的 P14 的评审核对 `Sources.SetStatus` 与 P12 的 detach 效果一致，并补“来源移除后再报告”和通知的回归测试。 |
+| P12 评审：`store.ClientByName` 同毫秒记录的排序 | v1 保持现状：P12 在业务层另查仍被拒绝的名字，已有确定性回归测试。存储层以后如果调整按名字查询的优先级，可以去掉这层补查。 |
+
+## 主控裁决（AM-021，2026-12-01，P11 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P11-1 推送队列没人启动 | 同意，由主控在合并 P11 时接线 | `pol.SetLogger(r.log)`，并在 loopbackd 里用 wg 启动 `pol.Run(ctx)`。`pol.SetPusher(rpc.NotifyPusher(c))` 已在合并 P13 时接上。 |
+| P11-2 OnUIConnect 由谁调用 | 交给 P11 评审 | P13 已合并，由 P11 评审在 `rpc/subscribe.go` 里补一处调用（主控授权）：本连接注册为最新的 notify 推送目标、并发出 snapshot.end 之后，调用 `notifyUIConnected(ctx, env)`，出错只记日志；不在提交回调里调用，也不在持有订阅表锁时调用。同时核对 `PushNotify` 不阻塞。 |
+| P11-3 免打扰汇总的计数口径 | 同意 P11 的做法 | 与 §12.4 “仍然相关”同口径（§12.3 补注），免打扰期间的 blocked 不会被静默丢弃。 |
+| P11-4 登记实现取舍 | 已处理 | 已写入 `docs/IMPLEMENTATION.md` §2，含“推送后标记失败会重投一次”的已知残余。 |
