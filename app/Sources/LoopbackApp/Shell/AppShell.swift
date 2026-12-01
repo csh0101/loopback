@@ -13,7 +13,7 @@ final class AppShell {
     private var previousConnection: ConnectionState?
     private var busy = false
     private var previousNeed: Int?
-    private lazy var popover = PopoverController(env: env)
+    private lazy var popover = ShellPopoverController(env: env)
     private var settings: SettingsWindowController?
     private lazy var status: StatusItemController = StatusItemController { [weak self] in
         guard let self else { return }

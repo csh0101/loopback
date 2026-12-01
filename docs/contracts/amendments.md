@@ -332,3 +332,9 @@
 | I2：Skill 未说明终端会话 ID 的前导短横线规则 | 同意 | 主控已在 `skill/loopback-tasks/SKILL.md` 与内嵌副本同步写明：Claude Code / Codex 的 ID 以 `-` 开头时省略 `resume`；C-07 继续保证逐字节一致。 |
 | I2：配对码与回复正文成功路径的 X-04 覆盖依赖 P16 | 接受为后续集成门槛 | P16 合并后，把真实配对码加入 TestE2E09Plaintext 的秘密集合，并确认真实 Outbound 成功行只有正文哈希；不能把当前 INTERNAL 路径算作这部分已验收。 |
 | AM-026 的 Swift ui.token 安全读取 | 立即处理 | 派出独立 `i3-token` 集成修复，只改 LoopbackConnection 及 LoopbackClientTests；与 I2 评审并行。 |
+
+## 主控记录（AM-028，2026-12-01，P17/P18 合并集成）
+
+| 问题 | 处理 |
+|---|---|
+| P17 与 P18 各自新增了同名文件 `PopoverController.swift`，且同名类型属于不同层；单独检查时都通过，合并后 SwiftPM 拒绝重复文件名，随后也会发生类型冲突 | 外壳侧文件与类型改名为 `ShellPopoverController.swift` / `ShellPopoverController`，同步 AppShell 与 ShellTests；P18 的 PopoverController 不变。行为与冻结接缝不改，合并后重跑完整检查与 App 构建。 |

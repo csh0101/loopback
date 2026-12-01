@@ -4,7 +4,7 @@ import SwiftUI
 /// Popover 的承载（§11.2、AM-023）：用 `NSHostingController` 放 `PopoverRootView(env:)`，
 /// 负责尺寸、始终深色、点击外部或 Esc 收起，以及「固定」时不收起。
 @MainActor
-final class PopoverController: NSObject, NSPopoverDelegate {
+final class ShellPopoverController: NSObject, NSPopoverDelegate {
     /// §11.2：宽 372pt。
     static let width: CGFloat = 372
     /// §11.2：高 `min(424pt, 屏幕可用高度 − 48pt)`。

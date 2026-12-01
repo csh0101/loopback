@@ -182,8 +182,8 @@ extension ShellTests {
         let model = LoopbackModel()
         let paths = LoopbackPaths(dataDir: "/test/data", socketPath: "/test/socket", uiTokenPath: "/test/token")
         let env = AppEnvironment(model: model, client: LoopbackAppClient(options: .init(paths: paths, clientVersion: "2"), model: model))
-        let controller = PopoverController(env: env)
-        #expect(PopoverController.size(availableHeight: 400) == NSSize(width: 372, height: 352))
+        let controller = ShellPopoverController(env: env)
+        #expect(ShellPopoverController.size(availableHeight: 400) == NSSize(width: 372, height: 352))
         let probe = NSPopover()
         #expect(controller.popoverShouldClose(probe))
         env.isPopoverPinned = true
