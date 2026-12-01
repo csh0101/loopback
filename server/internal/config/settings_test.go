@@ -25,6 +25,9 @@ func TestS14_2_DefaultsValid(t *testing.T) {
 		t.Fatal(perr)
 	}
 	def := DefaultSettings()
+	if def[protocol.SettingFeishuFavoriteEmoji] != "Fire" {
+		t.Fatalf("O-7 默认收藏表情应为 Fire（🔥），得到 %v", def[protocol.SettingFeishuFavoriteEmoji])
+	}
 	if len(got) != len(def) || len(def) != len(settingKinds) {
 		t.Fatalf("键数不一致：got=%d def=%d kinds=%d", len(got), len(def), len(settingKinds))
 	}

@@ -146,7 +146,7 @@ func Load(env Env) (Static, *ConfigError) {
 }
 
 // DefaultSettings 返回用户设置的默认值（SPEC §14.2、§9.5.1、§12.2）。
-// feishu.favorite_emoji 是 Open（O-7），在用户挑定前为空字符串。
+// feishu.favorite_emoji 默认为 Fire（🔥 火，O-7 已由用户挑定；飞书枚举区分大小写）。
 func DefaultSettings() protocol.Settings {
 	return protocol.Settings{
 		protocol.SettingServiceAccepting:       true,
@@ -175,7 +175,7 @@ func DefaultSettings() protocol.Settings {
 		protocol.SettingFeishuListenKeywordsOn: true,
 		protocol.SettingFeishuListenThread:     false,
 		protocol.SettingFeishuKeywords:         "验收, 上线, 紧急",
-		protocol.SettingFeishuFavoriteEmoji:    "",
+		protocol.SettingFeishuFavoriteEmoji:    "Fire",
 		protocol.SettingFeishuDMFromOthers:     false,
 		protocol.SettingFeishuIncludeBotMsgs:   false,
 	}

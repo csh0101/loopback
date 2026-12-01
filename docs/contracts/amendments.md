@@ -299,3 +299,10 @@
 | 事项 | 结论 |
 |---|---|
 | App 各部分之间的接缝 | 主控新增冻结文件 `app/Sources/LoopbackApp/AppEnvironment.swift`：`AppEnvironment`（model、client、`isPopoverPinned`、`openSettings`、`closePopover`、`startService`）与 `SettingsSection`（五个分区）。另建占位视图，由各包实现并保留签名：`Shell/ShellBannerView(env:)`、`Shell/ShellStatusBarView(env:openArchive:)`（P17），`Popover/PopoverRootView(env:)`（P18），`Settings/SettingsRootView(env:section:)`（P19），`Notifications/NotificationBridge.start(env:)`（P20）。分工：外壳（P17）负责 NSApplication、菜单栏图标、NSPopover 与设置窗口的承载、横幅与状态栏；P18 负责 Popover 里的全部内容，并把横幅放在内容区顶部、状态栏放在底部。 |
+
+## 主控记录（AM-024，2026-12-01，飞书包开工前）
+
+| 事项 | 用户决定 | 落地 |
+|---|---|---|
+| O-1 群聊消息权限 | 本租户的管理员可以批准「接收群聊中的所有消息」 | P16 按完整群消息规则实现，不采用只能接收 @机器人 的降级路径；权限清单和实际审批结果仍在真机联调时核对。 |
+| O-7 默认收藏表情 | 🔥 火 | `feishu.favorite_emoji` 默认值为飞书官方枚举 `Fire`（区分大小写，不是 `FIRE`）；设置页显示「🔥 火」，仍允许用户修改。 |
