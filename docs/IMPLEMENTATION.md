@@ -135,7 +135,7 @@ AM-035 最终真机回归（`b899e50`：`NSPopover.behavior` 固定为 `.applica
 | 根列表 → Esc（未固定） | 通过 | 收起 |
 | 根列表 → Esc（固定） | 通过 | 不收起；取消固定后再按 Esc 收起 |
 | 固定：详情 → Esc | 通过 | 退回列表，Popover 保持打开 |
-| 「回到 X」确认框 → Esc | 未做 | 需要 RI-3 / RI-4 的进行中事项才能打开确认框 |
+| 「回到 X」确认框 → Esc | 未做（已在 3.2 补做并通过） | 需要 RI-3 / RI-4 的进行中事项才能打开确认框 |
 | 无焦点元素 | 未能构造 | SwiftUI 始终保有焦点元素；但 App 不在前台（系统设置为前台）、Popover 非前台 key 窗口时按 pid 投递 Esc 仍正确退层（详情 / 已闭环 / 面板各一次），处理不依赖 SwiftUI 焦点 |
 | Esc 收起后迅速再点图标重开，监听仍在 | **失败（AM-035；AM-036 已修复，见下）** | Esc 后 Popover 约 130 ms 从 AX 树消失；之后在约 176 / 274 / 376 / 473 ms 点图标都**没有重开**（Popover 保持关闭），约 576 ms 起才重开。原因是 `toggle(from:)` 用 `popover.isShown` 判断，关闭动画期间它仍为 true，于是走了再次 `close()` 的分支；`show()` 里的 `reopenRequested` 只对直接调用 `show()` 的路径生效。重开成功（≥ 0.5 秒）后监听完好：详情 → Esc 退回列表不关 |
 | 打开动画未结束就按 Esc 收起，再打开不残留 | 通过 | 打开后 50 ms 内按 Esc 能收起；等待后重开只有 1 个 Popover 窗口，停在列表，Esc 退层正常 |
@@ -179,6 +179,36 @@ RI-2（后台服务与登录项）：
 - 通知中心里的通知是 `AXNotificationCenterBanner` 组（挂在「通知中心」进程的 `Notification Center` 窗口下），用 Accessibility API 按 id 做 `AXPress` 可以点击；经 cua-driver 的 `element_token` 点击时，App 被激活后驱动的焦点恢复会让 transient Popover 随 App 失活而收起，这是驱动的回焦行为，不是 App 缺陷。
 - 这台 Mac 在联调时有远程桌面会话，usernoted 按「当镜像或共享屏幕时：关闭通知」把横幅静默（`resolutionReason: display shared`），但通知照常进入通知中心并被 App ack。要观察横幅样式，需在不共享屏幕时重做。
 - `bring_to_front` 会把回环留在前台，不会自动恢复之前的应用。
+
+### 3.2 RI-3 / RI-6：Cindy 按 Skill 完整走一轮，交付型任务自登记（2026-12-02）
+
+环境：同一台 Mac，构建 `87c21a4`（CFBundleVersion 203，未重装）；日志 `/tmp/loopback-RI3.log`、`/tmp/loopback-RI6.log`（含 CLI 原始输出；租约值只留在 /tmp）。执行者是 Cindy 里的 Pi Worker，先实际执行 `loopbackctl skill print` 读完 Skill，再按它操作；用户侧由 Accessibility API 操作 App 充当。
+
+接入：`loopbackctl skill print` 输出 205 行 Skill；`register --agent cindy --wait 300` 进入 pending，在设置「智能体接入 › 待批准」点「同意」（提示「已同意 cindy 接入」，路由图出现 cindy），命令以 0 退出、凭据自动保存。「快速记录」的「交给谁」在批准智能体后变为 我自己 / cindy / 待领取 三项。
+
+RI-3：
+
+| 步骤 | 结果 | 证据 |
+|---|---|---|
+| 快速记录创建交给 Cindy 的事项；`tasks next --wait` 领取 | 通过 | 先启动 `tasks next --wait 300 --resume-template cindy --session-id <会话ID>` 阻塞等待，再用快速记录选「待领取」创建「RI-3 Cindy 完整流程测试（无敏感信息）」；阻塞的 next 立即领到：`TASK=task_006`、`CURSOR=52`、`LEASE=…`、`state=in_progress round=1`；App「进行中 1」 |
+| `tasks get` / `plan` / `progress` | 通过 | get 返回 origin=manual、held_by_me=true；plan 3 步；`progress --step 0` |
+| `tasks ask` + 后台 `tasks wait --after`，App 回答「继续」 | 通过 | ask 后 `state=waiting_input`、`CURSOR=55`；App 详情显示「等待输入 · cindy」，「继续回答」面板（「cindy 在问：…」、快捷填充「继续」「停止」、「取消」「发送给 cindy」）；点「发送给 cindy」先弹「发送给 cindy？」确认框，再「发送」；后台 wait 返回 `reason=answered`、`answer: 继续`、`CURSOR=56`，状态回到 in_progress |
+| 写成果文档并 `tasks submit --artifact`；App 详情与预览 | 通过 | 提交后 `state=awaiting_review`、`CURSOR=62`；详情显示「等待验收 · cindy」、成果说明、文件「RI-3-成果.md 489 B」、时间线；「打开成果」打开「成果预览」面板：说明、文件、「用默认应用打开」、内嵌预览区（AX 暴露出渲染后的 Markdown 文本，开头「# RI-3 成果文档（第一轮）」）、「回到 cindy 修改」「关闭」「标记完成」 |
+| UI 打回，智能体收到 rejected 后重新领取并返工 | 通过 | 「打回修改」面板填「RI-3 返工意见：请在文档中补充「验证步骤」一节…」直接发回（无确认框）；后台 wait 返回 `reason=rejected`、`state=pending round=2`、`held_by_me=false`，带 `rework_feedback` 与 `previous_submission round=1`（含文件 489 bytes）；App 显示「等待外部智能体领取」「等待 cindy 返工（第 2 轮），也可以改派给其他智能体」；`tasks next --wait 60` 重新领到 `round=2`、新租约、`CURSOR=64`，`tasks get` 能读到返工意见和上一轮提交；补充文档后重新 plan / progress / submit，`CURSOR=71`；详情显示「轮次 第 2 轮」、时间线「cindy 领取返工（第 2 轮）」 |
+| UI 验收 | 通过 | 「标记完成」直接执行；wait 返回 `reason=accepted`、`state=done round=2`；`tasks get` 为 done，`tasks list --scope mine` 为空；「需要你」回到 1；已闭环列表显示「RI-3 Cindy 完整流程测试（无敏感信息）」「cindy · 完成于 今天 00:06」。验收只经 UI，智能体没有任何闭环命令 |
+| 「回到 Cindy」与确认框层 Esc | 通过（在 RI-6 的进行中事项上测） | 进行中事项详情有「回到 cindy」按钮；点击弹出确认框：链接 `cindy://session/<会话ID>`、复选框「以后不再询问」、「取消」「打开」。Esc 只关确认框，详情保留，焦点回到「回到 cindy」。会话 ID 用的是本 Worker 的 Cindy 会话 ID，真实可得。另外「发送给 cindy？」确认框上 Esc 也只关确认框，「继续回答」面板与已输入文字保留 |
+
+RI-6：
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| 布置交付型任务并 `tasks track` 自登记 | 通过 | `tasks track --title "写一份 RI-6 文档（自登记测试，无敏感信息）" --summary … --resume-template cindy --session-id …` 输出 `TASK=task_007`、`LEASE=…`、`state=in_progress round=1`，`untrusted_fields=title,summary`；App「进行中」出现该行（默认收起），图标计数不含进行中 |
+| 出现在进行中并提交 | 通过 | 展开行显示进度条、步骤清单「写文档」「提交」、进度文字「正在写 RI-6 文档」，meta「cindy · 写文档 · 刚刚更新」；plan / progress 后 `tasks submit --artifact RI-6-文档.md` → `awaiting_review`、`CURSOR=81`；行 meta「等待验收 · cindy · cindy 自登记 · 刚刚」，文件 1002 B；UI「标记完成」→ wait `reason=accepted`、`state=done` |
+| 纯问答不登记 | 通过 | 在回环之外记录一次纯问答，不调用 track；`tasks list --scope mine` 仍只有 task_007 |
+
+未做：RI-3 的 Claude Code / Codex 轮次（RI-4 / RI-5）；「回到 Cindy」的「打开」按钮未点（会拉起另一个 Cindy 会话，不属于本轮）；沙箱放行（本 Worker 不在沙箱里）。
+
+方法说明：本轮 Popover 内的操作全部用 Accessibility API（`AXPress`、按 pid 投递键盘事件）完成，设置窗口的「同意」用 cua-driver `element_token`；`tasks next` / `tasks wait` 的阻塞语义靠后台进程 + 轮询输出核对。AX 打开面板 / 确认框后的第一次 HID 级 Esc 仍会出现「不生效」的现象（3.1 已记录），Esc 的核对按 pid 投递为准。
 
 ## 4. 残余风险
 
