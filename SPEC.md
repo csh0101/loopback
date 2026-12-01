@@ -1,6 +1,6 @@
 # 回环（Loopback）规格说明
 
-Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-024）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
+Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-025）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
 
 Purpose: 定义「回环」：一个 macOS 菜单栏应用加一个本机常驻任务服务，专门管理“还没闭环的事”。它把消息来源里的事情变成事项，供外部智能体通过命令行领取、执行、提问和提交成果；只有用户验收后，事项才算闭环。
 
@@ -1006,8 +1006,8 @@ Skill 正文 MUST 包含以下内容，评审时逐条核对（CR-2）：
 | `template` | App 实际执行 | 校验 |
 |---|---|---|
 | `cindy` | 打开 Cindy 会话链接，格式由 Cindy 决定（O-4） | `session_id` 匹配 `^[A-Za-z0-9._:-]{1,128}$` |
-| `claude-code` | 在「终端」里执行 `cd -- <cwd> && exec claude --resume <session_id>` | 同上；`cwd` 必须是已存在的绝对路径目录，不含控制字符 |
-| `codex` | 在「终端」里执行 `cd -- <cwd> && exec codex resume <session_id>` | 同上 |
+| `claude-code` | 在「终端」里执行 `cd -- <cwd> && exec claude --resume <session_id>` | 同上，且首字符不得为 `-`；`cwd` 必须是已存在的绝对路径目录，不含控制字符 |
+| `codex` | 在「终端」里执行 `cd -- <cwd> && exec codex resume <session_id>` | 同上，且首字符不得为 `-` |
 
 - 校验在 `tasks.claim` 和 `tasks.track` 时都要做，不通过返回 `BAD_REQUEST`（field=`resume`）。
 - App 打开终端的方式：
@@ -2073,7 +2073,7 @@ loop:
 - X-01：断线重连后补齐：按群的水位、上界、分页、上限与提示文案；实时事件与补齐并发时不漏不重；服务在“建事项”和“推进水位”之间崩溃后恢复正确。
 - X-02：鉴权错误产生提醒，恢复后自动解决；`secret_unavailable` 的文案不同。
 - X-03：回复来源：参数正确（话题回复）；幂等键等于 `request_id`；超时得到 `SEND_OUTCOME_UNKNOWN` 且不自动重发；明确失败得到 `SEND_FAILED`；服务重启后 `pending` 变为 `unknown`；`<at user_id="all">` 不会触发提及。
-- X-04：App Secret、token、租约、配对码、回答、打回意见、回复正文都不出现在数据库、日志、导出文件里（全文检索）。
+- X-04：App Secret、token、租约、配对码、重新发放码都不出现在数据库、日志、导出文件里；回复正文只在 Outbound 保存哈希，不写日志或导出。回答与打回意见按 §4、§13 的定义可以持久化并导出，但 MUST NOT 写进服务日志（全文检索，AM-025）。
 - X-05：SDK 日志经脱敏适配器后不含事件载荷。
 
 ### 19.8 Persistence, Retention, Export（§13）
