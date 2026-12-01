@@ -54,11 +54,14 @@ func notifyHandleAck(ctx context.Context, env *Env, tx store.WriteTx, p *protoco
 	return &protocol.MutationResult{}, nil
 }
 
-// notifyUIConnected 是订阅（P13 subscribe.go）在 UI 订阅成为最新的 notify 推送目标、且 snapshot.end 发出之后调用的接缝：
-// 汇总离开期间的通知（§12.4、§18.12）。失败只影响这次补推，不影响订阅本身；意图保持原状，下次连上时再判断。
-func notifyUIConnected(ctx context.Context, env *Env) error {
+// notifyUIConnected 在 snapshot.end 发出后切换推送目标，再汇总离开期间的通知（§12.4）。
+// activate 在策略的投递锁内运行，返回前释放订阅表锁。
+func notifyUIConnected(ctx context.Context, env *Env, activate func() bool) error {
 	if env == nil || env.Services == nil || env.Services.Notify == nil {
+		if activate != nil {
+			activate()
+		}
 		return nil
 	}
-	return env.Services.Notify.OnUIConnect(ctx)
+	return env.Services.Notify.ActivateUI(ctx, activate)
 }

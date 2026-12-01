@@ -69,7 +69,7 @@ func (p *Policy) Ack(ctx context.Context, tx store.WriteTx, ids []string) error 
 
 // OnUIConnect 在 UI 订阅建立后调用：汇总离开期间的 pending/超时 pushed 意图（§12.4）。
 func (p *Policy) OnUIConnect(ctx context.Context) error {
-	return p.onUIConnect(ctx)
+	return p.ActivateUI(ctx, nil)
 }
 
 // Tick 由计时器每个周期调用：免打扰结束汇总、合并摘要到点（§12.3、§18.7）。

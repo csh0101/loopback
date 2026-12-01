@@ -32,8 +32,6 @@ const (
 
 	// maxQueuedBatches 是推送队列的上限；溢出时丢弃最旧的批次，那些意图保持 pending，App 下次连上时汇总（§12.4）。
 	maxQueuedBatches = 1024
-	// maxStampShift 是给汇总挑选唯一时刻时最多后移的毫秒数。
-	maxStampShift = 64
 )
 
 // pushBatch 是一次提交里新出现的待推送意图（§18.10 after commit）。cursor 是该事务的 event_cursor，作为意图的 seq。
@@ -214,21 +212,29 @@ func (p *Policy) deliverLocked(ctx context.Context, b pushBatch) error {
 	if len(due) == 0 {
 		return nil
 	}
-	if set.dnd().contains(p.now(), p.location()) {
-		// 登记之后才进入免打扰：不投递，免打扰结束时汇总（§12.3）。
-		return p.holdForDND(ctx, due)
-	}
 	var sent []*store.NotifyIntent
-	for _, n := range due {
+	var held []*store.NotifyIntent
+	window := set.dnd()
+	loc := p.location()
+	for i, n := range due {
+		if window.contains(p.now(), loc) {
+			held = due[i:]
+			break
+		}
 		if !pu.PushNotify(toNotify(n), b.cursor) {
 			break // 没有 UI 订阅：保持 pending（§12.4）
 		}
 		sent = append(sent, n)
 	}
-	if len(sent) == 0 {
-		return nil
+	if len(sent) > 0 {
+		if err := p.mark(ctx, sent, store.IntentPushed, true); err != nil {
+			return err
+		}
 	}
-	return p.mark(ctx, sent, store.IntentPushed, true)
+	if len(held) > 0 {
+		return p.holdForDND(ctx, held)
+	}
+	return nil
 }
 
 // mark 另起写事务，把仍为 pending 的意图改为 to（§18.10 mark pushed）。pushed 时记录推送时刻。
@@ -257,6 +263,10 @@ func (p *Policy) mark(ctx context.Context, ns []*store.NotifyIntent, to store.In
 			cur.PushedAt = nil
 			if pushed {
 				t := at
+				if cur.Category == protocol.NotifySummary {
+					// Coverage uses CreatedAt. Start the summary's ack timeout at delivery.
+					t = p.now()
+				}
 				cur.PushedAt = &t
 			}
 			if err := tx.UpdateNotifyIntent(cur); err != nil {
@@ -356,7 +366,7 @@ func (p *Policy) ack(_ context.Context, tx store.WriteTx, ids []string) error {
 			return err
 		}
 		switch n.State {
-		case store.IntentAcked, store.IntentHeldDND, store.IntentHeldDigest:
+		case store.IntentAcked, store.IntentDropped, store.IntentHeldDND, store.IntentHeldDigest:
 			continue // 被扣住的意图从没送到 App，不能被确认
 		}
 		n.State = store.IntentAcked
@@ -394,9 +404,14 @@ func coveredBy(m, s *store.NotifyIntent) bool {
 
 // ---- App 连上后的汇总（§12.4） ----
 
-func (p *Policy) onUIConnect(ctx context.Context) error {
+// ActivateUI publishes a ready subscription under the delivery lock. A subscription
+// superseded while taking its snapshot returns false and skips reconciliation.
+func (p *Policy) ActivateUI(ctx context.Context, activate func() bool) error {
 	p.deliverMu.Lock()
 	defer p.deliverMu.Unlock()
+	if activate != nil && !activate() {
+		return nil
+	}
 	var ids []string
 	c, err := p.core.Write(ctx, func(tx store.WriteTx) error {
 		var changed bool
@@ -558,7 +573,9 @@ func (p *Policy) tickDigest(tx store.WriteTx, set settings, now time.Time, loc *
 			return err
 		}
 		if ok {
-			return sched.Advance(tx, now)
+			if err := sched.Advance(tx, now); err != nil {
+				return err
+			}
 		}
 	}
 	due, repair, err := sched.Due(tx, now)
@@ -597,7 +614,7 @@ func (p *Policy) tickDigest(tx store.WriteTx, set settings, now time.Time, loc *
 	if err != nil || len(held) == 0 {
 		return err
 	}
-	merge := inDND
+	merge := inDND || set.dnd().contains(slot, loc)
 	if !merge {
 		dnd, err := tx.ListNotifyIntents(store.NotifyQuery{States: []store.IntentState{store.IntentHeldDND}, Limit: 1})
 		if err != nil {
@@ -711,7 +728,7 @@ func (p *Policy) summarize(tx store.WriteTx, kind string, now time.Time, rel []*
 	if s.ID, err = p.newID(at); err != nil {
 		return nil, err
 	}
-	for i := 0; i < maxStampShift; i++ {
+	for i := 0; ; i++ {
 		s.CollapseKey = summaryKey(kind, at.Add(time.Duration(i)*time.Millisecond))
 		ok, err := tx.InsertNotifyIntent(s)
 		if err != nil {
@@ -721,7 +738,6 @@ func (p *Policy) summarize(tx store.WriteTx, kind string, now time.Time, rel []*
 			return s, cover(tx, rel, s)
 		}
 	}
-	return nil, fmt.Errorf("notify: 汇总 %s 的 collapse_key 冲突", kind)
 }
 
 func summaryKey(kind string, at time.Time) string {
@@ -756,13 +772,13 @@ func setState(tx store.WriteTx, n *store.NotifyIntent, st store.IntentState, pus
 // freeStamp 返回不早于 now、且与现存汇总的创建时刻和已推送意图的推送时刻都不相同的毫秒时刻，
 // 保证“汇总覆盖哪些意图”可以按时刻唯一判断（见 coveredBy）。
 func freeStamp(tx store.ReadTx, now time.Time) (time.Time, error) {
-	live, err := tx.ListNotifyIntents(store.NotifyQuery{States: []store.IntentState{store.IntentPending, store.IntentPushed}})
+	live, err := tx.ListNotifyIntents(store.NotifyQuery{})
 	if err != nil {
 		return time.Time{}, err
 	}
 	used := map[int64]bool{}
 	for _, n := range live {
-		if n.PushedAt != nil {
+		if n.State == store.IntentPushed && n.PushedAt != nil {
 			used[n.PushedAt.UnixMilli()] = true
 		}
 		if n.Category == protocol.NotifySummary {

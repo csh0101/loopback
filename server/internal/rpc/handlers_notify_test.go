@@ -12,6 +12,7 @@ import (
 	"github.com/csh0101/loopback/server/internal/config"
 	"github.com/csh0101/loopback/server/internal/core"
 	"github.com/csh0101/loopback/server/internal/notify"
+	"github.com/csh0101/loopback/server/internal/platform"
 	"github.com/csh0101/loopback/server/internal/protocol"
 	"github.com/csh0101/loopback/server/internal/store"
 )
@@ -164,13 +165,106 @@ func TestNotifyAck_Handler(t *testing.T) {
 // notifyUIConnected 是订阅建立后的接缝：没有注入策略时什么都不做；有策略时执行离开期间汇总（§12.4）。
 func TestNotifyAck_UIConnectedSeam(t *testing.T) {
 	e := newNotifyTestEnv(t)
-	if err := notifyUIConnected(e.ctx, nil); err != nil {
+	if err := notifyUIConnected(e.ctx, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := notifyUIConnected(e.ctx, &Env{}); err != nil {
+	if err := notifyUIConnected(e.ctx, &Env{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := notifyUIConnected(e.ctx, &Env{Services: &Services{Notify: e.pol}}); err != nil {
+	if err := notifyUIConnected(e.ctx, &Env{Services: &Services{Notify: e.pol}}, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNotifySubscriptionOfflineSummary(t *testing.T) {
+	e := newNotifyTestEnv(t)
+	e.pol.SetPusher(NotifyPusher(e.c))
+	e.c.AddCommitListener(e.pol)
+	ctx, cancel := context.WithCancel(e.ctx)
+	finished := make(chan error, 1)
+	go func() { finished <- e.pol.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-finished })
+
+	_, err := e.c.Write(ctx, func(tx store.WriteTx) error {
+		for _, name := range []string{"alpha", "beta"} {
+			id := "cli_" + name
+			if err := tx.InsertClient(&store.Client{ID: id, Kind: protocol.ClientAgent, Name: name,
+				DisplayName: name, Letter: name[:1], State: protocol.ClientPending, TokenHash: id,
+				CredentialGen: 1, CreatedAt: e.c.Clock.Now()}); err != nil {
+				return err
+			}
+			if _, err := e.c.Transitions.RaiseAlert(ctx, tx, core.AlertSpec{Code: protocol.AlertClientApproval,
+				SubjectID: id, Title: name + " 请求接入"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sock := filepath.Join(shortSockDir(t), "s.sock")
+	e.cfg.Paths.Socket = sock
+	peers := &fakePeers{uid: platform.SelfUID(), pid: appPID, bundles: map[int32]string{appPID: config.UIBundleIDDefault}}
+	srv, err := NewServer(Options{Core: e.c, Config: e.cfg, Peers: peers, Services: &Services{Notify: e.pol},
+		ReadUIToken: func() (string, error) { return uiToken, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := Listen(sock, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ctx, ln) }()
+	t.Cleanup(func() { srv.Shutdown(e.ctx); <-done })
+	streams := &p13Env{sock: sock, st: e.st, ctx: e.ctx, t: t, clk: e.c.Clock.(*core.FakeClock)}
+	_, reader := streams.subscribeConn(t)
+	model := readSnapshot(t, reader, core.MaxOutLineBytes)
+	for {
+		ev := decodeEvent(t, reader.next(t, 5*time.Second))
+		if ev.Event != protocol.EventNotify {
+			continue
+		}
+		var data protocol.NotifyData
+		if err := json.Unmarshal(ev.Data, &data); err != nil {
+			t.Fatal(err)
+		}
+		if ev.Seq <= model.rev || data.Notify.Title != "离开期间：2 件事项需要你" || data.Notify.Category != protocol.NotifySummary {
+			t.Fatalf("unexpected post-snapshot notification: %+v, snapshot rev %d", ev, model.rev)
+		}
+		break
+	}
+
+	// A new snapshot supersedes this stream. A marker on both connections
+	// bounds the observation, without sleeps or negative read timeouts.
+	at := e.c.Clock.Now().Add(-notify.AckTimeout)
+	streams.write(func(tx store.WriteTx) error {
+		_, err := tx.InsertNotifyIntent(&store.NotifyIntent{ID: "stale", Category: protocol.NotifyApproval,
+			CollapseKey: "approval:stale", Title: "重试", State: store.IntentPushed, CreatedAt: at, PushedAt: &at})
+		return err
+	})
+	_, latest := streams.subscribeConn(t)
+	fresh := readSnapshot(t, latest, core.MaxOutLineBytes)
+	for {
+		ev := decodeEvent(t, latest.next(t, 5*time.Second))
+		if ev.Event != protocol.EventNotify {
+			continue
+		}
+		var data protocol.NotifyData
+		mustDecode(t, ev.Data, &data)
+		if data.Notify.ID != "stale" || ev.Seq <= fresh.rev {
+			t.Fatalf("unexpected retry %+v", ev)
+		}
+		break
+	}
+	if !NotifyPusher(e.c).PushNotify(protocol.Notify{ID: "probe", Category: protocol.NotifyApproval, Title: "live"}, fresh.rev-1) {
+		t.Fatal("newest subscription rejected notification")
+	}
+	streams.drainToMarker(t, reader, model)
+	streams.drainToMarker(t, latest, fresh)
+	if len(model.notifies) != 0 || len(fresh.notifies) != 1 || fresh.notifies[0].ID != "probe" {
+		t.Fatalf("additional notifications on old/new subscription: %v / %v", model.notifies, fresh.notifies)
 	}
 }

@@ -123,3 +123,70 @@ func p11Cursor(e *p11Env) int64 {
 	e.read(func(tx store.ReadTx) error { cur = tx.Cursor(); return nil })
 	return cur
 }
+
+func TestNotifyLateAckAfterSummaryReplacement(t *testing.T) {
+	e := newP11Env(t, p11Local(0, 10, 0, 0))
+	for _, key := range []string{"review:a", "review:b"} {
+		seq := e.newItem(protocol.StateAwaitingReview, key)
+		e.intent(protocol.NotifyReview, seq, key, key)
+	}
+	e.connect()
+	first := e.pu.take()[0].n.ID
+	e.at(p11Local(0, 10, 1, 0))
+	e.connect()
+	replacements := e.pu.take()
+	if len(replacements) != 1 || replacements[0].n.ID == first {
+		t.Fatalf("at ack timeout got %+v", replacements)
+	}
+	e.ack(first)
+	if e.summaries()[0].State != store.IntentDropped || e.state("review:a") != store.IntentPushed {
+		t.Fatal("late ack changed superseded summary or its former members")
+	}
+	e.ack(replacements[0].n.ID)
+	if e.state("review:a") != store.IntentAcked || e.state("review:b") != store.IntentAcked {
+		t.Fatal("replacement ack did not settle its members")
+	}
+}
+
+func TestNotifyDigestMissedQuietSlot(t *testing.T) {
+	e := newP11Env(t, p11Local(0, 21, 50, 0))
+	e.pu.setOnline(true)
+	e.set(protocol.SettingNotifyDigestFreq, DigestHourly)
+	e.set(protocol.SettingNotifyDigest, true)
+	e.tick()
+	seq := e.newItem(protocol.StateAwaitingReview, "合同")
+	e.intent(protocol.NotifyReview, seq, "review:a", "验收")
+	e.at(p11Local(1, 8, 1, 0))
+	e.tick()
+	if got := p11Titles(e.pu.take()); !slices.Equal(got, []string{"免打扰期间：1 件事项需要你"}) {
+		t.Fatalf("after sleeping through DND got %v", got)
+	}
+}
+
+func TestNotifyDisableDigestWithFrequencyChange(t *testing.T) {
+	e := newP11Env(t, p11Local(0, 10, 0, 0))
+	e.pu.setOnline(true)
+	e.set(protocol.SettingNotifyDigest, true)
+	e.tick()
+	seq := e.newItem(protocol.StateAwaitingReview, "成果")
+	e.intent(protocol.NotifyReview, seq, "review:1", "成果等待验收")
+	e.set(protocol.SettingNotifyDigestFreq, DigestHourly)
+	e.set(protocol.SettingNotifyDigest, false)
+	e.tick()
+	if got := p11Titles(e.pu.take()); !slices.Equal(got, []string{"1 件成果等待验收"}) {
+		t.Fatalf("first tick after disabling digest got %v", got)
+	}
+}
+
+func TestNotifyQueueOverflowRetainsNewestBatches(t *testing.T) {
+	p := New(nil)
+	for cursor := int64(1); cursor <= maxQueuedBatches+1; cursor++ {
+		p.OnCommit(store.Commit{Cursor: cursor, Changes: store.ChangeSet{Notifies: []string{"intent"}}})
+	}
+	if len(p.queue) != maxQueuedBatches {
+		t.Fatalf("queue length %d", len(p.queue))
+	}
+	if p.queue[0].cursor != 2 || p.queue[maxQueuedBatches-1].cursor != maxQueuedBatches+1 {
+		t.Fatalf("unexpected retained cursors %d..%d", p.queue[0].cursor, p.queue[maxQueuedBatches-1].cursor)
+	}
+}
