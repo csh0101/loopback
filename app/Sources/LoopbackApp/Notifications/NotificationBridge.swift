@@ -1,8 +1,69 @@
-import Foundation
+import AppKit
+import LoopbackClient
 
-/// 占位（主控创建，P20 实现并保留签名）：把 `model.notifications` 投递为系统通知，并调用
-/// `client.acknowledge(ids:)`（§12.1、§12.4）。外壳（P17）在连接启动后调用一次 `start`。
+/// 把 `model.notifications` 投递为系统通知并 ack（§12.1、§12.4）。外壳（P17）在连接启动后调用一次 `start`，
+/// 签名冻结（AM-023）。
+///
+/// 这里只做接线：创建投递器、权限状态、点击路由和屏幕提示条浮层，并把它们留在 `NotificationRuntime.shared`。
+/// 全部系统边界都在 `NotificationCenterClient` 之后；测试用替身，不经过这里，不弹真实通知。
 @MainActor
 enum NotificationBridge {
-    static func start(env: AppEnvironment) {}
+    static func start(env: AppEnvironment) {
+        let runtime = NotificationRuntime.shared
+        guard runtime.delivery == nil else { return }
+        let status = NotificationPermissionStatus.shared
+        let live = LiveNotificationCenterClient.makeAvailable()
+        let center: any NotificationCenterClient = live ?? NotificationUnavailableCenter()
+        let delivery = NotificationDelivery(
+            center: center,
+            acknowledge: { ids in try await env.client.acknowledge(ids: ids) },
+            open: { target in NotificationClickRouter.open(target, env: env) },
+            status: status
+        )
+        center.onResponse = { response in delivery.handle(response) }
+        status.openSystemSettings = { NotificationSystemSettings.open() }
+        status.refresh = { await delivery.refreshAuthorization() }
+        delivery.observe(env.model)
+        let overlay = NotificationToastOverlayController(env: env)
+        overlay.start()
+        runtime.delivery = delivery
+        runtime.overlay = overlay
+        runtime.activationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                                                             object: nil, queue: .main) { _ in
+            Task { @MainActor in await delivery.applicationDidBecomeActive() }
+        }
+        delivery.start(requestAuthorization: live != nil)
+    }
+}
+
+/// 持有 P20 的运行时对象，保证外壳调用一次 `NotificationBridge.start` 之后它们一直活着；也供诊断读取。
+@MainActor
+final class NotificationRuntime {
+    static let shared = NotificationRuntime()
+    var delivery: NotificationDelivery?
+    var overlay: NotificationToastOverlayController?
+    var activationObserver: NSObjectProtocol?
+}
+
+/// 通知点击后打开对应事项（§12.1「用户点击通知时打开对应事项的详情页」）。
+///
+/// 只用 AM-031 的现有接缝：`env.toastAction(.view(id))` 让 Popover 进入该事项的详情，设置窗口开着时
+/// 先关掉它（外壳随后按 §11.9 重新打开 Popover）。两个窗口都没开时，现有接缝没有办法让 Popover 出现
+/// （没有 `openPopover`），已作为变更申请提出；接缝落地后只需在 `.item` 分支多调一次。
+@MainActor
+enum NotificationClickRouter {
+    static var activateApp: @MainActor () -> Void = { NSApp.activate(ignoringOtherApps: true) }
+
+    static func open(_ target: NotificationClickTarget, env: AppEnvironment) {
+        switch target {
+        case .item(let id):
+            activateApp()
+            Task { await env.toastAction(.view(id)) }
+        case .settings:
+            activateApp()
+            env.openSettings(.notifications, nil)
+        case .none:
+            break
+        }
+    }
 }
