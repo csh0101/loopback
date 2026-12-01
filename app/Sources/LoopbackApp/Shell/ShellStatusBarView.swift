@@ -1,10 +1,31 @@
 import SwiftUI
 
-/// 占位（主控创建，P17 实现并保留签名）：Popover 底部 30pt 的状态栏——左侧归档按钮、右侧警告图标
-/// （§11.2）。`openArchive` 由 P18 传入，用来切到「已闭环事项」。P18 把它放在 Popover 最下方。
+/// §11.2. Archive and settings shortcuts in the 30-point footer.
 struct ShellStatusBarView: View {
     let env: AppEnvironment
     let openArchive: () -> Void
 
-    var body: some View { EmptyView() }
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack {
+                Button(action: openArchive) { Image(systemName: "tray") }
+                    .accessibilityLabel("已闭环事项").help("已闭环事项")
+                Spacer()
+                if env.model.connection.isConnected {
+                    let warnings = StatusBarPresentation.warnings(serviceAccepting: env.model.service?.accepting,
+                        sources: env.model.sources.map { SourceHealth($0, since: ShellRuntime.shared.disconnectedSince[$0.id]) }, now: context.date)
+                    ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
+                        Button {
+                            env.openSettings(warning.settingsTarget == .agents ? .agents : .connectors)
+                        } label: { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange) }
+                        .accessibilityLabel(warning.label).help(warning.label)
+                    }
+                }
+            }
+            .buttonStyle(.borderless)
+            .padding(.horizontal, 8)
+        }
+        .frame(height: 30)
+        .overlay(alignment: .top) { Divider() }
+    }
 }
