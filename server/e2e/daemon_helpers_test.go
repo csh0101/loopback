@@ -86,6 +86,11 @@ func newDaemonDirs(t *testing.T) *daemonDirs {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		// LOOPBACK_E2E_KEEP_DATA=1：保留隔离目录（数据库、WAL、日志）供事后分析，不论测试是否通过。
+		if os.Getenv("LOOPBACK_E2E_KEEP_DATA") != "" {
+			t.Logf("LOOPBACK_E2E_KEEP_DATA：保留隔离目录 %s", base)
+			return
+		}
 		// 测试会把一些目录改成不可访问；删除前恢复权限。
 		_ = filepath.Walk(base, func(p string, info os.FileInfo, err error) error {
 			if err == nil && info.IsDir() {

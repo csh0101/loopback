@@ -395,3 +395,33 @@
 | 外壳的 Esc 监听 | 只接 Popover 窗口里的 Esc（keyCode 53），先调用 `popoverEscape`；返回 true 就吞掉事件，否则原样放行给响应链。外壳不再自己 `close`，也不依赖 SwiftUI 没有焦点时是否触发 `onExitCommand`。点击外部收起、「固定」时不收起仍由外壳负责（§11.2）。 |
 
 `PopoverNavigation.escape(pinned:)` 是唯一的逐层规则，外壳不另写状态判断。`popoverEscape` 弱引用控制器：同一环境再次创建 `PopoverController` 时后者的赋值覆盖前者，Esc 只走最新的控制器；控制器已释放时返回 false，外壳把事件放行给响应链。协议、Go 端与其他业务代码不改。测试：ShellTests 用离屏窗口构造 Esc 事件，证明监听把事件交给 `popoverEscape` 且外壳不自己收起，并验证生产接线（根列表经 `closePopover` 收起、固定时不收起）与新旧控制器替换、释放后的行为；PopoverTests 的 `escapeSequence` 经 `handleKey(.escape)` 走完确认框 → 面板 → 详情/归档 → 收起，并覆盖固定与「回到 X」确认框。真机回归由 P21 统一做。
+
+## 主控记录（AM-035，2026-12-01，RI-1 第二轮：D-RI1-1 未固定 Popover 在 Esc 退层后仍被关闭）
+
+真机复测（含 AM-034 的构建）：固定时详情 → 列表、面板关闭都正常；未固定时在详情、归档、快速记录面板按 Esc，导航退了一层，Popover 随即也关闭；根列表 Esc 收起正常。本轮在 Mac 上显示真实 Popover 并实际派发事件做了实验，查到三件事：
+
+1. `.transient` 的 NSPopover 自己会把到达 Popover 窗口的 Esc 当成关闭请求：Esc 没有被任何响应者消费时，`_NSPopoverWindow` 调用 `popoverShouldClose`，返回 true 就关闭。App 失活也走这条路。所以只要 Esc 落到窗口上，P18 退层之后 Popover 就会被关掉。
+2. AM-034 的本地监听本来能吞掉 Esc，但它可能不在。`close()` 之后关闭动画还没结束（`isShown` 仍为 true，约 0.5 秒）就再次 `show` 时，AppKit 会先补发上一次关闭的 `popoverDidClose`，再执行那次 show。旧实现在 `popoverDidClose` 里无条件拆监听并把 `isPopoverOpen` 置 false，于是 Popover 显示着却没有监听，Esc 直接进入窗口（第 1 条）。
+3. `PopoverRootView` 还保留着 `onExitCommand`，是第二条 Esc 入口。真实 run loop 下监听返回 nil 后事件不会再派发；但监听不在时，SwiftUI 这条会处理 Esc，窗口自身的那条也可能处理，两条路互不知情。一次按键只能有一条路。
+
+§11.2、§11.7 的条文不变，这里冻结由谁处理：
+
+| 接缝 | 冻结约定 |
+|---|---|
+| `ShellPopoverController` 的 `NSPopover.behavior` | 固定 `.applicationDefined`。NSPopover 不再自己处理 Esc、外部点击、App 失活；`popoverShouldClose` 删除。 |
+| 外部点击与失活 | 外壳安装本地监听（keyDown 与鼠标按下）和全局鼠标监听，并观察 `NSApplication.didResignActiveNotification`：鼠标按下落在 Popover 窗口之外，或 App 失活，且未固定，就 `close()`；事件照常派发（与 `.transient` 一致，第一次点击不会被吞）。「固定」时两者都不收起。 |
+| Esc 唯一入口 | 本地监听只接 Popover 窗口里的 Esc，调用 `popoverEscape`，返回 true 就吞掉。`PopoverRootView` 删除 `onExitCommand`，SwiftUI 响应链不再处理 Esc。即使 Esc 落到窗口（监听放行、控制器已释放），`.applicationDefined` 也保证不会关闭。 |
+| 监听生命周期 | `show()` 与 `popoverDidShow` 都安装监听（幂等）；`close()` 标记关闭中，期间再 `show` 记为重新打开；`popoverDidClose` 属于上一次关闭时不拆监听、不改 `isPopoverOpen`，下一轮 run loop 再确认是否真的已隐藏。 |
+| `applyPinned` | 保留给 `AppShell` 的 §11.2 接线，不再切换 behavior；「固定」只在收起时读取。P17 可在后续清理中删掉这个调用。 |
+
+测试：ShellTests 新增真实事件路径测试（套件 `ShellPopoverEventTests`，串行），用真实的 `ShellPopoverController` 与 `PopoverRootView` 显示 Popover，经 `NSApp.sendEvent` 派发 Esc 和鼠标事件，等待动画，断言 `isShown`、`isPopoverOpen`、监听是否安装、`popoverEscape` 与 `closePopover` 的调用次数。这套进程里监听返回 nil 后事件仍会派发到窗口（比真机 run loop 更严），所以「单次 Esc 只处理一次」是被真正执行过的。对 AM-034 的旧实现装回对应行为跑同一组测试：未固定退层、快速重新打开、监听放行三组失败，固定与外部点击两组通过，与真机现象一致。真机回归仍由 P21 统一做。
+
+### RI1 第二轮独立评审（2026-12-01，针对 c7c8899）
+
+实现本身没有发现问题：`.applicationDefined`、外部点击 / App 失活收起、「固定」不收、监听随 show / popoverDidShow 幂等安装、迟到的 `popoverDidClose` 不拆监听、`onExitCommand` 删除，逐项核对与变异验证都成立。评审改的是测试与两处表述：
+
+1. **AM-035 的测试会让 swift-testing 进程提前退出，`check.sh` 仍显示 ok。** 原测试用 `NSApp.postEvent` + `NSApp.nextEvent(matching: .any)` + `NSApp.sendEvent` 手动泵事件。只要某个测试派发过一次 Esc，它一结束进程就以 0 退出（`swift_task_asyncMainDrainQueue` → `exit(0)`，不是 AppKit 的 `terminate:`），后面的测试不再运行也没有 `Test run with …` 汇总行。基线复现：全量只有 `48 tests` 一条汇总，LoopbackApp 测试包（应为 104 个）没有汇总行，多个套件没有 `passed` 行；跳过这 5 个测试则汇总完整（99 tests / 8 suites）。最小化定位：两个只显示 Popover 的测试正常，两个各派发一次 Esc 的测试必现；直接 `NSApp.sendEvent` 构造好的事件（不 `postEvent`/`nextEvent`）就正常。修法：事件直接 `sendEvent`，等待改为 `Task.sleep` 让出主执行器（动画与 `popoverDidClose` 照常推进，`isShown` 变 false 的同一时刻监听已拆），每个测试结束前收起 Popover；全量 3/3 稳定通过，106 tests / 9 suites。
+2. **这组测试必须串行。** 外壳的本地监听和 `didResignActiveNotification` 是进程级的，并行时会互相收起对方的 Popover（复现：`isShown` 变 false、`stateAtStaleClose` 为 false）。放进单独的 `@Suite(…, .serialized)` 后 3/3 通过。
+3. **补了两个回归**：App 失活（Cmd-Tab、点其他 App）未固定收起、固定不收——测试进程里不能真的切 App，直接发 `didResignActiveNotification`；打开动画未结束就收起，之后不会残留「打开」状态与监听（AppKit 不会补发迟到的 `popoverDidShow`，已验证）。其他 App 里的点击走全局监听，进程内无法模拟（全局监听只收其他进程的事件，合成事件会真的点到用户桌面），这一条只做了代码核对。
+4. **变异验证**（装回旧行为跑同一组测试）：`.transient` + `popoverShouldClose` + `onExitCommand` 三件一起 → 未固定退层、快速重开、监听放行三组失败；只装回 `onExitCommand` → 同样三组失败（一次按键退两层，`closes` 多 1）；只装回 `.transient` + `popoverShouldClose` → 只有 `behavior == .applicationDefined` 断言失败；只装回旧的监听生命周期 → 只有快速重开失败；去掉鼠标按下处理与失活观察 → 外部点击与失活两组失败。
+5. **表述修正**：根因 1（`.transient` 把到达窗口的 Esc 当关闭请求）在测试进程里复现不了——这里 `NSApp.isActive` 为 false、Popover 窗口 `isKeyWindow` 为 false，`_NSPopoverWindow` 那条路走不到，所以「Esc 到达窗口也不关闭」在测试里只能证明当前实现没有这条路，证明不了旧实现有。这条根因以作者的 Mac 实验为准；`.applicationDefined` 本身是无害的保险，由 `behavior` 断言钉住。
