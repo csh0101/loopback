@@ -93,6 +93,8 @@ var resumeSpecs = []flagSpec{
 var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 
 // parseResume 组装 Resume（§8.3）。只做本地的格式检查，完整校验在服务端（BAD_REQUEST field=resume）。
+// claude-code、codex 的 --session-id 不能以 - 开头：App 把它作为参数传给 claude、codex，前导短横线会被
+// 当成选项。以 - 开头的值只能用 --session-id=… 传入，参数解析本身拦不住，所以这里必须拒绝。
 func parseResume(p *parsedArgs) (*protocol.Resume, error) {
 	tmpl, sid, cwd := p.str("--resume-template"), p.str("--session-id"), p.str("--cwd")
 	if !p.has("--resume-template") {
@@ -113,6 +115,9 @@ func parseResume(p *parsedArgs) (*protocol.Resume, error) {
 		return nil, cli.UsageError("--cwd 不允许控制字符")
 	}
 	if protocol.ResumeTemplate(tmpl) != protocol.ResumeCindy {
+		if strings.HasPrefix(sid, "-") {
+			return nil, cli.UsageError("claude-code、codex 的 --session-id 不能以 - 开头（会被当成命令行选项）")
+		}
 		if !filepath.IsAbs(cwd) {
 			return nil, cli.UsageError("--cwd 需要绝对目录路径")
 		}
