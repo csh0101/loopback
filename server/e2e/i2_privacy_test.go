@@ -3,8 +3,10 @@ package e2e
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,17 +41,98 @@ func i2Read(t *testing.T, path string) []byte {
 	return b
 }
 
-// i2AssertAbsent 断言 where（用 b 的内容表示）里没有 values 中任何一项的明文。
+// i2AssertAbsent 断言 where（用 b 的内容表示）里没有 values 中任何一项的明文（判法见 i2PlaintextHits）。
 func i2AssertAbsent(t *testing.T, where string, b []byte, values map[string]string) {
 	t.Helper()
 	for kind, want := range values {
 		if want == "" {
 			t.Fatalf("缺少用于检索的%s", kind)
 		}
-		if bytes.Contains(b, []byte(want)) {
-			t.Errorf("%s 里出现了%s的明文", where, kind)
+		for _, off := range i2PlaintextHits(b, want) {
+			t.Errorf("%s 里出现了%s的明文：%s", where, kind, i2HitContext(b, want, off))
 		}
 	}
+}
+
+// i2TokenChars 是可能紧贴在一个 6 位码前面的 ASCII 字符：字母、数字、小数点。
+const i2TokenChars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz."
+
+// i2SixDigitCode 报告 want 是否是协议规定的一次性码形态：恰好 6 位十进制数字（§6.3 重新发放码、§9.4 配对码）。
+func i2SixDigitCode(want string) bool {
+	if len(want) != 6 {
+		return false
+	}
+	for i := 0; i < len(want); i++ {
+		if want[i] < '0' || want[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// i2PlaintextHits 返回 want 以明文出现在 b 里的全部偏移。
+//
+// 不是 6 位码的秘密（token、租约、App Secret、回复正文及其摘录）每次出现都算：它们不可能偶然出现在 SHA-256 十六进制摘要或
+// 时间戳里，没有需要抑制的误报；若也按左邻过滤，紧贴在以字母、数字结尾的前一列后面就会漏报（如 clients 行里 token_hash
+// 紧跟 state='approved' 的 d）。
+//
+// 6 位码只在左邻（若有）不是字母、数字或小数点时才算。不能直接用 bytes.Contains：配对码与重新发放码是随机的 6 位数字，
+// 而数据库与 WAL 里合法地存着 SHA-256 十六进制摘要（token_hash、reissue_code_hash、lease_hash、params_sha256、text_sha256）
+// 和微秒精度的时间戳（pairing_windows）。每个 64 位十六进制串平均含 3.5 个纯数字的 6 位窗口，WAL 在 checkpoint 前还保留
+// 每一版页：TestE2E09Plaintext 读到的活动 WAL 一次实测有 87 个这样的窗口，逐字节子串检索对两个 6 位码的误报率约为
+// 87 × 2 × 10⁻⁶ ≈ 2 × 10⁻⁴/次。这些窗口的左邻只会是字母、数字或小数点：摘要内部的窗口左邻是十六进制字符，摘要开头的窗口
+// 左邻是前一列的末字符（如方法名 tasks.submit 的 t），小数部分的窗口左邻是小数点。
+//
+// 这条过滤的盲区：6 位码若是某一列值的开头、而前一列的最后一个字节是字母、数字或小数点，原始字节里就看不出来。
+// SQLite 记录的头部长度与串类型字节都在正文之前，正文里各列的值首尾相接，所以「独立 TEXT 列」的左邻不是串类型字节，
+// 而是前一列的末字节：credential_gen=1（串类型 9，无正文）的 clients 行里 reissue_code_hash 紧跟 token_hash 的最后一个
+// 十六进制字符；event_log.text 紧跟 at 的 'Z'。这些形态由 .dump 检索覆盖（SQL 引号包裹每个值）：TestE2E09Plaintext 在
+// 重新发放码仍在库里时与备份后各做一次。右邻不检查：下一列的字节紧随其后，可能以数字开头（例如过期时间）。
+// 代价是紧贴在字母、数字或小数点后面的码（如 "pair123456"、"00123456"）不会被识别，这些不是协议规定的 6 位码本身。
+func i2PlaintextHits(b []byte, want string) []int {
+	if want == "" {
+		return nil
+	}
+	filterByLeft := i2SixDigitCode(want)
+	var hits []int
+	for off := 0; ; {
+		i := bytes.Index(b[off:], []byte(want))
+		if i < 0 {
+			return hits
+		}
+		i += off
+		if !filterByLeft || i == 0 || strings.IndexByte(i2TokenChars, b[i-1]) < 0 {
+			hits = append(hits, i)
+		}
+		off = i + 1
+	}
+}
+
+// i2HitContext 描述 want 在 b 的 off 处的出现：前后各 32 字节的十六进制与可打印形式；
+// b 是 SQLite WAL 时再给出所属帧序号与页号（32 字节文件头，之后每帧 24 字节帧头加一页），便于对照 .dump 定位记录。
+func i2HitContext(b []byte, want string, off int) string {
+	lo, hi := max(off-32, 0), min(off+len(want)+32, len(b))
+	return fmt.Sprintf("offset=%d hex=%x bytes=%q%s", off, b[lo:hi], b[lo:hi], i2WALFrame(b, off))
+}
+
+// i2WALFrame 报告 WAL 文件偏移 off 所属的帧与页；b 不是 WAL 时返回空串。
+func i2WALFrame(b []byte, off int) string {
+	if len(b) < 32 || (!bytes.Equal(b[0:4], []byte{0x37, 0x7f, 0x06, 0x82}) && !bytes.Equal(b[0:4], []byte{0x37, 0x7f, 0x06, 0x83})) {
+		return ""
+	}
+	pageSize := int(binary.BigEndian.Uint32(b[8:12]))
+	if pageSize == 1 {
+		pageSize = 65536
+	}
+	if pageSize < 512 || off < 32 {
+		return " wal=header"
+	}
+	frame, in := (off-32)/(24+pageSize), (off-32)%(24+pageSize)
+	if in < 24 {
+		return fmt.Sprintf(" wal=frame#%d-header", frame)
+	}
+	start := 32 + frame*(24+pageSize)
+	return fmt.Sprintf(" wal=frame#%d page=%d page_offset=%d", frame, binary.BigEndian.Uint32(b[start:start+4]), in-24)
 }
 
 // TestE2E09Plaintext 是 §19 X-04 的全文检索（AM-025 口径，AM-027 门槛）：
@@ -69,6 +152,14 @@ func TestE2E09Plaintext(t *testing.T) {
 	old := s.credential("worker").Token
 	var code p.CodeResult
 	ui.mustOK("", p.MethodClientsReissue, p.ClientIDParams{MutationParams: p.MutationParams{RequestID: "i2-reissue"}, ClientID: a}, &code)
+	// 重新发放码只以哈希入库，用掉后 reissue_code_hash 即清空：它还在库里时做一次 SQL 检索，覆盖原始字节检索的盲区
+	// （credential_gen=1 时该列紧跟 token_hash 的十六进制末字符，见 i2PlaintextHits）。同一事务写入的活动记录必须在 .dump 里，
+	// 否则这次检索没有读到 WAL。
+	reissueDump := i2Query(s, filepath.Join(s.d.Data, "loopback.db"), ".dump")
+	if !bytes.Contains(reissueDump, []byte("已为 worker 生成重新发放凭据的码")) {
+		t.Fatal("重新发放码有效期间的 .dump 缺少同一事务写入的活动记录")
+	}
+	i2AssertAbsent(t, "重新发放码有效期间的数据库 SQL", reissueDump, map[string]string{"重新发放码": code.Code})
 	s.ctlJSON(nil, "--agent", "worker", "register", "--code", code.Code)
 	id := i2Assigned(ui, a, "隐私核验")
 	r := i2Next(s)
@@ -301,5 +392,79 @@ func TestE2E09Plaintext(t *testing.T) {
 		b := []byte(proc.stderr.String())
 		i2AssertAbsent(t, "服务进程输出", b, secrets)
 		i2AssertAbsent(t, "服务进程输出", b, private)
+	}
+}
+
+// TestE2E09PlaintextTokenRule 固定 i2PlaintextHits 的判法：SHA-256 十六进制摘要、微秒时间戳、更长整数里的 6 位数字串
+// 不算明文；JSON 字符串、句子里的数字照常算明文；不是 6 位码的秘密不按左邻过滤。SQLite 记录的样例取自
+// TestE2E09Plaintext 的 clients 与 event_log 行在 WAL 里的真实字节（头部长度与串类型字节在正文之前，各列值首尾相接）。
+func TestE2E09PlaintextTokenRule(t *testing.T) {
+	// 人造的 64 位十六进制摘要，含两个纯数字窗口（475674240、872607），形态同活动 WAL 里的 token_hash。
+	const digest = "a1466d66beff5325a4f67694f3dc5e1f475674240b0e2a872607c0482bc341f"
+	const token = "i2-FAKE-TOKEN-abcdefghijklmnopqrstuvw"
+	const dumpRow = "INSERT INTO clients VALUES('cli_X','agent','worker','worker','W','approved','" + digest + "',1,'123456','2026-12-01T15:23:52.530Z');"
+	const dumpEvent = "INSERT INTO event_log VALUES(7,'2026-12-01T15:13:52.530Z','123456 已生成');"
+	cases := []struct {
+		name string
+		b    string
+		want string
+		hits []int
+	}{
+		{"摘要内部的窗口", "approved" + digest + "2026-12-01T14:59:36.520Z", "475674", nil},
+		{"摘要内部的第二个窗口", "approved" + digest, "756742", nil},
+		{"摘要以码开头、前面是方法名", "tasks.submit475674240b0e2a872607c0482bc341e", "475674", nil},
+		{"摘要以码开头、前面不是字母数字（保守地报命中）", "\x00475674240b0e2a872607c0482bc341e", "475674", []int{1}},
+		{"微秒时间戳的小数部分", `\"2026-12-01T14:59:36.520982Z\",\"end\"`, "520982", nil},
+		{"更长整数的一部分", "00123456", "123456", nil},
+		{"紧贴字母的码（不是协议规定的 6 位码本身）", "pair123456", "123456", nil},
+		{"clients 行：credential_gen=2 的正文 0x02 之后是 reissue_code_hash", "approved" + digest + "\x021234562026-12-01T15:23:52.530Z", "123456", []int{len("approved"+digest) + 1}},
+		// 以下是原始字节检索的盲区（由 TestE2E09Plaintext 的两次 .dump 检索覆盖），固定下来以免被当成已经覆盖。
+		{"clients 行：credential_gen=1 无正文，reissue_code_hash 紧跟 token_hash 的十六进制末字符（盲区）", "approved" + digest + "1234562026-12-01T15:23:52.530Z", "123456", nil},
+		{"event_log 行：text 以码开头，紧跟 at 的 'Z'（盲区）", "2026-12-01T15:13:52.530Z123456 已生成", "123456", nil},
+		{".dump 里以 SQL 引号包裹的列值", dumpRow, "123456", []int{strings.Index(dumpRow, "'123456'") + 1}},
+		{".dump 里 text 以码开头", dumpEvent, "123456", []int{strings.Index(dumpEvent, "'123456") + 1}},
+		{"JSON 字符串", `{"code":"123456","cursor":7}`, "123456", []int{9}},
+		{"JSON 数字", `{"code":123456,"cursor":7}`, "123456", []int{8}},
+		{"句子里的数字", "配对码 123456，10 分钟内有效", "123456", []int{len("配对码 ")}},
+		{"文件开头", "123456 abc", "123456", []int{0}},
+		{"两处命中，第三处紧贴字母", "a 123456 b\n123456\tc123456", "123456", []int{2, 11}},
+		{"没有出现", "nothing here", "123456", nil},
+		// 不是 6 位码的秘密不按左邻过滤：它们不会偶然出现在摘要或时间戳里，而列值的首尾在记录里相接。
+		{"token 明文紧跟 state='approved'（clients 行的 token_hash）", "approved" + token, token, []int{len("approved")}},
+		{"token 明文紧跟摘要（credential_gen=1 之后的列）", digest + token, token, []int{len(digest)}},
+		{"长秘密：前面是引号", `{"app_secret":"i2-fake-app-secret-never-persist-1"}`, "i2-fake-app-secret-never-persist-1", []int{15}},
+		{"长秘密：前面是字母也报", "xi2-fake-app-secret-never-persist-1", "i2-fake-app-secret-never-persist-1", []int{1}},
+		{"5 位数字串不按 6 位码过滤", "x12345", "12345", []int{1}},
+	}
+	for _, c := range cases {
+		got := i2PlaintextHits([]byte(c.b), c.want)
+		if fmt.Sprint(got) != fmt.Sprint(c.hits) {
+			t.Errorf("%s：i2PlaintextHits(%q, %q) = %v，want %v", c.name, c.b, c.want, got, c.hits)
+		}
+	}
+	for want, six := range map[string]bool{"123456": true, "012345": true, "12345": false, "1234567": false, "12345a": false, "": false} {
+		if got := i2SixDigitCode(want); got != six {
+			t.Errorf("i2SixDigitCode(%q) = %v，want %v", want, got, six)
+		}
+	}
+	if hits := i2PlaintextHits([]byte("123456"), ""); len(hits) != 0 {
+		t.Errorf("空串不应有命中：%v", hits)
+	}
+
+	// 命中上下文：偏移、前后字节，以及 WAL 里的帧与页。
+	wal := make([]byte, 32+24+4096)
+	copy(wal[0:4], []byte{0x37, 0x7f, 0x06, 0x82})
+	binary.BigEndian.PutUint32(wal[8:12], 4096)
+	binary.BigEndian.PutUint32(wal[32:36], 36)
+	copy(wal[32+24+3796:], "1234562026-12-01")
+	hits := i2PlaintextHits(wal, "123456")
+	if len(hits) != 1 || hits[0] != 32+24+3796 {
+		t.Fatalf("WAL 页内的码应命中一次：%v", hits)
+	}
+	if ctx := i2HitContext(wal, "123456", hits[0]); !strings.Contains(ctx, "offset=3852") || !strings.Contains(ctx, "wal=frame#0 page=36 page_offset=3796") {
+		t.Errorf("命中上下文应含偏移与 WAL 帧页：%s", ctx)
+	}
+	if ctx := i2HitContext([]byte("x 123456 y"), "123456", 2); ctx != "offset=2 hex=78203132333435362079 bytes=\"x 123456 y\"" {
+		t.Errorf("非 WAL 的命中上下文：%s", ctx)
 	}
 }
