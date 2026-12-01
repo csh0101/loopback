@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"sort"
 	"sync"
@@ -599,10 +600,13 @@ func handleSubscribe(ctx context.Context, env *Env, _ *protocol.EmptyParams, sin
 	if err := sub.goLive(snap.Rev); err != nil {
 		return quietEnd(err)
 	}
-	h.setLatest(sub)
-	if env.Services != nil && env.Services.Notify != nil {
-		// 汇总离开期间的通知（§12.4）；失败不影响订阅本身。
-		_ = env.Services.Notify.OnUIConnect(ctx)
+	if err := notifyUIConnected(ctx, env, func() bool {
+		h.setLatest(sub)
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return h.latest == sub
+	}); err != nil {
+		slog.WarnContext(ctx, "订阅建立后补推通知失败", "err", err)
 	}
 	<-ctx.Done()
 	sub.mu.Lock()
