@@ -266,6 +266,44 @@ struct PopoverTests {
         }
     }
 
+    @Test("A-07 「回到 X」拒绝前导短横线的 session_id（AM-025）")
+    func resumeLeadingDash() {
+        // codex 与 claude-code 各拒绝一次：不弹确认框、不生成或打开 .command。
+        for template: ResumeTemplate in [.codex, .claudeCode] {
+            let item: ItemView = {
+                var item = Fixture.item(id: template.rawValue)
+                item.resume = Resume(template: template, sessionID: "-abc123", cwd: "/Users/O'Brien")
+                return item
+            }()
+            let c = controller([item])
+            let launches = system.launches, scriptCount = system.scripts.count
+            guard let resume = item.resume else { Issue.record("item 缺少 resume"); continue }
+            #expect(ResumeCommandBuilder.build(resume, directoryExists: { _ in true }) == .failure(.invalidSessionID))
+            c.startResume(item.id)
+            #expect(c.nav.confirm == nil)
+            #expect(c.toasts.current?.text == "无法回到 会话：会话信息无效或目录不存在")
+            #expect(system.launches == launches)
+            #expect(system.scripts.count == scriptCount)
+        }
+        // cindy 链接不受 shell 选项限制，前导短横线仍按模板生成。
+        var cindy = Fixture.item(id: "c")
+        cindy.resume = Resume(template: .cindy, sessionID: "-abc123")
+        guard let cindyResume = cindy.resume else { Issue.record("item 缺少 resume"); return }
+        if case .failure = ResumeCommandBuilder.build(cindyResume, directoryExists: { _ in true }) {
+            Issue.record("cindy 链接不应受前导短横线限制")
+        }
+        // 对照：合法 ID 仍按原模板工作。
+        for template: ResumeTemplate in [.codex, .claudeCode] {
+            let resume = Resume(template: template, sessionID: "abc123", cwd: "/Users/O'Brien")
+            guard case .success(let command) = ResumeCommandBuilder.build(resume, directoryExists: { _ in true }) else {
+                Issue.record("合法 ID 应正常生成命令")
+                continue
+            }
+            let tool = template == .codex ? "codex resume 'abc123'" : "claude --resume 'abc123'"
+            #expect(command.commandLine == #"cd -- '/Users/O'\''Brien' && exec "# + tool)
+        }
+    }
+
     @Test("A-08 成果从严采用打开策略")
     func artifacts() {
         var file = ArtifactMeta(id: "a", round: 1, name: "notes.txt", size: 10, sha256: "", uti: "public.plain-text", openPolicy: .preview, missing: false)
