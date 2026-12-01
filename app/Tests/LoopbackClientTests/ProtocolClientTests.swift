@@ -166,12 +166,12 @@ struct ProtocolClientTests {
         let client = await startClient(sandbox: sandbox, socketPath: server.socketPath, model: model)
         defer { Task { await client.stop() } }
 
-        #expect(await waitUntil { model.items.count == 3 })
+        // counts.changed 是同一事务里的另一帧，事项和计数都到齐再断言（P08 评审发现的偶发失败）。
+        #expect(await waitUntil { model.items.count == 3 && model.counts.need == 3 })
         #expect(model.items["task_001"] != nil)
         #expect(model.items["task_002"] != nil)
         #expect(model.items["task_003"] != nil)
         #expect(model.items["task_004"] == nil)
-        #expect(model.counts.need == 3)
         #expect(model.rev == 5)
     }
 

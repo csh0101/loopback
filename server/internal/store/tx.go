@@ -1830,6 +1830,9 @@ func (t *writeTx) AppendEventLog(at time.Time, text string) error {
 		text).Scan(&seq); err != nil {
 		return mapErr(err)
 	}
+	if _, err := t.q.ExecContext(t.ctx, `DELETE FROM event_log WHERE seq < (SELECT seq FROM event_log ORDER BY seq DESC LIMIT 1 OFFSET 499)`); err != nil {
+		return mapErr(err)
+	}
 	t.changes.Log = append(t.changes.Log, EventLogEntry{Seq: seq, At: at.UTC().Truncate(time.Millisecond), Text: text})
 	return nil
 }
