@@ -61,6 +61,13 @@
 | §6.3 注册前清理 | Register 新建之前，先把超过 TTL 的 pending 改为 expired | P12 |
 | §6.5.4 clients.remove | 也可用于 rejected、expired 的记录，移除后名字可重新注册；记录已是 removed 时返回 `INVALID_STATE` | P12 |
 | §6.3 clients.wait_approval | timeout_s 允许为 0，表示立即返回当前状态 | P12 |
+| §12.3、§12.4 汇总覆盖的意图 | 被汇总覆盖的意图记为 pushed，PushedAt 等于汇总的创建时刻；ack 汇总时一并确认；汇总未送达或超时时，被覆盖的意图重新判断 | P11 |
+| §12.3 关闭摘要 | 关闭摘要后，仍被合并的验收意图立即作为一条摘要投递 | P11 |
+| §12.3 摘要补做 | 持久化的下次摘要时间晚于“下一期之后的一期”时按补做处理（重新计算，不投递） | P11 |
+| §6.5.4 notify.ack | 一次最多 1000 个编号，每个 1–64 字节；未知或重复的编号忽略；held 状态的意图不能被 ack | P11 |
+| §12 意图编号 | `ntf_` 加 ULID | P11 |
+| §12.3、§12.4 汇总内容 | 免打扰汇总、离开期间汇总只涉及 1 件事项时带 item_id；正文最多列 3 个标题，用「、」分隔，超出加「等」 | P11 |
+| §12.4 推送队列 | OnCommit 只入队，队列最多 1024 批，溢出丢最旧的一批（那些意图保持 pending）；推送成功但标记 pushed 的写事务失败时，下次 App 连上会再投一次 | P11 |
 | §18.3 已提交待验收 | `awaiting_review` 的事项仍有 holder（I-2），对它 claim 返回 `TASK_ALREADY_CLAIMED`；`done` 才返回 `TASK_NOT_CLAIMABLE` | P07 |
 
 ## 3. 真机联调记录
