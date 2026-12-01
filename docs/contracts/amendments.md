@@ -259,3 +259,13 @@
 | P13 评审：客户端没有 updated_at | v1 保持现状 | 不新增迁移；按 P13 评审的近似排序（created_at、approved_at、last_seen_at、offline_since、已解决审批提醒的时间中最新的一个）。已登记到 IMPLEMENTATION.md。 |
 | P13 评审：订阅 hub 按 Core 全局登记、无法注销 | v1 保持现状 | 生产进程只有一个 Core；登记为残余风险。 |
 | AM-015 P13-1 loopbackd 接线 | 已处理 | `pol.SetPusher(rpc.NotifyPusher(c))`、`rpc.DataClearLogPurge = f.Purge`、`slog.SetDefault(l)`。保留期清理由计时器负责，启动时不另外调用。 |
+
+## 主控裁决（AM-020，2026-12-01，P12 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P12-1 重新发放码的明文会进幂等记录 | 同意 P12 的做法 | `clients.reissue`、`feishu.pairing_code` 不走 §5.6 幂等缓存：同一个 request_id 重放时，重新生成码并作废旧码（§5.6 补注）。`protocol.Methods` 的标记不改；处理函数不把 request_id 交给 Mutator，结果仍要带 cursor（P12 评审核对）。P16 的 pairing_code 用同一条规则。 |
+| P12-2 两个 pending 客户端显示名相同、先后都被同意 | 同意时再查一次 | 同意时若已有显示名相同（不区分大小写）的已批准客户端，返回 `BAD_REQUEST`（field=display_name）（§6.5.4 补注，交给 P12 评审）。 |
+| P12-3 T22 文案 | 同意 | 增加「接入请求已过期」「接入记录已移除」（§5.3 补注，交给 P12 评审）。 |
+| P12-4 登记实现取舍 | 已处理 | 八项已写入 `docs/IMPLEMENTATION.md` §2。 |
+| P12-5 移除命令行来源时没有调用 Sources.SetStatus | 后合并的一方核对 | P12 与 P14 谁后合并，谁的评审核对两者效果一致；如果 SetStatus 在 removed 时还有其他副作用，就改为调用 `c.Sources.SetStatus`。sources.remove 调用 Clients.Remove 时用 ui 或系统身份。 |

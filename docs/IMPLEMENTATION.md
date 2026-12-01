@@ -53,6 +53,14 @@
 | §6.5.1 tasks.wait | 不带 task_id 时，指派给本智能体且 round>1 的事项 reason 为 `rework`，其余为 `claimable`；`timeout_s` 缺省为 `rpc.wait_max_seconds`，且不超过它 | P07 |
 | §6.5.1 tasks.list | scope 缺省为 `claimable`；`mine` 按 seq 升序，`all` 按 seq 降序；最多 200 条 | P07 |
 | §6.3 阻塞中的请求 | 阻塞中的 claim 或 wait，在调用方客户端被移除或拒绝后返回 `UNAUTHENTICATED` | P07 |
+| §6.3 重新发放码 | 6 位码，CSPRNG 拒绝采样，只存哈希，10 分钟有效，只能用一次，新码作废旧码；同一个码错 5 次后作废，计数只在内存，服务重启后清零 | P12 |
+| §9.6 相似名 | 转小写、只保留字母和数字后相等，或编辑距离 ≤1（较短一方 ≥3 字符）、≤2（较短一方 ≥8 字符）；与已批准和 pending 的客户端都比较 | P12 |
+| §6.3 注册字段 | client_version 规范化后截断到 64 个码点；letter 缺省取 display_name 的首字符（字母转大写）；display_name 缺省等于 name | P12 |
+| §6.3 注册限流 | 同时 pending 满 10 个返回 `RATE_LIMITED`，retry_after_ms 为最早一条 pending 到期的剩余时间，至少 1 秒 | P12 |
+| §6.3 无效的重新发放码 | 按其余分支处理；名字仍被占用时返回 `CLIENT_NAME_TAKEN`，带 details.reason=reissue_code_invalid | P12 |
+| §6.3 注册前清理 | Register 新建之前，先把超过 TTL 的 pending 改为 expired | P12 |
+| §6.5.4 clients.remove | 也可用于 rejected、expired 的记录，移除后名字可重新注册；记录已是 removed 时返回 `INVALID_STATE` | P12 |
+| §6.3 clients.wait_approval | timeout_s 允许为 0，表示立即返回当前状态 | P12 |
 | §18.3 已提交待验收 | `awaiting_review` 的事项仍有 holder（I-2），对它 claim 返回 `TASK_ALREADY_CLAIMED`；`done` 才返回 `TASK_NOT_CLAIMABLE` | P07 |
 
 ## 3. 真机联调记录
