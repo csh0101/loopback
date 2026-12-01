@@ -26,12 +26,16 @@ import (
 // i2Deadline 是等待某个条件成立的上限（带期限的轮询或事件，不用固定 sleep）。
 const i2Deadline = 30 * time.Second
 
-// i2Config 是 I2 系统的 <data_dir>/config.toml：放宽限速（测试会轮询），缩小分块，让成果走多块上传。
+// i2BundleID 是测试用的 ui.bundle_id：假 App 的 Info.plist 与测试服务的配置都用它，不会与真正的 Loopback.app 混淆。
 const i2BundleID = "dev.loopback.i2-tests"
 
+// i2Config 是 I2 系统的 <data_dir>/config.toml：放宽限速（测试会轮询），缩小分块，让成果走多块上传；
+// 服务日志开到 debug，让每个成功的请求也写一行日志，X-04 的检索落在最详尽的日志上。
 const i2Config = `
 [ui]
 bundle_id = "` + i2BundleID + `"
+[log]
+level = "debug"
 [rpc]
 max_line_bytes = 65536
 [rate]
