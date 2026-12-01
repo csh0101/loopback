@@ -57,6 +57,7 @@ final class ShellPopoverController: NSObject, NSPopoverDelegate {
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         applyPinned(env.isPopoverPinned)
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        env.isPopoverOpen = popover.isShown
         if escapeMonitor == nil, popover.isShown {
             escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, event.keyCode == 53,
@@ -71,6 +72,7 @@ final class ShellPopoverController: NSObject, NSPopoverDelegate {
     func close() {
         guard popover.isShown else { return }
         popover.close()
+        env.isPopoverOpen = false
     }
 
     /// §11.2： 「固定」开启时，点击外部和 Esc 都不收起。
@@ -79,6 +81,7 @@ final class ShellPopoverController: NSObject, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
+        env.isPopoverOpen = false
         if let escapeMonitor {
             NSEvent.removeMonitor(escapeMonitor)
             self.escapeMonitor = nil

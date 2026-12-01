@@ -6,7 +6,7 @@ import LoopbackClient
 /// `AppEnvironment`; tests record them.
 struct PopoverHooks {
     var closePopover: @MainActor () -> Void = {}
-    var openSettings: @MainActor (SettingsSection) -> Void = { _ in }
+    var openSettings: @MainActor (SettingsSection, String?) -> Void = { _, _ in }
     var copyText: @MainActor (String) -> Void = { _ in }
     var openURL: @MainActor (URL) -> Void = { _ in }
     var isPinned: @MainActor () -> Bool = { false }
@@ -50,7 +50,7 @@ struct ArchiveState: Equatable {
 @Observable
 final class PopoverController {
     let model: LoopbackModel
-    let toasts = PopoverToastCenter()
+    let toasts: PopoverToastCenter
 
     var nav = PopoverNavigation()
     var archiveSelection: ItemID?
@@ -97,6 +97,7 @@ final class PopoverController {
     @ObservationIgnored var rowFadeDuration: Duration = .milliseconds(260)
 
     init(model: LoopbackModel,
+         toasts: PopoverToastCenter = PopoverToastCenter(),
          runner: PopoverCommandRunner,
          prefs: any PopoverPreferenceStore,
          resumeSystem: any ResumeSystem,
@@ -105,6 +106,7 @@ final class PopoverController {
          clock: @escaping @MainActor () -> Date = { Date() },
          calendar: Calendar = .current) {
         self.model = model
+        self.toasts = toasts
         self.runner = runner
         self.prefs = prefs
         self.resumeSystem = resumeSystem
@@ -168,7 +170,7 @@ final class PopoverController {
         toasts.show(pinned ? "已固定，点击外部不会收起" : "已取消固定")
     }
 
-    func openSettings() { focusRequest = .settings; hooks.openSettings(.connectors) }
+    func openSettings() { focusRequest = .settings; hooks.openSettings(.connectors, nil) }
 
     func openQuickRecord() {
         guard !isStale else { return }
@@ -308,7 +310,7 @@ final class PopoverController {
         case .reject: presentSheet(.reject(id), from: from)
         case .accept: Task { await accept(id, fadeOut: false) }
         case .wake: Task { await wake(id) }
-        case .goToConnectors, .reauthorize: hooks.openSettings(.connectors)
+        case .goToConnectors, .reauthorize: hooks.openSettings(.connectors, item.origin.sourceID)
         case .approveClient: nav.present(.approveClient(id))
         case .rejectClient: nav.present(.rejectClient(id))
         }
@@ -732,13 +734,14 @@ extension PopoverController {
     convenience init(env: AppEnvironment) {
         self.init(
             model: env.model,
+            toasts: env.toasts,
             runner: PopoverCommandRunner(sender: LiveCommandSender(client: env.client)),
             prefs: UserDefaultsPreferenceStore(),
             resumeSystem: LiveResumeSystem(),
             artifactSystem: LiveArtifactSystem(),
             hooks: PopoverHooks(
                 closePopover: { [weak env] in env?.closePopover() },
-                openSettings: { [weak env] section in env?.openSettings(section) },
+                openSettings: { [weak env] section, sourceID in env?.openSettings(section, sourceID) },
                 copyText: { text in
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
@@ -748,5 +751,17 @@ extension PopoverController {
                 setPinned: { [weak env] pinned in env?.isPopoverPinned = pinned }
             )
         )
+        env.toastAction = { [weak self, weak env] action in
+            guard let self else { return }
+            switch action {
+            case .none:
+                break
+            case .undo(let token):
+                await self.undo(token)
+            case .view(let id):
+                env?.closeSettings()
+                self.view(id)
+            }
+        }
     }
 }

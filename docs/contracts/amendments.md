@@ -356,3 +356,11 @@
 | P16 的 go.mod/go.sum 尚未 tidy | 同意在集成分支整理 | 执行 `go mod tidy`，不升级任何版本；允许把测试直接使用的 gorilla/websocket 移到直接依赖，并补全模块哈希。整理后重跑完整检查与三轮 e2e。 |
 | 配对码使用飞书消息 create_time 与本地时间窗比较 | 记为已知限制 | 本机时钟与飞书时间偏差超过 10 分钟时，新码可能被拒绝；不会误绑。第 5 波观察实际表现，如需修改再单独裁决。 |
 | 非话题群根消息的回复会新建话题 | 接受 | 符合“群消息在原话题里回复”的产品意图；由真机联调确认展示。 |
+
+## 主控记录（AM-031，2026-12-01，第 4 波开工前）
+
+| 接缝 | 冻结约定 |
+|---|---|
+| 来源精确定位 | `AppEnvironment.openSettings` 改为 `(SettingsSection, String?) -> Void`，第二个参数是可选 source_id；`settingsSourceID` 给 P19 定位卡片。P18 的来源警告与重新授权传入事项的来源 ID，普通设置入口传 nil。 |
+| 跨窗口提示条 | `AppEnvironment.toasts` 持有唯一 `AppToastCenter`；Popover 使用这份状态，P19 设置窗口与 P20 屏幕浮层也读取它。动作仍为 `.undo(token)` / `.view(item)`，由 P18 经 `toastAction` 执行；查看时先关闭设置，再回到 Popover 详情。 |
+| 提示条位置 | 外壳维护 `isPopoverOpen` / `isSettingsOpen`；P20 仅在两个窗口都未打开时显示屏幕右上浮层。`closeSettings` 用于跨窗口「查看」。 |

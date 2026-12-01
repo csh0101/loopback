@@ -65,6 +65,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     /// §11.9：打开设置并定位到某个分区；窗口标题随之更新。
     func show(section: SettingsSection) {
+        env.isSettingsOpen = true
         sectionModel.section = section
         window?.title = section.title
         if let window {
@@ -87,6 +88,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        env.isSettingsOpen = false
         onClose()
     }
 }

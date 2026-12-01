@@ -58,7 +58,8 @@ final class AppShell {
 
     func start() {
         if installer != nil { loginItems.registerOnFirstLaunch() }
-        env.openSettings = { [weak self] section in self?.openSettings(section) }
+        env.openSettings = { [weak self] section, sourceID in self?.openSettings(section, sourceID: sourceID) }
+        env.closeSettings = { [weak self] in self?.settings?.close() }
         env.closePopover = { [weak self] in self?.popover.close() }
         env.startService = { [weak self] in self?.manageService(userRequested: true) }
         ShellRuntime.shared.openLoginItems = { [loginItems] in loginItems.openSettings() }
@@ -112,7 +113,8 @@ final class AppShell {
         }
     }
 
-    private func openSettings(_ section: SettingsSection) {
+    private func openSettings(_ section: SettingsSection, sourceID: String?) {
+        env.settingsSourceID = sourceID
         popover.close()
         if settings == nil {
             settings = SettingsWindowController(env: env, section: section) { [weak self] in

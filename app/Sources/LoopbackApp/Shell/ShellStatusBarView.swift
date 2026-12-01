@@ -16,7 +16,7 @@ struct ShellStatusBarView: View {
                         sources: env.model.sources.map { SourceHealth($0, since: ShellRuntime.shared.disconnectedSince[$0.id]) }, now: context.date)
                     ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
                         Button {
-                            env.openSettings(warning.settingsTarget == .agents ? .agents : .connectors)
+                            env.openSettings(warning.settingsTarget == .agents ? .agents : .connectors, nil)
                         } label: { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange) }
                         .accessibilityLabel(warning.label).help(warning.label)
                     }

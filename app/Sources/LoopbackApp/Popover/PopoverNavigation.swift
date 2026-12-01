@@ -121,46 +121,6 @@ struct PopoverNavigation: Equatable {
     }
 }
 
-/// One toast (SPEC §11.8). Undo and 「查看」 toasts stay 5 s, plain ones 2.8 s.
-struct PopoverToast: Equatable, Identifiable {
-    enum Action: Equatable {
-        case none
-        case undo(token: String)
-        case view(ItemID)
-    }
-
-    let id: Int
-    let text: String
-    let action: Action
-    var duration: TimeInterval { action == .none ? 2.8 : 5 }
-}
-
-/// Holds at most one toast; a new one replaces the old (§11.8).
-@MainActor
-@Observable
-final class PopoverToastCenter {
-    private(set) var current: PopoverToast?
-    @ObservationIgnored private var counter = 0
-    @ObservationIgnored private var timer: Task<Void, Never>?
-    /// Tests turn the timer off and inspect `current.duration`.
-    @ObservationIgnored var autoDismiss = true
-
-    func show(_ text: String, action: PopoverToast.Action = .none) {
-        counter += 1
-        let toast = PopoverToast(id: counter, text: text, action: action)
-        current = toast
-        timer?.cancel()
-        guard autoDismiss else { return }
-        timer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(toast.duration))
-            guard !Task.isCancelled else { return }
-            self?.dismiss(id: toast.id)
-        }
-    }
-
-    func dismiss(id: Int? = nil) {
-        guard let current, id == nil || current.id == id else { return }
-        self.current = nil
-        timer?.cancel()
-    }
-}
+/// Popover 与其他窗口共用 AM-031 的全局提示条。
+typealias PopoverToast = AppToast
+typealias PopoverToastCenter = AppToastCenter
