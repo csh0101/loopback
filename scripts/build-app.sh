@@ -19,7 +19,7 @@ DIST=$ROOT/dist
 APP=$DIST/Loopback.app
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
-echo "==> Go 二进制（$VERSION）"
+echo "==> Go 二进制（${VERSION}）"
 mkdir -p "$DIST/bin"
 (cd "$ROOT/server" && GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath \
   -ldflags "-s -w -X main.Version=$VERSION" -o "$DIST/bin/" ./cmd/loopbackd ./cmd/loopbackctl)
