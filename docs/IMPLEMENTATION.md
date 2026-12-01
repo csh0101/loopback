@@ -77,8 +77,8 @@
 
 ### 3.1 RI-1 / RI-2：App、后台服务与系统通知（2026-12-01）
 
-环境：Mac mini（Apple Silicon），macOS 27.0.1；第一轮构建自 `dc840ee`，第二轮（AM-034 回归与通知验证）构建自 `1ba1897`（CFBundleVersion 192），第三轮（AM-035 最终回归）构建自 `b899e50`（CFBundleVersion 200）；App 0.1.0。
-日志：安装 `/tmp/loopback-RI-install.log`、`/tmp/loopback-RI-install-AM034.log`、`/tmp/loopback-RI-install-AM035.log`；界面与服务状态的 AX 树转储 `/tmp/loopback-ri/*.txt`，汇总 `/tmp/loopback-RI-evidence.log`；通知投递时的 `log stream` `/tmp/loopback-ri/notif-logstream.txt`。
+环境：Mac mini（Apple Silicon），macOS 27.0.1；第一轮构建自 `dc840ee`，第二轮（AM-034 回归与通知验证）构建自 `1ba1897`（CFBundleVersion 192），第三轮（AM-035 最终回归）构建自 `b899e50`（CFBundleVersion 200），第四轮（AM-036 重开回归）构建自 `87c21a4`（CFBundleVersion 203）；App 0.1.0。
+日志：安装 `/tmp/loopback-RI-install.log`、`/tmp/loopback-RI-install-AM034.log`、`/tmp/loopback-RI-install-AM035.log`、`/tmp/loopback-RI-install-AM036.log`；界面与服务状态的 AX 树转储 `/tmp/loopback-ri/*.txt`，汇总 `/tmp/loopback-RI-evidence.log`；通知投递时的 `log stream` `/tmp/loopback-ri/notif-logstream.txt`。
 
 安装与进程（§3.6）：
 
@@ -100,7 +100,7 @@ RI-1（App 与通知）：
 | 已闭环事项（§11.6） | 通过 | Push 进入，标题「已闭环事项」，「还没有已闭环事项」 |
 | 快速记录（§9.2、§11.5） | 通过 | 面板：「事项」输入框（占位「例如：整理 Q4 路演素材」）、「交给谁」我自己 / 待领取、「取消」「记录」。空标题提交显示「请写下这件事是什么，再记录。」；填入「RI-1 真机联调测试事项（无敏感信息）」后记录成功：「需要你 1」出现该行，提示条「已记录到「需要你」」，图标数字变为 1 |
 | 设置窗口（§11.9） | 通过 | 760×520，标题等于当前分区；五个分区齐全。连接器：「已连接 0 个」、分类按钮、「可添加 1」飞书「连接」、「即将支持 5」项均禁用。智能体接入：事件路由、「本地任务服务」接受新任务「运行中」+ 开关、「接入 Skill」「回环任务」「复制 Skill」+ `~/.local/bin/loopbackctl` + 信任边界说明。生成规则：§9.5.1 开关，最后一项固定开启禁用。数据与隐私：「本地保存消息摘要」、「内容保留时长」30 天、「导出…」「清除…」。打开设置时收起 Popover；关闭后重新打开 Popover，焦点回到「设置」按钮 |
-| Esc 逐层返回（§11.7、§11.5） | **通过**（AM-035 后；一处附注） | 未固定时详情 / 已闭环 / 快速记录面板每按一次 Esc 只退一层且 Popover 不关，根列表才收起；固定时根列表不收；App 不在前台、按 pid 投递同样正确；切到其他 App 未固定收起、固定不收。附注：Esc 收起后约 0.5 秒内再点图标不会重开，见下 |
+| Esc 逐层返回（§11.7、§11.5） | **通过**（AM-035 / AM-036 后） | 未固定时详情 / 已闭环 / 快速记录面板每按一次 Esc 只退一层且 Popover 不关，根列表才收起；固定时根列表不收；App 不在前台、按 pid 投递同样正确；切到其他 App 未固定收起、固定不收；Esc 收起后关闭动画期间点图标能重开（AM-036，见下） |
 | 系统通知显示（§12.1） | 通过 | 第一轮时系统授权为 **denied**（App「通知」页显示「系统通知已关闭」+「打开系统设置」，系统设置 › 通知 列表显示「回环、关闭」；起因是 App 启动约 40 秒后显示器休眠、授权框无人回应，与 RI-0 记录一致），「打开系统设置」按钮已验证能打开通知面板。用户在系统设置打开「允许通知」后重装复测：`loopbackctl register --agent ri1-notify-test` 触发 `CLIENT_APPROVAL`，服务端 `notify_intents` 在 0.7 秒内 pending → pushed → **acked**（§12.4）；`log stream` 显示 App 把请求交给 usernoted 并被接受（`hasError: 0`，`NotificationRequest: Completed`）；通知中心 AX 树列出「ri1-notify-test 请求接入回环 / ri1-notify-test 请求接入」及到达时间，列表同时出现「请求接入」的系统提醒事项，图标计数随之变为 4。点击通知后 App 被激活（`applicationDidBecomeActive`）并打开该提醒事项的详情页（§12.1）。三条测试通知均在通知中心显示；横幅被系统按「当镜像或共享屏幕时：关闭通知」静默（usernoted `resolutionReason: display shared`，本机当时有远程桌面会话），属于系统策略而非 App 问题，横幅样式留待不共享屏幕时观察。测试后在设置「待批准」拒绝三个测试客户端（提示「已拒绝 … 接入」），服务端状态 `rejected`，三条提醒事项自动 `resolved`（D-27），图标回到 1；测试产生的 `~/.config/loopback/` 凭据目录已删除 |
 
 缺陷 **D-RI1-1：Esc 不逐层返回，直接收起整个 Popover。**（第一轮发现，AM-034 修复后真机回归见下）
@@ -137,12 +137,23 @@ AM-035 最终真机回归（`b899e50`：`NSPopover.behavior` 固定为 `.applica
 | 固定：详情 → Esc | 通过 | 退回列表，Popover 保持打开 |
 | 「回到 X」确认框 → Esc | 未做 | 需要 RI-3 / RI-4 的进行中事项才能打开确认框 |
 | 无焦点元素 | 未能构造 | SwiftUI 始终保有焦点元素；但 App 不在前台（系统设置为前台）、Popover 非前台 key 窗口时按 pid 投递 Esc 仍正确退层（详情 / 已闭环 / 面板各一次），处理不依赖 SwiftUI 焦点 |
-| Esc 收起后迅速再点图标重开，监听仍在 | **失败（附注）** | Esc 后 Popover 约 130 ms 从 AX 树消失；之后在约 176 / 274 / 376 / 473 ms 点图标都**没有重开**（Popover 保持关闭），约 576 ms 起才重开。原因是 `toggle(from:)` 用 `popover.isShown` 判断，关闭动画期间它仍为 true，于是走了再次 `close()` 的分支；`show()` 里的 `reopenRequested` 只对直接调用 `show()` 的路径生效。重开成功（≥ 0.5 秒）后监听完好：详情 → Esc 退回列表不关 |
+| Esc 收起后迅速再点图标重开，监听仍在 | **失败（AM-035；AM-036 已修复，见下）** | Esc 后 Popover 约 130 ms 从 AX 树消失；之后在约 176 / 274 / 376 / 473 ms 点图标都**没有重开**（Popover 保持关闭），约 576 ms 起才重开。原因是 `toggle(from:)` 用 `popover.isShown` 判断，关闭动画期间它仍为 true，于是走了再次 `close()` 的分支；`show()` 里的 `reopenRequested` 只对直接调用 `show()` 的路径生效。重开成功（≥ 0.5 秒）后监听完好：详情 → Esc 退回列表不关 |
 | 打开动画未结束就按 Esc 收起，再打开不残留 | 通过 | 打开后 50 ms 内按 Esc 能收起；等待后重开只有 1 个 Popover 窗口，停在列表，Esc 退层正常 |
 | 切到其他 App（激活系统设置 / Cmd+Tab） | 通过 | 未固定：Popover 收起；固定：保持打开，Cmd+Tab 来回也不收 |
 | 按住 Esc（keyDown + 8 个 autorepeat，80 ms） | 记录 | 固定时从详情 / 面板只退一层；未固定时 HID 投递从详情起退到列表后收起（重复的 Esc 相当于多次按键），pid 投递从详情起只退到列表、从面板起只关面板。没有出现面板直接收到关闭这种跨层情况 |
 
 附注的最小修复建议：`toggle(from:)` 在 `isClosing` 为 true 时应走 `show(from:)`（它会把 `reopenRequested` 置为 true，由 `popoverDidClose` 重开），即 `if popover.isShown && !isClosing { close() } else { show(from: anchor) }`。
+
+AM-036 真机回归（`87c21a4`，`toggle` 改为 `popover.isShown && !isClosing` 才收起，否则 `show`）。方法同上：回环在前台、HID 级 Esc 收起，随后按既定延迟点菜单栏图标（AXPress，与真实点击走同一个 `toggle` 动作），只点一次：
+
+| Esc 后点图标的时刻 | 结果 |
+|---|---|
+| ~199 / 200 / 301 / 403 / 494 ms（目标 176–473 ms） | 全部重开：单次点击，Popover 在关闭动画结束后（约 610–635 ms）由排队的 show 回来 |
+| ~603 ms（对照） | 重开（~716 ms） |
+
+重开后的检查：详情 → Esc 退回列表不关；「快速记录」面板 → Esc 关面板不关；始终只有 1 个 Popover 窗口；正常打开时点图标仍收起，关闭 1.5 秒后点图标正常重开。此前「0.5 秒内点击丢失」的附注至此关闭。
+
+测试手段的一个现象（不是 App 缺陷结论）：用 AX 按压打开「快速记录」面板后，面板尚未收到过任何真实按键时，第一次 HID 级 Esc（以及 HID 空格按下已聚焦的按钮）经常不生效（8 次等待 0.5–2.0 秒的试验都未关），按 pid 投递的 Esc 则 3/3 稳定关闭；先经过一次真实按键（Tab）后 HID Esc 正常。同一环境里 HID 鼠标点击被 EnConvo 浮层拦截，无法用真实鼠标点击复核用户路径，所以这里只记录现象，不计入通过或失败。
 
 环境说明：本轮前半段 HID 级按键与点击正常；后半段屏幕顶部出现了 EnConvo「灵动岛」的 794×828 浮层窗口（layer 27，覆盖菜单栏该段）和 Cindy 的全屏覆盖窗口（layer 1001），HID 级点击与按键被拦截，剩余项目改用按 pid 投递完成。cua-driver 的 `bring_to_front({pid})` 在没有普通窗口时会被拒绝（`window_target_not_found`），要让回环置前可先打开设置窗口再 `bring_to_front` 到它、然后关闭设置窗口（Popover 按 §11.9 重开并 makeKey）。
 
