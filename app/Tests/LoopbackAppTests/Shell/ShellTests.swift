@@ -20,6 +20,7 @@ struct ShellTests {
         }
         #expect(ShellBannerPresentation.banner(connection: .notRunning, startFailure: true)?.secondary?.title == "查看日志")
         #expect(ShellBannerPresentation.banner(connection: .connected) == nil)
+        #expect(ShellBannerPresentation.banner(connection: .notRunning, lastError: "无法验证身份，请重启回环")?.title == "无法验证身份，请重启回环")
     }
 
     @Test("A-11 暂停领取与来源告警打开各自的设置分区")

@@ -50,7 +50,7 @@ enum ShellBannerPresentation {
     ///   - startFailure: 上一次「启动服务」失败了（§16 F6）。
     static func banner(connection: ConnectionState, startFailure: Bool = false, lastError: String? = nil) -> ShellBanner? {
         switch connection {
-        case .connecting where lastError == "无法验证身份，请重启回环":
+        case _ where lastError == "无法验证身份，请重启回环" && connection != .serviceDisabled && connection != .connected:
             return ShellBanner(title: "无法验证身份，请重启回环")
         case .connected, .connecting:
             return nil
