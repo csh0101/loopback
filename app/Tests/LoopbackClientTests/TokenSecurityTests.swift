@@ -26,6 +26,23 @@ struct TokenSecurityTests {
         }
     }
 
+    @Test(arguments: [4095, 4097])
+    func rejectsSizeChangesWithinReadBudget(_ newSize: Int) throws {
+        try withToken { sandbox, path in
+            try sandbox.replaceToken(with: Data(repeating: 65, count: 4096))
+            let fd = Darwin.open(path, O_RDWR)
+            try #require(fd >= 0)
+            defer { Darwin.close(fd) }
+            var info = stat()
+            try #require(fstat(fd, &info) == 0)
+            try #require(ftruncate(fd, off_t(newSize)) == 0)
+            #expect(throws: LoopbackClientError.tokenUnavailable(path: path)) {
+                try LoopbackConnection.readTokenContents(fd: fd, observedSize: info.st_size, path: path)
+            }
+            #expect(lseek(fd, 0, SEEK_CUR) == min(off_t(newSize), info.st_size))
+        }
+    }
+
     @Test func rejectsSymbolicLinkDirectoryAndFIFO() throws {
         try withToken { sandbox, path in
             let link = sandbox.directory + "/link"
