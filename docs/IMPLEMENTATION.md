@@ -46,6 +46,7 @@
 | §13.3 路径安全 | 以数据目录为锚逐级打开目录，按文件描述符读写、加隔离属性、改名与删除；拒绝非普通文件和有多个硬链接的文件；只删除 `artifacts/`、`uploads/` 之内的路径 | P09 评审 |
 | §13.3 清理 | 提交后没有被引用的成果（事项已无有效租约，或 claim_gen 已变），在下一次巡检时作废，按作废成果的规则到期删除；待删除的文件只在事务里登记，由成果服务的 `DeletePendingFiles` 在登记它的事务提交成功后物理删除，计时器巡检与清除数据都在提交后调用它（AM-011、AM-013） | P09 |
 | §6.5.4 items.artifact_path | 成果未挂接或文件缺失时返回 `NOT_FOUND` | P09 |
+| §6.6 snapshot.meta 的客户端窗口 | store.Client 没有 updated_at；最近 50 条 rejected、expired 按 created_at、approved_at、last_seen_at、offline_since 和已解决审批提醒的时间中最新的一个排序 | P13 评审，AM-019 |
 | §17.5 打开策略 | 静态 UTI 表按扩展名判断；带执行位的文件，以及脚本、SVG、HTML，一律只提供「在访达中显示」 | P09，AM-011 |
 | §7.1 等待命令的时长 | `tasks wait`、`tasks next --wait` 的总时长在命令层计算；transport 在一次 Call 内部的发送前退避与重放共用该 Call 的截止时间（每次 Call 的超时为剩余时长加 10 秒） | P15，AM-014 |
 | §6.5.5 debug.test_item | 手动记录来源按 owner 计算，命令行来源与飞书按 third_party 计算；来源不存在或已移除时返回 `NOT_FOUND` | P07 |
@@ -63,3 +64,4 @@
 见 SPEC §17.1：v1 不防恶意的同用户本机代码。
 
 - AM-009：两个不同数据目录的实例配置了同一个显式 socket 路径时，后启动的实例先拨号确认旧 socket 无人监听，再删除并绑定。在拨号失败和删除之间，若另一个实例恰好绑定成功，它的 socket 可能被删掉。这需要两个实例几乎同时启动，而且配置本身就不正确，所以 v1 不处理。
+- AM-019：rpc 的订阅 hub 按 Core 全局登记，core 没有注销 CommitListener 的接口。生产进程只创建一个 Core，所以没有影响；测试里反复创建 Core 只占内存。

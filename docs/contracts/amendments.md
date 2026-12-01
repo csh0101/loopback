@@ -251,3 +251,11 @@
 | 申请 | 裁决 | 结论 |
 |---|---|---|
 | P08-1 撤销暂停服务时无法判断冲突 | 同意，补充 AM-015 | `set_accepting` 的 inverse 改为 `{accepting: 动作前的值, applied: 动作后的值}`，动作没有改变时另带 `noop:true`。Apply 只在当前值等于 `applied` 时恢复为 `accepting`，否则返回 `UNDO_CONFLICT`。P13 评审按此登记，P08 评审按此实现 Apply。 |
+
+## 主控裁决（AM-019，2026-12-01，合并 P13 时）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P13 评审：客户端没有 updated_at | v1 保持现状 | 不新增迁移；按 P13 评审的近似排序（created_at、approved_at、last_seen_at、offline_since、已解决审批提醒的时间中最新的一个）。已登记到 IMPLEMENTATION.md。 |
+| P13 评审：订阅 hub 按 Core 全局登记、无法注销 | v1 保持现状 | 生产进程只有一个 Core；登记为残余风险。 |
+| AM-015 P13-1 loopbackd 接线 | 已处理 | `pol.SetPusher(rpc.NotifyPusher(c))`、`rpc.DataClearLogPurge = f.Purge`、`slog.SetDefault(l)`。保留期清理由计时器负责，启动时不另外调用。 |
