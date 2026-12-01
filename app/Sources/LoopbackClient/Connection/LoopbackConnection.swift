@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Everything that can stop the App from talking to `loopbackd` (SPEC §6.1, §6.9, §11.2, §16).
@@ -207,14 +208,53 @@ public final class LoopbackConnection: @unchecked Sendable {
 
     /// Reads `paths.ui_token` (§6.3, §14.1). The file is created 0600 by the service on first start.
     public static func readToken(path: String) throws -> String {
-        guard let data = FileManager.default.contents(atPath: path),
-              let text = String(data: data, encoding: .utf8) else {
-            throw LoopbackClientError.tokenUnavailable(path: path)
+        try readToken(path: path, expectedUID: getuid())
+    }
+
+    static func readToken(path: String, expectedUID: uid_t) throws -> String {
+        let unavailable = LoopbackClientError.tokenUnavailable(path: path)
+        guard !path.utf8.contains(0) else { throw unavailable }
+        var fd: Int32
+        repeat {
+            fd = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        } while fd < 0 && errno == EINTR
+        guard fd >= 0 else { throw unavailable }
+        defer { Darwin.close(fd) }
+
+        var info = stat()
+        guard fstat(fd, &info) == 0,
+              info.st_mode & S_IFMT == S_IFREG,
+              info.st_uid == expectedUID,
+              info.st_mode & 0o7777 == 0o600 else { throw unavailable }
+
+        return try readTokenContents(fd: fd, observedSize: info.st_size, path: path)
+    }
+
+    static func readTokenContents(fd: Int32, observedSize: off_t, path: String) throws -> String {
+        let unavailable = LoopbackClientError.tokenUnavailable(path: path)
+        guard (1...4096).contains(observedSize) else { throw unavailable }
+        let size = Int(observedSize)
+        var bytes = [UInt8](repeating: 0, count: size)
+        var offset = 0
+        while offset < size {
+            let count = bytes.withUnsafeMutableBytes { buffer in
+                Darwin.read(fd, buffer.baseAddress!.advanced(by: offset), buffer.count - offset)
+            }
+            if count < 0 {
+                if errno == EINTR { continue }
+                throw unavailable
+            }
+            if count == 0 { throw unavailable }
+            offset += count
+        }
+        // Detect growth on the same inode without reading beyond the original size.
+        var finalInfo = stat()
+        guard fstat(fd, &finalInfo) == 0, finalInfo.st_size == observedSize,
+              let text = String(bytes: bytes, encoding: .utf8) else {
+            throw unavailable
         }
         let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !token.isEmpty else {
-            throw LoopbackClientError.tokenUnavailable(path: path)
-        }
+        guard !token.isEmpty else { throw unavailable }
         return token
     }
 
