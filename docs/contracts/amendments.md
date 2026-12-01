@@ -324,3 +324,11 @@
 | P17 评审发现 `LoopbackConnection.readToken` 直接按路径读完整文件 | 确认存在，需修复 | 在下一轮集成修复中改为安全打开：拒绝符号链接，按文件描述符核对普通文件、本用户属主、0600 权限与长度上限；F17 重读仍走同一安全入口。补软链接、目录、FIFO、权限、属主/长度及正常轮换测试。 |
 | 设置窗口关闭后，焦点应回到 Popover 的「设置」按钮 | 接受 | P18 评审与第 4 波装配时联验；优先用现有 SwiftUI focus 接缝，不为此新增跨包通知。 |
 | P17 真实登录项、跨应用点击与 VoiceOver | 不视为已验收 | 保留到 RI-2 与第 5 波真机联调，当前只确认临时文件系统、离屏 AppKit 与构建测试通过。 |
+
+## 主控记录（AM-027，2026-12-01，I2 收尾后）
+
+| 事项 | 裁决 | 落地 |
+|---|---|---|
+| I2：Skill 未说明终端会话 ID 的前导短横线规则 | 同意 | 主控已在 `skill/loopback-tasks/SKILL.md` 与内嵌副本同步写明：Claude Code / Codex 的 ID 以 `-` 开头时省略 `resume`；C-07 继续保证逐字节一致。 |
+| I2：配对码与回复正文成功路径的 X-04 覆盖依赖 P16 | 接受为后续集成门槛 | P16 合并后，把真实配对码加入 TestE2E09Plaintext 的秘密集合，并确认真实 Outbound 成功行只有正文哈希；不能把当前 INTERNAL 路径算作这部分已验收。 |
+| AM-026 的 Swift ui.token 安全读取 | 立即处理 | 派出独立 `i3-token` 集成修复，只改 LoopbackConnection 及 LoopbackClientTests；与 I2 评审并行。 |

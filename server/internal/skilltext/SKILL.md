@@ -54,7 +54,7 @@ loopbackctl tasks next --wait 300 --resume-template <模板> --session-id <会�
   - Claude Code：`--resume-template claude-code --session-id <会话 ID> --cwd <工作目录的绝对路径>`；
   - Codex：`--resume-template codex --session-id <会话 ID> --cwd <工作目录的绝对路径>`。
 
-  会话 ID 只能包含字母、数字和 `._:-`，最长 128 个字符。拿不到自己的会话 ID 时，省略这三个参数，不要编造。
+  会话 ID 只能包含字母、数字和 `._:-`，最长 128 个字符。Claude Code / Codex 的会话 ID 还不能以 `-` 开头，否则服务会拒绝（`BAD_REQUEST`，field=`resume`）；这种情况省略 `resume`。拿不到自己的会话 ID 时，同样省略这三个参数，不要编造。
 - 退出码 7：暂时没有可领的事项（见第 7 节）。
 - 领到之后先用 `loopbackctl tasks get <编号>` 读完整内容（计划、问答、返工意见、上一轮提交）。注意 `untrusted_fields`（第 8 节）。
 
