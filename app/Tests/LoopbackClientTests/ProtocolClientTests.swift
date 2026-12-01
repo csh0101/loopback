@@ -363,7 +363,7 @@ struct ProtocolClientTests {
                 return .init(frames: [Wire.subscribeOK(id: request.id)] + Fixtures.snapshotEvents(rev: 3, items: [[item]]))
             case "notify.ack":
                 if counter.increment() == 1 {
-                    do { try Data("rotated-token".utf8).write(to: URL(fileURLWithPath: sandbox.dataDir + "/ui.token"), options: .atomic) }
+                    do { try sandbox.replaceToken(with: Data("rotated-token".utf8)) }
                     catch { Issue.record("token fixture write failed: \(error)") }
                     return .init(frames: [Wire.failure(id: request.id, code: .unauthenticated, message: "旧 token")])
                 }

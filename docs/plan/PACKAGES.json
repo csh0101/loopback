@@ -721,7 +721,9 @@
       "server/internal/sources/feishu/**",
       "server/internal/outbound/**",
       "server/internal/platform/secrets.go",
-      "server/internal/rpc/handlers_feishu.go"
+      "server/internal/rpc/handlers_feishu.go",
+      "server/go.mod（仅 SDK 必需的间接依赖）",
+      "server/go.sum（仅 SDK 必需的间接依赖）"
      ],
      "depends_on": [
       "P07",
@@ -752,7 +754,8 @@
      ],
      "owns": [
       "app/Sources/LoopbackApp/Shell/**",
-      "app/Resources/Info.plist"
+      "app/Resources/Info.plist",
+      "scripts/build-app.sh（仅 AM-025 的 VERSION 变量展开修复）"
      ],
      "depends_on": [
       "P06"

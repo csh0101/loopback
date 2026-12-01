@@ -306,3 +306,44 @@
 |---|---|---|
 | O-1 群聊消息权限 | 本租户的管理员可以批准「接收群聊中的所有消息」 | P16 按完整群消息规则实现，不采用只能接收 @机器人 的降级路径；权限清单和实际审批结果仍在真机联调时核对。 |
 | O-7 默认收藏表情 | 🔥 火 | `feishu.favorite_emoji` 默认值为飞书官方枚举 `Fire`（区分大小写，不是 `FIRE`）；设置页显示「🔥 火」，仍允许用户修改。 |
+
+## 主控裁决（AM-025，2026-12-01，第 3 波首批回报）
+
+| 申请 | 裁决 | 落地 |
+|---|---|---|
+| P16-1 SDK 的 ws 依赖缺少 go.mod/go.sum 条目 | 同意，仅限必要间接依赖 | P16 可在 server/go.mod、server/go.sum 补入飞书 SDK ws 实际需要的 `github.com/gogo/protobuf v1.3.2`、`github.com/gorilla/websocket v1.5.0` 及其校验和；不得升级其他依赖，完成后回报 diff 摘要。 |
+| P17 构建脚本的 `$VERSION）` 在默认 locale 下被误读 | 同意 | P17 可把 scripts/build-app.sh 中该处改为 `${VERSION}`，并分别用默认 locale 与 LC_ALL=C 构建验证；不做其他脚本改动。 |
+| P18 终端模板的 session_id 以短横线开头会被 CLI 当成选项 | 同意现有 App 防护，补齐两端一致性 | §8.3 明确 claude-code/codex 的 session_id 首字符不得为 `-`；P18 补 App 回归，I2 作为集成缺陷补 CLI 与服务端校验及测试。 |
+| P18 来源重新授权需定位具体卡片；跨窗口提示条缺接缝 | 接受，留到第 4 波装配 | 主控在 P19 开工前扩展设置导航和共享提示条接缝；本轮不改 AppEnvironment，P18 暂保持现状。 |
+| I2：X-04 把回答、打回意见列为不得入库/导出，与业务模型冲突 | 同意，属于规格笔误 | X-04 改为：秘密与凭据不得入库/日志/导出；回复正文只存哈希且不写日志/导出；回答和打回意见可按业务定义入库与导出，但不写服务日志。I2 按此核对测试。 |
+
+## 主控记录（AM-026，2026-12-01，P17 评审合并后）
+
+| 事项 | 裁决 | 后续归属 |
+|---|---|---|
+| P17 评审发现 `LoopbackConnection.readToken` 直接按路径读完整文件 | 确认存在，需修复 | 在下一轮集成修复中改为安全打开：拒绝符号链接，按文件描述符核对普通文件、本用户属主、0600 权限与长度上限；F17 重读仍走同一安全入口。补软链接、目录、FIFO、权限、属主/长度及正常轮换测试。 |
+| 设置窗口关闭后，焦点应回到 Popover 的「设置」按钮 | 接受 | P18 评审与第 4 波装配时联验；优先用现有 SwiftUI focus 接缝，不为此新增跨包通知。 |
+| P17 真实登录项、跨应用点击与 VoiceOver | 不视为已验收 | 保留到 RI-2 与第 5 波真机联调，当前只确认临时文件系统、离屏 AppKit 与构建测试通过。 |
+
+## 主控记录（AM-027，2026-12-01，I2 收尾后）
+
+| 事项 | 裁决 | 落地 |
+|---|---|---|
+| I2：Skill 未说明终端会话 ID 的前导短横线规则 | 同意 | 主控已在 `skill/loopback-tasks/SKILL.md` 与内嵌副本同步写明：Claude Code / Codex 的 ID 以 `-` 开头时省略 `resume`；C-07 继续保证逐字节一致。 |
+| I2：配对码与回复正文成功路径的 X-04 覆盖依赖 P16 | 接受为后续集成门槛 | P16 合并后，把真实配对码加入 TestE2E09Plaintext 的秘密集合，并确认真实 Outbound 成功行只有正文哈希；不能把当前 INTERNAL 路径算作这部分已验收。 |
+| AM-026 的 Swift ui.token 安全读取 | 立即处理 | 派出独立 `i3-token` 集成修复，只改 LoopbackConnection 及 LoopbackClientTests；与 I2 评审并行。 |
+
+## 主控记录（AM-028，2026-12-01，P17/P18 合并集成）
+
+| 问题 | 处理 |
+|---|---|
+| P17 与 P18 各自新增了同名文件 `PopoverController.swift`，且同名类型属于不同层；单独检查时都通过，合并后 SwiftPM 拒绝重复文件名，随后也会发生类型冲突 | 外壳侧文件与类型改名为 `ShellPopoverController.swift` / `ShellPopoverController`，同步 AppShell 与 ShellTests；P18 的 PopoverController 不变。行为与冻结接缝不改，合并后重跑完整检查与 App 构建。 |
+
+## 主控裁决（AM-029，2026-12-01，P16 实现回报）
+
+| 申请 | 裁决 | 落地 |
+|---|---|---|
+| P16：飞书 SDK 脱敏日志尚未注入 | 同意主控接线 | 主控在 P16 集成分支把 `cmd/loopbackd/run.go` 的 feishu.Options 接上 `Logger: r.feishuSDKLog`，随 P16 一并评审后合并；P16 缺省时的丢弃型脱敏 logger 仍用于测试。 |
+| P16：§9.7 的时间线保存回复前 30 字，与 X-04 禁止正文落盘冲突 | 以不保存正文为准 | `item.reply_sent` 只记录「你回复了来源」，不保存正文或摘录；Outbound 仍只存正文哈希。 |
+| P16：App 需要展示待确认的换绑请求 | 使用现有 config，不扩冻结类型 | P19 从 `SourceView.config.pending_owner_open_id` / `pending_owner_label` 读取并展示确认，调用 `feishu.confirm_owner`；帮助文字注明表情回应不补齐。 |
+| P16：从未观测且历史接口未返回根消息的话题回复无法补齐 | 接受平台限制 | 记入实现说明与真机联调边界；不得声称所有历史话题都能补齐。 |

@@ -1,0 +1,536 @@
+import Foundation
+
+import LoopbackClient
+import Testing
+@testable import LoopbackApp
+
+/// Minimal valid protocol values for the client tests (SPEC §6.4). Every optional field that the
+/// protocol requires to be present is present; nullable fields stay `null`.
+private enum Fixture {
+    static func time(_ seconds: Int) -> Time {
+        let date = Date(timeIntervalSince1970: 1_766_000_000 + Double(seconds))
+        return Time(date)
+    }
+
+    static let now = time(0)
+
+    static func origin(sourceType: SourceType = .manual) -> Origin {
+        Origin(
+            sourceID: nil,
+            sourceType: sourceType,
+            channelLabel: "手动",
+            senderLabel: nil,
+            url: nil,
+            ref: nil,
+            trust: .owner,
+            contentTrust: .owner,
+            receivedAt: now
+        )
+    }
+
+    static func item(
+        id: ItemID,
+        state: ItemState = .todo,
+        group: ItemGroup = .need,
+        title: String = "事项",
+        enteredAt seconds: Int = 0,
+        version: Int = 1
+    ) -> ItemView {
+        ItemView(
+            id: id,
+            kind: .task,
+            state: state,
+            group: group,
+            title: title,
+            summary: "",
+            origin: origin(),
+            assignee: nil,
+            holder: nil,
+            executor: nil,
+            round: 1,
+            plan: [],
+            progressText: "",
+            progressAt: nil,
+            progressRev: 0,
+            question: nil,
+            reworkFeedback: nil,
+            submissions: [],
+            resume: nil,
+            snooze: nil,
+            waitOnLabel: nil,
+            alert: nil,
+            tracked: false,
+            eligibilityLabel: nil,
+            closeReason: nil,
+            createdAt: now,
+            updatedAt: now,
+            stateEnteredAt: now,
+            groupEnteredAt: time(seconds),
+            closedAt: nil,
+            version: version
+        )
+    }
+
+    static func client(id: String = "cli_1", name: String = "cindy", state: ClientViewState = .approved) -> ClientView {
+        ClientView(
+            id: id,
+            kind: .agent,
+            name: name,
+            displayName: name,
+            letter: "C",
+            state: state,
+            online: true,
+            lastSeenAt: now,
+            heldCount: 0,
+            trackedOpenCount: 0,
+            createdAt: now,
+            approvedAt: now
+        )
+    }
+
+}
+
+private actor RecordingSender: PopoverCommandSending {
+    struct Call: Sendable {
+        let method: MethodName
+        let data: Data
+    }
+    private(set) var calls: [Call] = []
+    func send<P: Codable & Sendable & Equatable, R: Codable & Sendable & Equatable>(
+        _ method: MethodName, params: P, as resultType: R.Type
+    ) async throws -> R {
+        calls.append(Call(method: method, data: try JSONEncoder().encode(params)))
+        let result: any Encodable
+        switch method {
+        case .itemsAccept where calls.count == 1: throw RPCChannelError.timedOut
+        case .itemsAccept, .itemsSnooze, .itemsReject, .itemsAssign: result = UndoResult(undoToken: "from-service", cursor: 10)
+        case .itemsUndo, .itemsAnswer: result = MutationResult(cursor: 11)
+        case .itemsCreate: result = ItemsCreateResult(itemID: "created", cursor: 11)
+        case .itemsReplySource:
+            if calls.filter({ $0.method == method }).count == 1 {
+                throw RPCChannelError.timedOut
+            }
+            result = ItemsReplySourceResult(outboundID: "sent", state: "sent", cursor: 11)
+        case .itemsArchive:
+            let next = calls.filter { $0.method == .itemsArchive }.count == 1
+                ? ArchiveCursor(closedAt: Fixture.now, seq: 50) : nil
+            let ids = next == nil ? [50, 51] : Array(1...50)
+            let items = ids.map { Fixture.item(id: "arch-\($0)", state: .done) }
+            result = ItemsArchiveResult(items: items, next: next)
+        default: throw RPCChannelError.cancelled
+        }
+        return try JSONDecoder().decode(R.self, from: JSONEncoder().encode(result))
+    }
+}
+
+@MainActor
+private final class FakeSystem: PopoverPreferenceStore, ResumeSystem, ArtifactSystem {
+    var preferences: [String: Bool] = [:]
+    var scripts: [String] = []
+    var removal: TimeInterval?
+    var launches = 0
+    func bool(forKey key: String) -> Bool? { preferences[key] }
+    func set(_ value: Bool, forKey key: String) { preferences[key] = value }
+    func directoryExists(_ path: String) -> Bool { path == "/Users/O'Brien" }
+    func writeCommandFile(_ contents: String) throws -> URL {
+        scripts.append(contents)
+        return URL(fileURLWithPath: "/mock/resume.command")
+    }
+    func openInTerminal(_ file: URL) throws { launches += 1 }
+    func scheduleRemoval(_ file: URL, after seconds: TimeInterval) { removal = seconds }
+    func open(_ url: URL) { Issue.record("unexpected URL") }
+    func requiresReveal(_ file: URL) -> Bool { false }
+    func openWithDefaultApp(_ file: URL) { Issue.record("unexpected open") }
+    func revealInFinder(_ file: URL) { Issue.record("unexpected reveal") }
+}
+
+@Suite("Popover")
+@MainActor
+struct PopoverTests {
+    private let system = FakeSystem()
+    private let sender = RecordingSender()
+    private func controller(_ items: [ItemView] = [], counts: Counts = .init(need: 0, pending: 0, running: 0, later: 0)) -> PopoverController {
+        let model = LoopbackModel()
+        model.replace(with: LoopbackSnapshot(rev: 1, counts: counts, items: Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) }),
+                                             clients: [:], sources: [:], routes: [], settings: [:], service: nil, log: []))
+        let c = PopoverController(model: model, runner: .init(sender: sender, retryDelays: [.zero]),
+                                  prefs: system, resumeSystem: system, artifactSystem: system)
+        c.rowFadeDuration = .zero
+        c.toasts.autoDismiss = false
+        return c
+    }
+
+    @Test("A-02 分组、排序、计数、空状态与副标题优先级")
+    func groups() {
+        let c = controller([Fixture.item(id: "lb-1"), Fixture.item(id: "lb-2", enteredAt: 60)],
+                           counts: .init(need: 2, pending: 1, running: 1, later: 1))
+        #expect(c.sections.map(\.kind) == [.need, .running, .later])
+        #expect(c.visibleRowIDs == ["lb-2", "lb-1"])
+        #expect(c.sections[0].count == c.model.counts.need)
+        #expect(c.subtitle == "2 件待处理")
+        #expect(c.sections[1].emptyText == "没有正在执行的任务")
+        #expect(c.sections[2].collapsed)
+        c.toggleLater()
+        #expect(c.sections[2].emptyText == "没有被搁置的事项")
+        let empty = controller()
+        #expect(!empty.laterCollapsed)
+        #expect(empty.sections[0].emptyText == "没有需要你处理的事项")
+        #expect(empty.subtitle == "全部已闭环")
+        #expect(controller(counts: .init(need: 0, pending: 1, running: 1, later: 1)).subtitle == "1 个执行中")
+        #expect(controller(counts: .init(need: 0, pending: 1, running: 0, later: 1)).subtitle == "1 件待领取")
+        #expect(controller(counts: .init(need: 0, pending: 0, running: 0, later: 1)).subtitle == "1 件稍后处理")
+    }
+
+    @Test("A-03 每个状态的快捷动作和详情按钮")
+    func actions() {
+        typealias Case = (ItemState, [PopoverRow.QuickAction], [DetailAction], DetailAction?, DetailAction?)
+        let cases: [Case] = [
+            (.todo, [.complete,.snooze], [], .snooze,.accept),
+            (.awaitingReview,[.complete,.snooze],[.openArtifacts,.snooze],.reject,.accept),
+            (.waitingInput,[.answer,.snooze],[.release,.dismiss],.snooze,.answer),
+            (.pending,[.assign],[.copyClaimCommand,.dismiss],.takeOver,.assign),
+            (.inProgress,[],[.dismiss],.release,nil),
+            (.alertOpen,[.handle,.snooze],[.goToConnectors],.snooze,.reauthorize),
+            (.waitingOn,[.wake],[],nil,.wake), (.snoozed,[.wake],[],nil,.wake),
+            (.done,[],[],nil,nil), (.resolved,[],[],nil,nil)
+        ]
+        let ctx = PopoverContext(now: Date(), isStale: true)
+        for (state, quick, inline, secondary, primary) in cases {
+            let item = Fixture.item(id: "x", state: state)
+            let row = PopoverListBuilder.row(item, context: ctx)
+            let detail = PopoverDetailBuilder.detail(item, context: ctx)
+            #expect(row.quickActions == quick)
+            #expect(detail.inlineActions == inline)
+            #expect(detail.primary == primary)
+            #expect(detail.secondary == secondary)
+            #expect(!detail.actionsEnabled)
+        }
+    }
+
+    @Test("A-04 相对时间临界值")
+    func relativeTime() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = Date(timeIntervalSince1970: 259200)
+        for (seconds, expected) in [(59,"刚刚"), (60,"1 分钟前"), (3599,"59 分钟前"), (3600,"1 小时前"),
+                                    (86399,"23 小时前"), (86400,"昨天 00:00"), (172800,"1月2日")] {
+            #expect(PopoverText.relative(now.addingTimeInterval(-Double(seconds)), now: now, calendar: calendar) == expected)
+        }
+    }
+
+    @Test("A-05 面板空值提示")
+    func validation() {
+        let forms: [(SheetValidation.Form,String)] = [
+            (.answer(agent: "X"),"请先写一句回复，X 才能继续执行。"),(.reject(agent: "X"),"请写一句要改什么，X 才知道怎么改。"),
+            (.quickRecord,"请写下这件事是什么，再记录。"),(.replySource,"请先写回复内容。")]
+        for (form, expected) in forms {
+            #expect(SheetValidation.error("  ", form: form) == expected)
+            #expect(SheetValidation.error("内容", form: form) == nil)
+        }
+    }
+
+    @Test("A-06 键盘导航与弹层返回焦点")
+    func navigation() {
+        var nav = PopoverNavigation()
+        nav.moveSelection(by: 1, in: ["a","b"])
+        nav.moveSelection(by: 1, in: ["a","b"])
+        #expect(nav.selection == "b")
+        nav.openDetail("b")
+        nav.present(.artifacts("b"), returnFocus: .detail(.openArtifacts))
+        nav.present(.approveClient("b"))
+        #expect(nav.escape(pinned: true) == .closedConfirm)
+        #expect(nav.escape(pinned: true) == .closedSheet(returnFocus: .detail(.openArtifacts)))
+        #expect(nav.escape(pinned: true) == .poppedToList(returnFocus: .row("b")))
+        #expect(nav.escape(pinned: true) == .ignored)
+        #expect(nav.escape(pinned: false) == .closePopover)
+    }
+
+    @Test("A-07 确认、模板隔离、引号转义与清理")
+    func resume() {
+        var x = Fixture.item(id: "x"), y = Fixture.item(id: "y")
+        x.resume = Resume(template: .codex, sessionID: "123", cwd: "/Users/O'Brien")
+        y.resume = Resume(template: .claudeCode, sessionID: "123", cwd: "/Users/O'Brien")
+        let c = controller([x,y])
+        c.startResume("x")
+        guard case .resume(_, let command) = c.nav.confirm else { Issue.record("missing confirmation"); return }
+        #expect(command.commandLine == #"cd -- '/Users/O'\''Brien' && exec codex resume '123'"#)
+        #expect(system.scripts.isEmpty)
+        c.resumeSkipConfirm = true
+        c.confirmResume()
+        c.startResume("x")
+        #expect(system.scripts == Array(repeating: "#!/bin/sh\n" + command.commandLine + "\n", count: 2))
+        #expect(system.removal == 60)
+        c.startResume("y")
+        #expect(c.nav.confirm != nil)
+        #expect(system.launches == 2)
+        for bad in ["", "a\nb", "a\n", "a;", "x y", String(repeating: "x", count: 129)] {
+            #expect(!ResumeCommandBuilder.isValidSessionID(bad))
+        }
+    }
+
+    @Test("A-07 「回到 X」拒绝前导短横线的 session_id（AM-025）")
+    func resumeLeadingDash() {
+        // codex 与 claude-code 各拒绝一次：不弹确认框、不生成或打开 .command。
+        for template: ResumeTemplate in [.codex, .claudeCode] {
+            let item: ItemView = {
+                var item = Fixture.item(id: template.rawValue)
+                item.resume = Resume(template: template, sessionID: "-abc123", cwd: "/Users/O'Brien")
+                return item
+            }()
+            let c = controller([item])
+            let launches = system.launches, scriptCount = system.scripts.count
+            guard let resume = item.resume else { Issue.record("item 缺少 resume"); continue }
+            #expect(ResumeCommandBuilder.build(resume, directoryExists: { _ in true }) == .failure(.invalidSessionID))
+            c.startResume(item.id)
+            #expect(c.nav.confirm == nil)
+            #expect(c.toasts.current?.text == "无法回到 会话：会话信息无效或目录不存在")
+            #expect(system.launches == launches)
+            #expect(system.scripts.count == scriptCount)
+        }
+        // cindy 链接不受 shell 选项限制，前导短横线仍按模板生成。
+        var cindy = Fixture.item(id: "c")
+        cindy.resume = Resume(template: .cindy, sessionID: "-abc123")
+        guard let cindyResume = cindy.resume else { Issue.record("item 缺少 resume"); return }
+        if case .failure = ResumeCommandBuilder.build(cindyResume, directoryExists: { _ in true }) {
+            Issue.record("cindy 链接不应受前导短横线限制")
+        }
+        // 对照：合法 ID 仍按原模板工作。
+        for template: ResumeTemplate in [.codex, .claudeCode] {
+            let resume = Resume(template: template, sessionID: "abc123", cwd: "/Users/O'Brien")
+            guard case .success(let command) = ResumeCommandBuilder.build(resume, directoryExists: { _ in true }) else {
+                Issue.record("合法 ID 应正常生成命令")
+                continue
+            }
+            let tool = template == .codex ? "codex resume 'abc123'" : "claude --resume 'abc123'"
+            #expect(command.commandLine == #"cd -- '/Users/O'\''Brien' && exec "# + tool)
+        }
+    }
+
+    @Test("A-08 成果从严采用打开策略")
+    func artifacts() {
+        var file = ArtifactMeta(id: "a", round: 1, name: "notes.txt", size: 10, sha256: "", uti: "public.plain-text", openPolicy: .preview, missing: false)
+        #expect(ArtifactPolicy.actions(for: file) == [.quickLook,.openWithDefaultApp])
+        #expect(ArtifactPolicy.actions(for: file, resolved: .revealOnly) == [.revealInFinder])
+        for name in ["a.HTML", "a.SVG", "a.command", "a.py"] {
+            file.name = name
+            #expect(ArtifactPolicy.actions(for: file) == [.revealInFinder])
+        }
+        file.missing = true
+        #expect(ArtifactPolicy.actions(for: file).isEmpty)
+    }
+
+    @Test("A-09 快速记录交给谁与字符上限")
+    func quickRecord() {
+        #expect(QuickRecordTarget.layout(for: 4) == .segmented)
+        #expect(QuickRecordTarget.layout(for: 5) == .chips)
+        let targets = QuickRecordTarget.options(approvedAgents: [Fixture.client()])
+        #expect(targets.map(\.label) == ["我自己","cindy","待领取"])
+        let limit = String(repeating: "界", count: 120)
+        #expect(SheetValidation.error(limit, form: .quickRecord) == nil)
+        #expect(SheetValidation.error(limit + "a", form: .quickRecord) != nil)
+        #expect(PopoverText.clamp(limit + "a", to: 120) == limit)
+    }
+
+    @Test("A-03 验收请求重试、版本、撤销令牌、搁置自动展开与归档翻页")
+    func commands() async throws {
+        let item = Fixture.item(id: "x", version: 7)
+        let c = controller([item])
+        await c.accept("x", fadeOut: true)
+        #expect(c.toasts.current?.action == .undo(token: "from-service"))
+        #expect(c.toasts.current?.duration == 5)
+        await c.undo("from-service")
+        await c.snooze("x", choice: c.snoozeChoices[0])
+        #expect(!c.laterCollapsed)
+        await c.loadArchive(reset: true)
+        await c.loadArchive(reset: false)
+        await c.loadArchive(reset: false)
+        let calls = await sender.calls
+        #expect(calls.map(\.method) == [.itemsAccept,.itemsAccept,.itemsUndo,.itemsSnooze,.itemsArchive,.itemsArchive])
+        let decoder = JSONDecoder()
+        let params = try decoder.decode(ItemActionParams.self, from: calls[0].data)
+        #expect(params.expectedVersion == 7)
+        #expect(params.requestID?.isEmpty == false)
+        #expect(try decoder.decode(ItemActionParams.self, from: calls[1].data) == params)
+        #expect(try decoder.decode(ItemsUndoParams.self, from: calls[2].data).undoToken == "from-service")
+        let page = try decoder.decode(ItemsArchiveParams.self, from: calls[5].data)
+        #expect(page.limit == 50 && page.before?.seq == 50)
+        #expect(c.archiveRows.map(\.id) == (1...51).map { "arch-\($0)" })
+        c.nav.openArchive()
+        #expect(c.handleKey(.up))
+        #expect(c.focusRequest == .archiveRow("arch-51"))
+        #expect(c.handleKey(.up))
+        #expect(c.focusRequest == .archiveRow("arch-50"))
+    }
+}
+
+extension PopoverTests {
+    @Test("A-03 离线执行者、返工、第三方路由、系统提醒和提交记录")
+    func variants() {
+        var client = Fixture.client()
+        client.online = false
+        let holder = ClientRef(id: client.id, name: client.name, displayName: client.displayName, letter: "C", removed: false)
+        let context = PopoverContext(now: Fixture.now.date!, clients: [client.id: client])
+        var item = Fixture.item(id: "x", state: .inProgress, group: .running)
+        item.holder = holder
+        item.plan = [.init(index: 0, title: "第一步", status: .done), .init(index: 1, title: "第二步", status: .doing)]
+        let row = PopoverListBuilder.row(item, context: context)
+        #expect(row.detail == "执行者离线 · 任务已保留")
+        #expect(row.leading == .ring(done: 1, total: 2))
+        #expect(PopoverListBuilder.stepMarkers(item, offline: true) == [.done,.currentIdle])
+        #expect(PopoverDetailBuilder.detail(item, context: context).fields.contains(.result(summary: nil, files: [], placeholder: "生成中，完成后出现在这里")))
+        item.holder = nil
+        item.state = .pending
+        item.origin.trust = .thirdParty
+        #expect(PopoverDetailBuilder.claimRule(item, context: context).contains("需要你指派"))
+        item.assignee = holder
+        item.round = 2
+        item.reworkFeedback = "补齐摘要"
+        #expect(PopoverDetailBuilder.claimRule(item, context: context).contains("返工（第 2 轮）"))
+        #expect(PopoverDetailBuilder.detail(item, context: context).fields.contains(.rework("补齐摘要")))
+        item.state = .alertOpen
+        item.alert = .init(code: .clientApproval, subjectID: client.id, message: "接入", affected: ["X"])
+        #expect(PopoverListBuilder.row(item, context: context).meta == "请求接入 · 接入")
+        #expect(PopoverDetailBuilder.detail(item, context: context).primary == .approveClient)
+        item.state = .awaitingReview
+        item.submissions = [.init(round: 2, summary: "只有说明", artifacts: [], submittedAt: Fixture.now, by: holder)]
+        #expect(PopoverDetailBuilder.detail(item, context: context).fields.contains(.result(summary: "只有说明", files: [], placeholder: nil)))
+        let missing = ArtifactMeta(id: "a", round: 2, name: "结果.txt", size: 12, sha256: "", uti: "public.plain-text", openPolicy: .preview, missing: true)
+        item.submissions[0].artifacts = [missing]
+        #expect(PopoverDetailBuilder.detail(item, context: context).fields.contains(.result(summary: "只有说明", files: [missing], placeholder: nil)))
+    }
+
+    @Test("A-05 面板保留打开时的版本、断线禁用与冲突文案")
+    func optimisticVersion() async throws {
+        var item = Fixture.item(id: "x", version: 5)
+        let c = controller([item])
+        c.perform(PopoverRow.QuickAction.snooze, on: item.id)
+        item.version = 6
+        c.model.apply(event: .itemUpserted(.init(item: item)), seq: 2)
+        await c.snooze(item.id, choice: c.snoozeChoices[0])
+        c.model.markDisconnected()
+        await c.accept(item.id, fadeOut: false)
+        let calls = await sender.calls
+        #expect(calls.count == 1)
+        #expect(try JSONDecoder().decode(ItemsSnoozeParams.self, from: calls[0].data).expectedVersion == 5)
+        for (code, message): (ErrorCode, String) in [
+            (.versionConflict, "操作未完成：事项刚刚有了新变化"), (.invalidState, "操作未完成：事项的状态已经变了"),
+            (.undoConflict, "无法撤销：事项刚刚有了新变化"), (.undoExpired, "已超过撤销时间")
+        ] {
+            #expect(PopoverErrorText.text(for: ProtocolError(code: code, message: "")) == message)
+        }
+    }
+}
+
+extension PopoverTests {
+    @Test("A-05 回答、打回和回复来源的请求与面板状态")
+    func sendForms() async throws {
+        let c = controller([Fixture.item(id: "x", version: 8)])
+        c.perform(DetailAction.answer, on: "x")
+        c.requestSend("x")
+        #expect(c.draftError != nil)
+        c.draftText = "保留原文"
+        c.requestSend("x")
+        #expect(c.nav.confirm == .answer("x"))
+        c.dismissConfirm()
+        #expect(await sender.calls.isEmpty)
+        c.requestSend("x")
+        await c.confirmSend()
+        #expect(c.nav.sheet == nil)
+        c.perform(DetailAction.reject, on: "x")
+        c.draftText = "请增加来源"
+        await c.submitReject("x")
+        c.perform(DetailAction.replySource, on: "x")
+        c.draftText = "<at user_id=\"all\">"
+        c.requestSend("x")
+        #expect(c.nav.confirm == .reply("x"))
+        await c.confirmSend()
+        #expect(c.replyStatus == .unknown)
+        #expect(c.nav.sheet == .replySource("x"))
+        let draft = c.draftText
+        c.requestSend("x")
+        #expect(c.nav.confirm == .reply("x"))
+        await c.confirmSend()
+        #expect(c.nav.sheet == nil)
+        let calls = await sender.calls
+        try #require(calls.count == 4)
+        let decoder = JSONDecoder()
+        let answer = try decoder.decode(ItemsAnswerParams.self, from: calls[0].data)
+        #expect(answer.expectedVersion == 8 && answer.text == "保留原文")
+        #expect(try decoder.decode(ItemsRejectParams.self, from: calls[1].data).feedback == "请增加来源")
+        let initial = try decoder.decode(ItemsReplySourceParams.self, from: calls[2].data)
+        let retry = try decoder.decode(ItemsReplySourceParams.self, from: calls[3].data)
+        #expect(initial.text == draft && retry.text == draft)
+        #expect(initial.requestID != retry.requestID)
+    }
+
+    @Test("A-09 快速记录向服务发送目标并显示提示")
+    func create() async throws {
+        let c = controller()
+        c.openQuickRecord()
+        c.quickRecordTarget = .pool
+        c.draftText = "整理会议纪要"
+        await c.submitQuickRecord()
+        #expect(c.toasts.current?.text == "已进入「待领取」，等待智能体领取")
+        #expect(c.nav.sheet == nil)
+        let calls = await sender.calls
+        let call = try #require(calls.first)
+        let params = try JSONDecoder().decode(ItemsCreateParams.self, from: call.data)
+        #expect(call.method == .itemsCreate)
+        #expect(params.title == "整理会议纪要")
+        #expect(params.assignTo.kind == .pool)
+    }
+}
+
+extension PopoverTests {
+    @Test("验收仅适用于待处理和等待验收，预览保留打开时的版本")
+    func acceptFromPreview() async throws {
+        var item = Fixture.item(id: "preview", state: .inProgress)
+        let c = controller([item])
+        await c.accept(item.id, fadeOut: false)
+        #expect(await sender.calls.isEmpty)
+        item.state = .awaitingReview
+        item.version = 2
+        c.model.apply(event: .itemUpserted(.init(item: item)), seq: 2)
+        c.perform(DetailAction.openArtifacts, on: item.id)
+        item.version = 3
+        c.model.apply(event: .itemUpserted(.init(item: item)), seq: 3)
+        await c.accept(item.id, fadeOut: false)
+        let call = try #require(await sender.calls.first)
+        #expect(try JSONDecoder().decode(ItemActionParams.self, from: call.data).expectedVersion == 2)
+    }
+
+    @Test("行淡出期间新打开的面板保留草稿")
+    func acceptWhileOpeningSheet() async throws {
+        let c = controller([Fixture.item(id: "x")])
+        c.rowFadeDuration = .milliseconds(30)
+        let request = Task { await c.accept("x", fadeOut: true) }
+        while !c.isLeaving("x") {
+            await Task.yield()
+            if !(await sender.calls).isEmpty { break }
+        }
+        c.openQuickRecord()
+        c.draftText = "新草稿"
+        await request.value
+        #expect(c.nav.sheet == .quickRecord)
+        #expect(c.draftText == "新草稿")
+    }
+
+    @Test("真实临时命令文件权限与定时清理")
+    func commandFileLifecycle() async throws {
+        let system = LiveResumeSystem()
+        let file = try system.writeCommandFile("#!/bin/sh\n")
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(file.pathExtension == "command")
+        let regular = file.deletingPathExtension().appendingPathExtension("webloc")
+        try Data().write(to: regular)
+        defer { try? FileManager.default.removeItem(at: regular) }
+        #expect(LiveArtifactSystem().requiresReveal(regular))
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o700)
+        system.scheduleRemoval(file, after: 0)
+        for _ in 0..<100 where FileManager.default.fileExists(atPath: file.path) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+}

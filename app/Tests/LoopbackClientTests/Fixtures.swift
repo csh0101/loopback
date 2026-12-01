@@ -178,8 +178,18 @@ struct TestSandbox: Sendable {
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
-        try Data(token.utf8).write(to: URL(fileURLWithPath: dir + "/ui.token"))
+        try replaceToken(with: Data(token.utf8))
         return dir
+    }
+
+    func replaceToken(with data: Data) throws {
+        let temporary = dataDir + "/" + UUID().uuidString
+        defer { try? FileManager.default.removeItem(atPath: temporary) }
+        try data.write(to: URL(fileURLWithPath: temporary))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temporary)
+        guard rename(temporary, dataDir + "/ui.token") == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
     }
 
     func paths(socketPath: String, diagnosticSocketPath: String? = nil) -> LoopbackPaths {

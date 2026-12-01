@@ -41,7 +41,7 @@ type Registry struct {
 	handlers map[protocol.Method]Handler
 }
 
-// NewRegistry 返回空登记表（测试与 server/internal/slice 用）。
+// NewRegistry 返回空登记表（测试用）。
 func NewRegistry() *Registry { return &Registry{handlers: map[protocol.Method]Handler{}} }
 
 // Default 是生产使用的登记表；handler 文件在 init() 里登记。

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- SPEC §3.6：必需键。版本号在构建时由 scripts/build-app.sh 用 plutil 覆盖。 -->
+	<key>CFBundleIdentifier</key>
+	<string>dev.loopback.app</string>
+	<key>CFBundleName</key>
+	<string>回环</string>
+	<key>CFBundleDisplayName</key>
+	<string>回环</string>
+	<key>CFBundleExecutable</key>
+	<string>Loopback</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- §3.6 / AM-023：main.swift 用 NSApplicationMain，靠这个键选中 P17 的 NSApplication 子类。 -->
+	<key>NSPrincipalClass</key>
+	<string>LoopbackApp.LoopbackShellApplication</string>
+</dict>
+</plist>
