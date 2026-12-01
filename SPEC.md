@@ -1,6 +1,6 @@
 # 回环（Loopback）规格说明
 
-Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-016）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
+Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-020）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
 
 Purpose: 定义「回环」：一个 macOS 菜单栏应用加一个本机常驻任务服务，专门管理“还没闭环的事”。它把消息来源里的事情变成事项，供外部智能体通过命令行领取、执行、提问和提交成果；只有用户验收后，事项才算闭环。
 
@@ -443,7 +443,7 @@ docs/IMPLEMENTATION.md  docs/contracts/amendments.md
 | T19 | 现在处理（`items.wake`） | ui | `waiting_on` | `todo` | `kind` 改为 self | `item.woken` |
 | T20 | 重新打开（`items.reopen`） | ui | `done` | 有成果且 `executor` 非空 → `awaiting_review`；`kind=task` 但没有成果，或有成果但 `executor` 为空 → `pending`（清空 `assignee`，不清空 `executor`）；其余 → `todo` | 回到 `awaiting_review` 时，`holder` 恢复为 `executor`（AM-008） | `item.reopened`「你重新打开了事项」 |
 | T21 | 系统提醒产生 | system | — | `alert_open` | 满足 I-10；重复产生时只更新内容 | `alert.raised`，文案见 §9.6 |
-| T22 | 系统提醒解决 | system | `alert_open`，或 `resume_state=alert_open` 的 `snoozed` | `resolved` | 触发条件见 §9.6 | `alert.resolved`「已恢复」或「已同意接入」「已拒绝接入」 |
+| T22 | 系统提醒解决 | system | `alert_open`，或 `resume_state=alert_open` 的 `snoozed` | `resolved` | 触发条件见 §9.6 | `alert.resolved`「已恢复」或「已同意接入」「已拒绝接入」「接入请求已过期」「接入记录已移除」（后两条 AM-020） |
 | T23 | 移除智能体记录（`clients.remove`） | ui | 它持有或被指派的事项 | 见右 | `in_progress`、`waiting_input`（含相应的 `snoozed`）→ `pending`，清空 holder、assignee、搁置，租约以 `client_removed` 结束；被指派给它的 `pending` → 清空 assignee；`awaiting_review`（含相应的 `snoozed`）保持不变，执行者显示为「X（已移除）」；`executor` 一律保留（AM-008）；删除含它的路由 | `task.holder_removed`「X 的记录已移除，任务回到待领取」 |
 | T24 | 不需要处理（`items.dismiss`） | ui | `pending`、`in_progress`、`waiting_input`（含相应的 `snoozed`） | `done` | `close_reason=dismissed`；有租约时以 `dismissed` 结束；清空 `holder`，保留 `executor` | `item.dismissed`「你标记为不需要处理」 |
 | T25 | 等待对方（`items.push kind=wait`） | source | — | `waiting_on` | `wait_on_label` 必填 | `item.created`「等待 <label> 回复」 |
@@ -489,6 +489,7 @@ docs/IMPLEMENTATION.md  docs/contracts/amendments.md
 - 只缓存成功结果，以及 `retryable=false` 的业务错误。`retryable=true` 的错误 MUST NOT 缓存。
 - `tasks.claim` 和 `tasks.track` 的幂等记录 MUST NOT 保存租约明文，`lease` 字段置空后再存。用同一个 `request_id` 重放时，服务轮换租约：签发新租约，旧租约以 `reissued` 结束，返回新租约（AM-002）。
 - `items.reply_source` 不走本节的幂等缓存，改由 Outbound 记录去重（§9.7）。
+- `clients.reissue` 和 `feishu.pairing_code` 的结果含一次性码明文，MUST NOT 写进幂等记录。它们不走本节的幂等缓存：用同一个 `request_id` 重放时，重新生成一个码，并作废旧码（与租约轮换同理，AM-020）。
 - 同一个 key 的并发请求在单写入通道里串行执行，后到的那个直接读到先到的结果。
 - 幂等记录保存 24 小时。
 - 自然幂等：
@@ -784,7 +785,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 | `items.undo({undo_token}) → {}` | §5.7 |
 | `items.reply_source({item_id, text(1..2000)}) → {outbound_id, state: "sent"}` | §9.7；可能返回 `SEND_FAILED`、`SEND_OUTCOME_UNKNOWN`、`SOURCE_UNAVAILABLE` |
 | `items.artifact_path({artifact_id}) → {path, open_policy}` | 本地绝对路径，供 Quick Look 使用 |
-| `clients.approve / reject / remove({client_id})` | 拒绝也可用于 `approved` 的客户端，效果等同移除记录，并保留名字的拒绝状态 |
+| `clients.approve / reject / remove({client_id})` | 拒绝也可用于 `approved` 的客户端，效果等同移除记录，并保留名字的拒绝状态。同意时，若已有显示名相同（不区分大小写）的已批准客户端，返回 `BAD_REQUEST`（field=display_name），防止冒名（AM-020） |
 | `clients.reissue({client_id}) → {code, expires_at}` | 生成「重新发放凭据」的一次性码 |
 | `routes.add / routes.remove({source_id, client_id}) → {undo_token}` | |
 | `service.set_accepting({accepting: boolean}) → {undo_token}` | |
