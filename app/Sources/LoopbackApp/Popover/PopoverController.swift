@@ -1,0 +1,659 @@
+import AppKit
+import Foundation
+import LoopbackClient
+
+/// Calls the popover makes into the shell and the system (AM-023). Production values come from
+/// `AppEnvironment`; tests record them.
+struct PopoverHooks {
+    var closePopover: @MainActor () -> Void = {}
+    var openSettings: @MainActor (SettingsSection) -> Void = { _ in }
+    var copyText: @MainActor (String) -> Void = { _ in }
+    var openURL: @MainActor (URL) -> Void = { _ in }
+    var isPinned: @MainActor () -> Bool = { false }
+    var setPinned: @MainActor (Bool) -> Void = { _ in }
+}
+
+/// §11.6 one archive row.
+struct ArchiveRow: Equatable, Identifiable {
+    let id: ItemID
+    let title: String
+    let meta: String
+
+    static func make(_ item: ItemView, now: Date, calendar: Calendar = .current) -> ArchiveRow {
+        let when = (item.closedAt?.date).map { PopoverText.dayAndClock($0, now: now, calendar: calendar) } ?? ""
+        let meta: String
+        if item.closeReason == .dismissed {
+            meta = "不需要处理 · \(when)"
+        } else if let executor = item.executor?.displayName {
+            meta = "\(executor) · 完成于 \(when)"
+        } else {
+            meta = "完成于 \(when)"
+        }
+        return ArchiveRow(id: item.id, title: PopoverText.shortTitle(item.title), meta: meta)
+    }
+}
+
+/// §11.6 paging state of `items.archive` (50 per page, `(closed_at desc, seq desc)`).
+struct ArchiveState: Equatable {
+    var items: [ItemView] = []
+    var next: ArchiveCursor?
+    var loading = false
+    var loaded = false
+    var reachedEnd = false
+    static let pageSize = 50
+}
+
+/// The popover's controller: derives every view model from `LoopbackModel` and turns user actions
+/// into §6.5.4 commands. SwiftUI views only read it and call its methods (SPEC §11.2–§11.8).
+@MainActor
+@Observable
+final class PopoverController {
+    let model: LoopbackModel
+    let toasts = PopoverToastCenter()
+
+    var nav = PopoverNavigation()
+    /// §11.2: 「稍后处理」 fold state, kept in App-local preferences.
+    var laterCollapsed: Bool {
+        didSet { prefs.set(laterCollapsed, forKey: PopoverPreferenceKey.laterCollapsed) }
+    }
+    /// §11.3: expanded in-progress rows.
+    var expanded: Set<ItemID> = []
+    /// §11.3: rows fading out before `items.accept`.
+    private(set) var leaving: Set<ItemID> = []
+    /// Items with a command in flight; their buttons are disabled.
+    private(set) var busy: Set<ItemID> = []
+    /// Refreshed at least every 60 s for relative times (§11.3).
+    private(set) var now: Date
+    /// `items.get` results (timeline included), refreshed when the item changes (§11.4).
+    private(set) var fetchedDetails: [ItemID: ItemView] = [:]
+    private(set) var archive = ArchiveState()
+    /// The view applies this focus request and clears it (§11.5, §11.7).
+    var focusRequest: PopoverFocus?
+
+    // Sheet drafts (§11.5).
+    var draftText = "" { didSet { if draftText != oldValue { draftError = nil } } }
+    private(set) var draftError: String?
+    var quickRecordTarget: QuickRecordTarget.Kind = .mySelf
+    private(set) var replyStatus: ReplySourceStatus = .editing
+    private(set) var sheetBusy = false
+    /// 「以后不再询问」 checkbox of the resume dialog (§8.3).
+    var resumeSkipConfirm = false
+    /// 「成果预览」: the selected file and resolved paths (§11.5, §17.5).
+    private(set) var selectedArtifactID: String?
+    private(set) var artifactPaths: [String: ItemsArtifactPathResult] = [:]
+
+    @ObservationIgnored let runner: PopoverCommandRunner
+    @ObservationIgnored private let prefs: any PopoverPreferenceStore
+    @ObservationIgnored private let resumeSystem: any ResumeSystem
+    @ObservationIgnored private let artifactSystem: any ArtifactSystem
+    @ObservationIgnored var hooks: PopoverHooks
+    @ObservationIgnored private let clock: @MainActor () -> Date
+    @ObservationIgnored let calendar: Calendar
+    /// §11.3: 260 ms fade before 「完成」 runs; zero in tests.
+    @ObservationIgnored var rowFadeDuration: Duration = .milliseconds(260)
+    /// Items created from 「快速记录」: no 「新消息已进入「待领取」」 toast for them.
+    @ObservationIgnored private var createdByMe: Set<ItemID> = []
+
+    init(model: LoopbackModel,
+         runner: PopoverCommandRunner,
+         prefs: any PopoverPreferenceStore,
+         resumeSystem: any ResumeSystem,
+         artifactSystem: any ArtifactSystem,
+         hooks: PopoverHooks = PopoverHooks(),
+         clock: @escaping @MainActor () -> Date = { Date() },
+         calendar: Calendar = .current) {
+        self.model = model
+        self.runner = runner
+        self.prefs = prefs
+        self.resumeSystem = resumeSystem
+        self.artifactSystem = artifactSystem
+        self.hooks = hooks
+        self.clock = clock
+        self.calendar = calendar
+        self.now = clock()
+        self.laterCollapsed = prefs.bool(forKey: PopoverPreferenceKey.laterCollapsed) ?? true
+    }
+
+    // MARK: - Derived view models
+
+    var context: PopoverContext {
+        PopoverContext(now: now, calendar: calendar, clients: model.snapshot.clients, routes: model.routes,
+                       isStale: model.isStale)
+    }
+
+    var isStale: Bool { model.isStale }
+    /// §11.2 toolbar subtitle.
+    var subtitle: String { model.subtitle }
+    var isPinned: Bool { hooks.isPinned() }
+
+    var sections: [PopoverSection] {
+        PopoverListBuilder.sections(need: model.need, pending: model.pending, running: model.running,
+                                    later: model.later, context: context, laterCollapsed: laterCollapsed)
+    }
+
+    /// Rows reachable with ↑ / ↓, in display order (§11.7).
+    var visibleRowIDs: [ItemID] { sections.flatMap { $0.visibleRows.map(\.id) } }
+
+    func item(_ id: ItemID) -> ItemView? { model.item(id: id) ?? fetchedDetails[id] }
+
+    func detail(_ id: ItemID) -> PopoverDetail? {
+        item(id).map { PopoverDetailBuilder.detail($0, context: context) }
+    }
+
+    /// §11.4 「时间线」 (only `items.get` carries it).
+    func timeline(_ id: ItemID) -> [TimelineEvent] { fetchedDetails[id]?.timeline ?? [] }
+
+    var archiveRows: [ArchiveRow] { archive.items.map { ArchiveRow.make($0, now: now, calendar: calendar) } }
+
+    var snoozeChoices: [SnoozeChoice] { SnoozeChoice.choices(now: now, calendar: calendar) }
+
+    var quickRecordTargets: [QuickRecordTarget] { QuickRecordTarget.options(approvedAgents: context.approvedAgents) }
+
+    func assignChoices(_ id: ItemID) -> [AssignChoice] {
+        item(id).map { AssignChoice.choices(for: $0, context: context) } ?? []
+    }
+
+    func isBusy(_ id: ItemID) -> Bool { busy.contains(id) }
+    func isLeaving(_ id: ItemID) -> Bool { leaving.contains(id) }
+
+    func tick() { now = clock() }
+
+    // MARK: - Toolbar and navigation (§11.2, §11.7)
+
+    func togglePin() {
+        let pinned = !hooks.isPinned()
+        hooks.setPinned(pinned)
+        toasts.show(pinned ? "已固定，点击外部不会收起" : "已取消固定")
+    }
+
+    func openSettings() { hooks.openSettings(.connectors) }
+
+    func openQuickRecord() {
+        guard !isStale else { return }
+        resetDraft()
+        quickRecordTarget = .mySelf
+        nav.present(.quickRecord, returnFocus: .quickRecord)
+    }
+
+    func openDetail(_ id: ItemID) {
+        nav.openDetail(id)
+        focusRequest = .back
+        Task { await refreshDetail(id) }
+    }
+
+    func openArchive() {
+        nav.openArchive()
+        focusRequest = .back
+        Task { await loadArchive(reset: true) }
+    }
+
+    func backToList() {
+        focusRequest = nav.backToList()
+    }
+
+    func toggleLater() { laterCollapsed.toggle() }
+
+    func toggleExpanded(_ id: ItemID) {
+        if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
+    }
+
+    /// Row click: open the detail page; in-progress rows expand instead (§11.3).
+    func activateRow(_ id: ItemID) {
+        nav.selection = id
+        if model.item(id: id)?.state == .inProgress { toggleExpanded(id) } else { openDetail(id) }
+    }
+
+    enum Key { case up, down, enter, escape }
+
+    /// §11.7 keyboard handling. Returns whether the key was consumed.
+    @discardableResult
+    func handleKey(_ key: Key) -> Bool {
+        switch key {
+        case .escape:
+            switch nav.escape(pinned: hooks.isPinned()) {
+            case .closedConfirm: return true
+            case .closedSheet(let focus), .poppedToList(let focus):
+                focusRequest = focus
+                return true
+            case .closePopover:
+                hooks.closePopover()
+                return true
+            case .ignored:
+                return true
+            }
+        case .up, .down:
+            guard nav.screen == .list, nav.sheet == nil, nav.confirm == nil else { return false }
+            nav.moveSelection(by: key == .up ? -1 : 1, in: visibleRowIDs)
+            focusRequest = nav.selection.map(PopoverFocus.row)
+            return nav.selection != nil
+        case .enter:
+            guard nav.screen == .list, nav.sheet == nil, nav.confirm == nil,
+                  let id = nav.selection, visibleRowIDs.contains(id) else { return false }
+            activateRow(id)
+            return true
+        }
+    }
+
+    func dismissSheet() { focusRequest = nav.dismissSheet() }
+    func dismissConfirm() { nav.dismissConfirm() }
+
+    // MARK: - Row quick actions (§11.3)
+
+    func perform(_ action: PopoverRow.QuickAction, on id: ItemID) {
+        guard !isStale else { return }
+        nav.selection = id
+        switch action {
+        case .complete: Task { await accept(id, fadeOut: true) }
+        case .snooze: presentSheet(.snooze(id), from: .row(id))
+        case .answer: presentSheet(.answer(id), from: .row(id))
+        case .handle: openDetail(id)
+        case .assign: presentSheet(.assign(id), from: .row(id))
+        case .wake: Task { await wake(id) }
+        }
+    }
+
+    // MARK: - Detail actions (§11.4)
+
+    func perform(_ action: DetailAction, on id: ItemID) {
+        guard !isStale, let item = item(id) else { return }
+        let from = PopoverFocus.detail(action)
+        switch action {
+        case .copyClaimCommand:
+            hooks.copyText("loopbackctl tasks claim \(id)")
+            toasts.show("已复制领取命令")
+        case .dismiss: Task { await dismiss(id) }
+        case .takeOver: Task { await takeOver(id) }
+        case .assign: presentSheet(.assign(id), from: from)
+        case .resume: startResume(id)
+        case .release: Task { await release(id) }
+        case .replySource: presentSheet(.replySource(id), from: from)
+        case .snooze: presentSheet(.snooze(id), from: from)
+        case .answer: presentSheet(.answer(id), from: from)
+        case .openArtifacts:
+            presentSheet(.artifacts(id), from: from)
+            if let first = item.submissions.first?.artifacts.first { selectArtifact(first) }
+        case .reject: presentSheet(.reject(id), from: from)
+        case .accept: Task { await accept(id, fadeOut: false) }
+        case .wake: Task { await wake(id) }
+        case .goToConnectors, .reauthorize: hooks.openSettings(.connectors)
+        case .approveClient: nav.present(.approveClient(id))
+        case .rejectClient: nav.present(.rejectClient(id))
+        }
+    }
+
+    private func presentSheet(_ sheet: PopoverSheet, from focus: PopoverFocus) {
+        resetDraft()
+        nav.present(sheet, returnFocus: focus)
+    }
+
+    private func resetDraft() {
+        draftText = ""
+        draftError = nil
+        replyStatus = .editing
+        sheetBusy = false
+        selectedArtifactID = nil
+    }
+
+    // MARK: - Commands (§6.5.4, §5.6 request_id, expected_version)
+
+    /// Sends one command; reports failures as a toast unless `quiet`.
+    private func send<P: Codable & Sendable & Equatable, R: Codable & Sendable & Equatable>(
+        _ method: MethodName, _ params: P, as resultType: R.Type, item id: ItemID?, quiet: Bool = false
+    ) async -> Result<R, any Error> {
+        if let id { busy.insert(id) }
+        defer { if let id { busy.remove(id) } }
+        do {
+            return .success(try await runner.run(method, params: params, as: R.self))
+        } catch {
+            if !quiet { toasts.show(PopoverErrorText.text(for: error)) }
+            return .failure(error)
+        }
+    }
+
+    /// An undoable item action: shows the §11.8 toast with 「撤销」 on success.
+    @discardableResult
+    private func undoable<P: Codable & Sendable & Equatable>(
+        _ method: MethodName, _ params: P, item id: ItemID, toast: String
+    ) async -> Bool {
+        guard case .success(let result) = await send(method, params, as: UndoResult.self, item: id) else { return false }
+        toasts.show(toast, action: .undo(token: result.undoToken))
+        return true
+    }
+
+    private func actionParams(_ item: ItemView) -> ItemActionParams {
+        ItemActionParams(requestID: runner.newRequestID(), itemID: item.id, expectedVersion: item.version)
+    }
+
+    private func leaveDetail(_ id: ItemID) {
+        if nav.screen == .detail(id) { focusRequest = nav.backToList() }
+    }
+
+    /// T15 「标记完成」; from a row the row first fades out for 260 ms (§11.3).
+    func accept(_ id: ItemID, fadeOut: Bool) async {
+        guard !isStale, let item = item(id), !busy.contains(id) else { return }
+        let params = actionParams(item)
+        if fadeOut {
+            leaving.insert(id)
+            if rowFadeDuration > .zero { try? await Task.sleep(for: rowFadeDuration) }
+        }
+        nav.dismissSheet()
+        let ok = await undoable(.itemsAccept, params, item: id, toast: "已闭环：\(PopoverText.shortTitle(item.title))")
+        leaving.remove(id)
+        if ok { leaveDetail(id) }
+    }
+
+    /// T17 「稍后」; the 「稍后处理」 group opens afterwards (§11.2).
+    func snooze(_ id: ItemID, choice: SnoozeChoice) async {
+        guard !isStale, let item = item(id) else { return }
+        let params = ItemsSnoozeParams(requestID: runner.newRequestID(), itemID: id, option: choice.option,
+                                       expectedVersion: item.version)
+        focusRequest = nav.dismissSheet()
+        if await undoable(.itemsSnooze, params, item: id, toast: "已搁置 · \(choice.label)") {
+            laterCollapsed = false
+            leaveDetail(id)
+        }
+    }
+
+    /// T18 / T19 「现在处理」.
+    func wake(_ id: ItemID) async {
+        guard !isStale, let item = item(id) else { return }
+        if await undoable(.itemsWake, actionParams(item), item: id, toast: "已移回「需要你」") { leaveDetail(id) }
+    }
+
+    /// T14 「释放回待领取」.
+    func release(_ id: ItemID) async {
+        guard !isStale, let item = item(id) else { return }
+        await undoable(.itemsRelease, actionParams(item), item: id, toast: "已释放回「待领取」")
+    }
+
+    /// T24 「不需要处理」.
+    func dismiss(_ id: ItemID) async {
+        guard !isStale, let item = item(id) else { return }
+        if await undoable(.itemsDismiss, actionParams(item), item: id, toast: "已标记为不需要处理") { leaveDetail(id) }
+    }
+
+    /// T5 「我自己处理」.
+    func takeOver(_ id: ItemID) async {
+        guard !isStale, let item = item(id) else { return }
+        focusRequest = nav.dismissSheet() ?? focusRequest
+        await undoable(.itemsTakeOver, actionParams(item), item: id, toast: "已移到「需要你」，由你自己处理")
+    }
+
+    /// T4 「指派给…」; `clientID == nil` cancels the assignment.
+    func assign(_ id: ItemID, to clientID: String?) async {
+        guard !isStale, let item = item(id) else { return }
+        let params = ItemsAssignParams(requestID: runner.newRequestID(), itemID: id, clientID: clientID,
+                                       expectedVersion: item.version)
+        focusRequest = nav.dismissSheet() ?? focusRequest
+        let name = clientID.flatMap { model.snapshot.clients[$0]?.displayName } ?? clientID ?? ""
+        await undoable(.itemsAssign, params, item: id,
+                       toast: clientID == nil ? "已取消指派" : "已指派给 \(name)，等它来领取")
+    }
+
+    /// T11 「发送给 X」 (not undoable).
+    func submitAnswer(_ id: ItemID) async {
+        guard !isStale, let item = item(id), !sheetBusy else { return }
+        let agent = (item.holder ?? item.executor)?.displayName ?? "智能体"
+        if let error = SheetValidation.error(draftText, form: .answer(agent: agent)) { draftError = error; return }
+        let params = ItemsAnswerParams(requestID: runner.newRequestID(), itemID: id, text: draftText,
+                                       expectedVersion: item.version)
+        sheetBusy = true
+        let result = await send(.itemsAnswer, params, as: MutationResult.self, item: id)
+        sheetBusy = false
+        if case .success = result { dismissSheet() }
+    }
+
+    /// T16 「发回给 X」.
+    func submitReject(_ id: ItemID) async {
+        guard !isStale, let item = item(id), !sheetBusy else { return }
+        let agent = item.executor?.displayName ?? "智能体"
+        if let error = SheetValidation.error(draftText, form: .reject(agent: agent)) { draftError = error; return }
+        let params = ItemsRejectParams(requestID: runner.newRequestID(), itemID: id, feedback: draftText,
+                                       expectedVersion: item.version)
+        sheetBusy = true
+        let ok = await undoable(.itemsReject, params, item: id, toast: "已打回给 \(agent)，它下次来领时会先处理")
+        sheetBusy = false
+        if ok { dismissSheet() }
+    }
+
+    /// §9.2 「记录」 (T2, T3, T3b).
+    func submitQuickRecord() async {
+        guard !isStale, !sheetBusy else { return }
+        if let error = SheetValidation.error(draftText, form: .quickRecord) { draftError = error; return }
+        let target = quickRecordTargets.first { $0.kind == quickRecordTarget } ?? quickRecordTargets[0]
+        let title = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let params = ItemsCreateParams(requestID: runner.newRequestID(), title: title, assignTo: target.assignTo)
+        sheetBusy = true
+        let result = await send(.itemsCreate, params, as: ItemsCreateResult.self, item: nil)
+        sheetBusy = false
+        guard case .success(let created) = result else { return }
+        createdByMe.insert(created.itemID)
+        dismissSheet()
+        toasts.show(target.successToast)
+    }
+
+    /// §9.7 「发送」 / 「仍要重发」: every user attempt uses a new request_id; automatic retries of one
+    /// attempt reuse it.
+    func sendReply(_ id: ItemID) async {
+        guard !isStale, item(id) != nil, replyStatus != .sending else { return }
+        if let error = SheetValidation.error(draftText, form: .replySource) { draftError = error; return }
+        let params = ItemsReplySourceParams(requestID: runner.newRequestID(), itemID: id, text: draftText)
+        replyStatus = .sending
+        let result = await send(.itemsReplySource, params, as: ItemsReplySourceResult.self, item: id, quiet: true)
+        switch result {
+        case .success:
+            replyStatus = .editing
+            dismissSheet()
+            toasts.show("已回复到飞书")
+        case .failure(let error):
+            switch PopoverErrorText.code(error) {
+            case .sendOutcomeUnknown: replyStatus = .unknown
+            case .sourceUnavailable: replyStatus = .unavailable
+            case .sendFailed:
+                replyStatus = .failed("发送失败：\(PopoverErrorText.protocolError(error)?.message ?? "")")
+            default: replyStatus = .failed(PopoverErrorText.text(for: error))
+            }
+        }
+    }
+
+    /// §9.7 「在飞书中查看」.
+    func openOriginal(_ id: ItemID) {
+        guard let item = item(id), let url = PopoverText.originURL(item.origin) else { return }
+        hooks.openURL(url)
+    }
+
+    /// §9.6 「同意」 / 「拒绝」 after the confirmation dialog (not undoable).
+    func confirmClientDecision() async {
+        guard !isStale else { return }
+        let id: ItemID, approve: Bool
+        switch nav.confirm {
+        case .approveClient(let item): (id, approve) = (item, true)
+        case .rejectClient(let item): (id, approve) = (item, false)
+        default: return
+        }
+        nav.dismissConfirm()
+        guard let alert = item(id)?.alert else { return }
+        let params = ClientIDParams(requestID: runner.newRequestID(), clientID: alert.subjectID)
+        if case .success = await send(approve ? .clientsApprove : .clientsReject, params, as: MutationResult.self, item: id) {
+            leaveDetail(id)
+        }
+    }
+
+    /// §11.8 「撤销」.
+    func undo(_ token: String) async {
+        toasts.dismiss()
+        let params = ItemsUndoParams(requestID: runner.newRequestID(), undoToken: token)
+        _ = await send(.itemsUndo, params, as: MutationResult.self, item: nil)
+    }
+
+    /// §11.8 「查看」.
+    func view(_ id: ItemID) {
+        toasts.dismiss()
+        openDetail(id)
+    }
+
+    // MARK: - 「回到 X」 (§8.3)
+
+    func startResume(_ id: ItemID) {
+        guard let item = item(id), let resume = item.resume else { return }
+        let agent = (item.holder ?? item.executor)?.displayName ?? "会话"
+        switch ResumeCommandBuilder.build(resume, directoryExists: resumeSystem.directoryExists) {
+        case .failure:
+            toasts.show("无法回到 \(agent)：会话信息无效或目录不存在")
+        case .success(let command):
+            if prefs.bool(forKey: PopoverPreferenceKey.skipResumeConfirm(command.template)) == true {
+                execute(command)
+            } else {
+                resumeSkipConfirm = false
+                nav.present(.resume(id, command))
+            }
+        }
+    }
+
+    /// The dialog's 「打开」; 「以后不再询问」 is remembered per template.
+    func confirmResume() {
+        guard case .resume(_, let command) = nav.confirm else { return }
+        if resumeSkipConfirm { prefs.set(true, forKey: PopoverPreferenceKey.skipResumeConfirm(command.template)) }
+        nav.dismissConfirm()
+        execute(command)
+    }
+
+    private func execute(_ command: ResumeCommand) {
+        switch command.action {
+        case .openURL(let url):
+            resumeSystem.open(url)
+        case .terminal(let script):
+            do {
+                let file = try resumeSystem.writeCommandFile(script)
+                resumeSystem.scheduleRemoval(file, after: 60)
+                try resumeSystem.openInTerminal(file)
+            } catch {
+                toasts.show("无法打开「终端」")
+                return
+            }
+        }
+        hooks.closePopover()
+    }
+
+    // MARK: - Artifacts (§11.5 「成果预览」, §17.5)
+
+    func selectArtifact(_ meta: ArtifactMeta) {
+        selectedArtifactID = meta.id
+        guard !meta.missing, artifactPaths[meta.id] == nil else { return }
+        Task { await resolveArtifact(meta) }
+    }
+
+    func resolveArtifact(_ meta: ArtifactMeta) async {
+        let params = ItemsArtifactPathParams(artifactID: meta.id)
+        if case .success(let result) = await send(.itemsArtifactPath, params, as: ItemsArtifactPathResult.self, item: nil) {
+            artifactPaths[meta.id] = result
+        }
+    }
+
+    func artifactActions(_ meta: ArtifactMeta) -> [ArtifactAction] {
+        ArtifactPolicy.actions(for: meta, resolved: artifactPaths[meta.id]?.openPolicy)
+    }
+
+    /// The local file for an artifact, once `items.artifact_path` answered with an absolute path.
+    func artifactURL(_ meta: ArtifactMeta) -> URL? {
+        guard let path = artifactPaths[meta.id]?.path, path.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: path)
+    }
+
+    func perform(_ action: ArtifactAction, on meta: ArtifactMeta) {
+        guard artifactActions(meta).contains(action), let url = artifactURL(meta) else { return }
+        switch action {
+        case .quickLook: selectedArtifactID = meta.id
+        case .openWithDefaultApp: artifactSystem.openWithDefaultApp(url)
+        case .revealInFinder: artifactSystem.revealInFinder(url)
+        }
+    }
+
+    // MARK: - Detail and archive loading
+
+    /// `items.get` for the timeline (§11.4).
+    func refreshDetail(_ id: ItemID) async {
+        let params = ItemsGetParams(itemID: id)
+        if case .success(let result) = await send(.itemsGet, params, as: ItemsGetResult.self, item: nil, quiet: true) {
+            fetchedDetails[id] = result.item
+        }
+    }
+
+    /// `items.archive` paging (§11.6).
+    func loadArchive(reset: Bool) async {
+        if reset { archive = ArchiveState() }
+        guard !archive.loading, !archive.reachedEnd else { return }
+        archive.loading = true
+        let params = ItemsArchiveParams(before: reset ? nil : archive.next, limit: ArchiveState.pageSize)
+        let result = await send(.itemsArchive, params, as: ItemsArchiveResult.self, item: nil, quiet: true)
+        archive.loading = false
+        guard case .success(let page) = result else { return }
+        let known = Set(archive.items.map(\.id))
+        archive.items += page.items.filter { !known.contains($0.id) }
+        archive.next = page.next
+        archive.reachedEnd = page.next == nil
+        archive.loaded = true
+    }
+
+    /// T20 「重新打开」 from the archive.
+    func reopen(_ id: ItemID) async {
+        guard !isStale, let item = archive.items.first(where: { $0.id == id }) ?? self.item(id) else { return }
+        if case .success = await send(.itemsReopen, actionParams(item), as: MutationResult.self, item: id) {
+            archive.items.removeAll { $0.id == id }
+        }
+    }
+
+    // MARK: - Model changes
+
+    /// Called when the read model's items change: drops state of vanished items and raises the
+    /// event toasts with 「查看」 (§11.8).
+    func itemsChanged(from old: [ItemID: ItemView], to new: [ItemID: ItemView]) {
+        if case .detail(let id) = nav.screen {
+            if let current = new[id], let previous = old[id],
+               current.version != previous.version || current.progressRev != previous.progressRev {
+                Task { await refreshDetail(id) }
+            }
+        }
+        expanded = expanded.filter { new[$0]?.state == .inProgress }
+        guard !old.isEmpty, !model.isStale else { return }
+        for (id, item) in new.sorted(by: { $0.key < $1.key }) {
+            guard let previous = old[id] else {
+                if item.state == .pending, !createdByMe.contains(id) {
+                    toasts.show("新消息已进入「待领取」", action: .view(id))
+                }
+                continue
+            }
+            guard previous.state != item.state else { continue }
+            let agent = (item.holder ?? item.executor)?.displayName ?? "智能体"
+            if item.state == .awaitingReview, [.inProgress, .waitingInput].contains(previous.state) {
+                toasts.show("\(agent) 已提交成果，等待你验收", action: .view(id))
+            } else if item.state == .waitingInput, previous.state == .inProgress {
+                toasts.show("\(agent) 需要你补充信息", action: .view(id))
+            }
+        }
+    }
+}
+
+extension PopoverController {
+    /// Production wiring from the shell's environment (AM-023).
+    convenience init(env: AppEnvironment) {
+        self.init(
+            model: env.model,
+            runner: PopoverCommandRunner(sender: LiveCommandSender(client: env.client)),
+            prefs: UserDefaultsPreferenceStore(),
+            resumeSystem: LiveResumeSystem(),
+            artifactSystem: LiveArtifactSystem(),
+            hooks: PopoverHooks(
+                closePopover: { [weak env] in env?.closePopover() },
+                openSettings: { [weak env] section in env?.openSettings(section) },
+                copyText: { text in
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                },
+                openURL: { url in NSWorkspace.shared.open(url) },
+                isPinned: { [weak env] in env?.isPopoverPinned ?? false },
+                setPinned: { [weak env] pinned in env?.isPopoverPinned = pinned }
+            )
+        )
+    }
+}
