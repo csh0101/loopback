@@ -245,6 +245,65 @@ struct PopoverTests {
         #expect(nav.escape(pinned: false) == .closePopover)
     }
 
+    @Test("A-06 Esc 经控制器逐层返回：确认框 → 面板 → 详情或归档 → 收起；固定时根列表不收起（AM-034）")
+    func escapeSequence() {
+        var item = Fixture.item(id: "x")
+        item.resume = Resume(template: .cindy, sessionID: "abc123", cwd: "/Users/O'Brien")
+        let c = controller([item])
+        var closed = 0
+        c.hooks.closePopover = { closed += 1 }
+
+        // 根列表、未固定：收起。
+        #expect(c.handleKey(.escape))
+        #expect(closed == 1)
+        // 详情 → 回到列表，焦点回到原来那一行。
+        c.openDetail("x")
+        c.focusRequest = nil
+        #expect(c.handleKey(.escape))
+        #expect(c.nav.screen == .list && c.focusRequest == .row("x") && closed == 1)
+        // 归档 → 回到列表。
+        c.openArchive()
+        c.focusRequest = nil
+        #expect(c.handleKey(.escape))
+        #expect(c.nav.screen == .list && c.focusRequest == .row("x") && closed == 1)
+        // 详情 → 面板 → 确认框：每按一次只退一层。
+        c.openDetail("x")
+        c.focusRequest = nil
+        c.perform(DetailAction.answer, on: "x")
+        c.draftText = "好的"
+        c.requestSend("x")
+        #expect(c.nav.confirm == .answer("x"))
+        #expect(c.handleKey(.escape))
+        #expect(c.nav.confirm == nil && c.nav.sheet == .answer("x") && c.nav.screen == .detail("x"))
+        #expect(c.focusRequest == .control("sheet.submit") && closed == 1)
+        #expect(c.handleKey(.escape))
+        #expect(c.nav.sheet == nil && c.nav.screen == .detail("x"))
+        #expect(c.focusRequest == .detail(.answer) && closed == 1)
+        #expect(c.handleKey(.escape))
+        #expect(c.nav.screen == .list && c.focusRequest == .row("x") && closed == 1)
+        #expect(c.handleKey(.escape))
+        #expect(closed == 2)
+        // 详情页上的「回到 X」确认框：Esc 只关确认框，焦点回到「回到 X」。
+        c.openDetail("x")
+        c.focusRequest = nil
+        c.startResume("x")
+        guard case .resume = c.nav.confirm else { Issue.record("缺少确认框"); return }
+        #expect(c.handleKey(.escape))
+        #expect(c.nav.confirm == nil && c.nav.sheet == nil && c.nav.screen == .detail("x"))
+        #expect(c.focusRequest == .detail(.resume) && closed == 2)
+        // 固定：详情、面板照常返回，根列表 Esc 不收起，但事件仍被消费。
+        c.hooks.isPinned = { true }
+        #expect(c.handleKey(.escape))
+        #expect(c.nav.screen == .list && c.focusRequest == .row("x") && closed == 2)
+        c.openQuickRecord()
+        c.focusRequest = nil
+        #expect(c.nav.sheet == .quickRecord)
+        #expect(c.handleKey(.escape))
+        #expect(c.nav.sheet == nil && c.nav.screen == .list && c.focusRequest == .quickRecord && closed == 2)
+        #expect(c.handleKey(.escape))
+        #expect(closed == 2)
+    }
+
     @Test("A-07 确认、模板隔离、引号转义与清理")
     func resume() {
         var x = Fixture.item(id: "x"), y = Fixture.item(id: "y")
