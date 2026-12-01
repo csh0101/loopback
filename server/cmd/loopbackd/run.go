@@ -246,6 +246,16 @@ func (r *runner) wireServices(startup, ctx context.Context, opts *rpc.Options, s
 		}
 	}
 
+	// 通知推送队列的消费方：App 在线时实时推送（§12.4、AM-021）。
+	pol.SetLogger(r.log)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if err := pol.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			r.log.Warn("通知推送未运行", "err", err)
+		}
+	}()
+
 	tm := timers.New(c, timers.Deps{Notify: pol, Artifacts: arts, Presence: presence})
 	tm.SetLogger(r.log) // 计时器日志进入服务日志（§15、AM-013）
 	wg.Add(1)
