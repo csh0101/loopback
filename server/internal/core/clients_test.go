@@ -764,10 +764,56 @@ func TestP06_ManyWaiters(t *testing.T) {
 	// ctx 取消时返回。
 	r2 := e.p12MustRegister("", protocol.ClientAgent, "other")
 	ctx, cancel := context.WithCancel(e.ctx)
-	cancel()
-	_, err := e.c.Clients.WaitApproval(ctx, Principal{Role: protocol.RolePending, Client: e.p12Client(r2.ClientID)},
+	time.AfterFunc(50*time.Millisecond, cancel)
+	got, err := e.c.Clients.WaitApproval(ctx, Principal{Role: protocol.RolePending, Client: e.p12Client(r2.ClientID)},
 		&protocol.ClientsWaitApprovalParams{TimeoutS: 20})
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v", err)
+	if err != nil || got.State != protocol.ClientPending {
+		t.Fatalf("cancelled wait = %+v %v（应返回当前状态，不报内部错误）", got, err)
 	}
+}
+
+// 两个相近的名字同时等待同意时，后来者的提醒也带相似提示；超过 TTL 但计时器还没跑的 pending 不能被同意。
+func TestP12_SimilarPendingAndOverdueApprove(t *testing.T) {
+	e := newP3(t)
+	first := e.p12MustRegister("", protocol.ClientAgent, "claude-code", p12WithDisplay("Claude Code"))
+	second := e.p12MustRegister("", protocol.ClientAgent, "claude-code2", p12WithDisplay("claude code"))
+	if a := e.p12Alert(second.ClientID); a == nil || !strings.Contains(a.Summary, "名字与等待接入的 Claude Code 相似") {
+		t.Fatalf("pending similar hint missing: %+v", a)
+	}
+	if a := e.p12Alert(first.ClientID); a == nil || strings.Contains(a.Summary, "相似") {
+		t.Fatalf("first alert = %+v", a)
+	}
+	e.clk.Advance(24 * time.Hour)
+	err := e.p12Admin(e.c.Clients.Approve, first.ClientID)
+	wantCode(t, err, protocol.CodeInvalidState)
+	if s, _ := p12DetailOf(err, protocol.DetailState).(string); s != string(protocol.ClientExpired) {
+		t.Fatalf("state detail = %q", s)
+	}
+}
+
+// 第 5 次尝试（前 4 次错误）用对码仍然有效；第 5 次也错之后，正确的码作废。
+func TestP08_ReissueAttemptBoundary(t *testing.T) {
+	e := newP3(t)
+	r := e.p12MustRegister("", protocol.ClientAgent, "codex")
+	code, err := e.p12Reissue(r.ClientID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := "000000"
+	if code.Code == wrong {
+		wrong = "000001"
+	}
+	for i := 0; i < ReissueCodeMaxFails-1; i++ {
+		_, err := e.p12Register("", protocol.ClientAgent, "codex", p12WithCode(wrong))
+		wantCode(t, err, protocol.CodeClientNameTaken)
+	}
+	if got := e.p12MustRegister("", protocol.ClientAgent, "codex", p12WithCode(code.Code)); got.CredentialGen != 2 {
+		t.Fatalf("5th attempt = %+v", got)
+	}
+	code, _ = e.p12Reissue(r.ClientID)
+	for i := 0; i < ReissueCodeMaxFails; i++ {
+		_, _ = e.p12Register("", protocol.ClientAgent, "codex", p12WithCode(wrong))
+	}
+	_, err = e.p12Register("", protocol.ClientAgent, "codex", p12WithCode(code.Code))
+	wantCode(t, err, protocol.CodeClientNameTaken)
 }

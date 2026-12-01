@@ -28,7 +28,8 @@ const (
 	// ReissueCodeTTL 是「重新发放凭据」一次性码的有效期（§6.3）。
 	ReissueCodeTTL = 10 * time.Minute
 	// ReissueCodeMaxFails 是同一个重新发放码允许的错误尝试次数，达到后该码作废，需要用户重新发放。
-	// Implementation-defined：与配对码的 5 次上限一致（§17.8、§9.4.2）。计数只在内存里，服务重启后清零。
+	// Implementation-defined：与配对码的 5 次上限一致（§17.8、§9.4.2）。计数只在内存里、按码的哈希区分：
+	// 生成新码时自然重新计数；服务重启后清零（该码仍在 10 分钟有效期内时会重新获得 5 次机会）。
 	ReissueCodeMaxFails = 5
 	// MaxWaitApprovalS 是 clients.wait_approval 的 timeout_s 上限（§6.3）。
 	MaxWaitApprovalS = 300
@@ -323,7 +324,7 @@ func (k *clientsImpl) Register(ctx context.Context, tx store.WriteTx, presentedT
 		return nil, err
 	}
 	if _, err := k.c.Transitions.RaiseAlert(ctx, tx, AlertSpec{Code: protocol.AlertClientApproval, SubjectID: cl.ID,
-		Title: cl.DisplayName + " 请求接入", Message: k.approvalMeta(cl, approved)}); err != nil {
+		Title: cl.DisplayName + " 请求接入", Message: k.approvalMeta(cl, append(approved, pending...))}); err != nil {
 		return nil, err
 	}
 	if err := tx.AppendEventLog(now, fmt.Sprintf("%s 请求接入（%s）", cl.Name, clientsKindLabel(cl.Kind))); err != nil {
@@ -348,15 +349,20 @@ func (k *clientsImpl) tooManyPending(pending []*store.Client, now time.Time) *pr
 }
 
 // approvalMeta 是 CLIENT_APPROVAL 提醒的 meta（§9.6）：「智能体」或「命令行来源」· name · 首次出现时间；
-// display_name 与已接入的客户端相似时加「名字与已接入的 X 相似」。
-func (k *clientsImpl) approvalMeta(cl *store.Client, approved []*store.Client) string {
+// display_name 与其他客户端相似时加「名字与已接入的 X 相似」；先比已批准的，再比同样在等待同意的
+// （后者文案为「名字与等待接入的 X 相似」，防止两个相近的名字同时等待、被先后同意）。others 按此顺序传入。
+func (k *clientsImpl) approvalMeta(cl *store.Client, others []*store.Client) string {
 	loc := k.c.Clock.Location()
 	if loc == nil {
 		loc = time.UTC
 	}
 	parts := []string{clientsKindLabel(cl.Kind), cl.Name, "首次出现 " + cl.CreatedAt.In(loc).Format("2006-01-02 15:04")}
-	if x := SimilarClient(cl, approved); x != nil {
-		parts = append(parts, "名字与已接入的 "+x.DisplayName+" 相似")
+	if x := SimilarClient(cl, others); x != nil {
+		which := "已接入"
+		if x.State == protocol.ClientPending {
+			which = "等待接入"
+		}
+		parts = append(parts, "名字与"+which+"的 "+x.DisplayName+" 相似")
 	}
 	return strings.Join(parts, " · ")
 }
@@ -523,7 +529,8 @@ func (k *clientsImpl) WaitApproval(ctx context.Context, p Principal, in *protoco
 		case <-timer.C:
 			return &protocol.ClientsWaitApprovalResult{State: state}, nil
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			// 连接关闭或服务停止：如实返回当前状态，不当作内部错误。
+			return &protocol.ClientsWaitApprovalResult{State: state}, nil
 		}
 	}
 }
@@ -574,10 +581,14 @@ func (k *clientsImpl) Approve(ctx context.Context, tx store.WriteTx, p Principal
 	if err != nil {
 		return err
 	}
+	now := k.now()
+	if k.overdue(cl, now) {
+		// 已超过 TTL、只是计时器还没把它改为 expired（§6.3）：不再接受同意。
+		return clientsErrState(protocol.ClientExpired)
+	}
 	if cl.State != protocol.ClientPending {
 		return clientsErrState(cl.State)
 	}
-	now := k.now()
 	cl.State, cl.ApprovedAt = protocol.ClientApproved, &now
 	if err := tx.UpdateClient(cl); err != nil {
 		return err
@@ -625,7 +636,6 @@ func (k *clientsImpl) Reject(ctx context.Context, tx store.WriteTx, p Principal,
 	if err := tx.UpdateClient(cl); err != nil {
 		return err
 	}
-	k.forgetCode(cl.ID)
 	if err := k.c.Transitions.ResolveAlert(ctx, tx, protocol.AlertClientApproval, cl.ID, clientsTextRejected); err != nil {
 		return err
 	}
@@ -659,7 +669,6 @@ func (k *clientsImpl) Remove(ctx context.Context, tx store.WriteTx, p Principal,
 	if err := tx.UpdateClient(cl); err != nil {
 		return err
 	}
-	k.forgetCode(cl.ID)
 	if prev == protocol.ClientPending {
 		if err := k.c.Transitions.ResolveAlert(ctx, tx, protocol.AlertClientApproval, cl.ID, ""); err != nil {
 			return err
@@ -700,12 +709,6 @@ func (k *clientsImpl) detach(ctx context.Context, tx store.WriteTx, cl *store.Cl
 	return nil
 }
 
-func (k *clientsImpl) forgetCode(id string) {
-	k.mu.Lock()
-	delete(k.fails, id)
-	k.mu.Unlock()
-}
-
 // Reissue 实现 clients.reissue（SPEC §6.3、§6.5.4）：为 pending 或 approved 的客户端生成 6 位一次性码，10 分钟有效，
 // 只存哈希；新码作废旧码。旧 token 在码被使用（Register 第 1 种情况）之前仍然有效。其他状态返回 INVALID_STATE。
 func (k *clientsImpl) Reissue(_ context.Context, tx store.WriteTx, p Principal, clientID string) (*protocol.CodeResult, error) {
@@ -730,7 +733,6 @@ func (k *clientsImpl) Reissue(_ context.Context, tx store.WriteTx, p Principal, 
 	if err := tx.UpdateClient(cl); err != nil {
 		return nil, err
 	}
-	k.forgetCode(cl.ID)
 	if err := tx.AppendEventLog(now, "已为 "+cl.Name+" 生成重新发放凭据的码"); err != nil {
 		return nil, err
 	}
@@ -768,7 +770,6 @@ func (k *clientsImpl) ExpirePending(ctx context.Context, tx store.WriteTx, now t
 		if err := tx.UpdateClient(cl); err != nil {
 			return err
 		}
-		k.forgetCode(cl.ID)
 		if err := k.c.Transitions.ResolveAlert(ctx, tx, protocol.AlertClientApproval, cl.ID, ""); err != nil {
 			return err
 		}
