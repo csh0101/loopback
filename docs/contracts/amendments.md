@@ -338,3 +338,12 @@
 | 问题 | 处理 |
 |---|---|
 | P17 与 P18 各自新增了同名文件 `PopoverController.swift`，且同名类型属于不同层；单独检查时都通过，合并后 SwiftPM 拒绝重复文件名，随后也会发生类型冲突 | 外壳侧文件与类型改名为 `ShellPopoverController.swift` / `ShellPopoverController`，同步 AppShell 与 ShellTests；P18 的 PopoverController 不变。行为与冻结接缝不改，合并后重跑完整检查与 App 构建。 |
+
+## 主控裁决（AM-029，2026-12-01，P16 实现回报）
+
+| 申请 | 裁决 | 落地 |
+|---|---|---|
+| P16：飞书 SDK 脱敏日志尚未注入 | 同意主控接线 | 主控在 P16 集成分支把 `cmd/loopbackd/run.go` 的 feishu.Options 接上 `Logger: r.feishuSDKLog`，随 P16 一并评审后合并；P16 缺省时的丢弃型脱敏 logger 仍用于测试。 |
+| P16：§9.7 的时间线保存回复前 30 字，与 X-04 禁止正文落盘冲突 | 以不保存正文为准 | `item.reply_sent` 只记录「你回复了来源」，不保存正文或摘录；Outbound 仍只存正文哈希。 |
+| P16：App 需要展示待确认的换绑请求 | 使用现有 config，不扩冻结类型 | P19 从 `SourceView.config.pending_owner_open_id` / `pending_owner_label` 读取并展示确认，调用 `feishu.confirm_owner`；帮助文字注明表情回应不补齐。 |
+| P16：从未观测且历史接口未返回根消息的话题回复无法补齐 | 接受平台限制 | 记入实现说明与真机联调边界；不得声称所有历史话题都能补齐。 |
