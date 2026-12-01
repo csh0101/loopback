@@ -394,4 +394,4 @@
 | `AppEnvironment.popoverEscape: () -> Bool` | P18 的 `PopoverController(env:)` 把它赋值为 `handleKey(.escape)`：按确认框 → 面板 → 详情或归档 → 根列表逐层返回，只在根列表且未固定时经 `closePopover` 收起。返回 true 表示事件已消费；固定时在根列表、发送中的面板忽略 Esc 时也返回 true。 |
 | 外壳的 Esc 监听 | 只接 Popover 窗口里的 Esc（keyCode 53），先调用 `popoverEscape`；返回 true 就吞掉事件，否则原样放行给响应链。外壳不再自己 `close`，也不依赖 SwiftUI 没有焦点时是否触发 `onExitCommand`。点击外部收起、「固定」时不收起仍由外壳负责（§11.2）。 |
 
-`PopoverNavigation.escape(pinned:)` 是唯一的逐层规则，外壳不另写状态判断。协议、Go 端与其他业务代码不改。测试：ShellTests 用离屏窗口构造 Esc 事件，证明监听把事件交给 `popoverEscape` 且外壳不自己收起；PopoverTests 的 `escapeSequence` 经 `handleKey(.escape)` 走完确认框 → 面板 → 详情/归档 → 收起，并覆盖固定与「回到 X」确认框。真机回归由 P21 统一做。
+`PopoverNavigation.escape(pinned:)` 是唯一的逐层规则，外壳不另写状态判断。`popoverEscape` 弱引用控制器：同一环境再次创建 `PopoverController` 时后者的赋值覆盖前者，Esc 只走最新的控制器；控制器已释放时返回 false，外壳把事件放行给响应链。协议、Go 端与其他业务代码不改。测试：ShellTests 用离屏窗口构造 Esc 事件，证明监听把事件交给 `popoverEscape` 且外壳不自己收起，并验证生产接线（根列表经 `closePopover` 收起、固定时不收起）与新旧控制器替换、释放后的行为；PopoverTests 的 `escapeSequence` 经 `handleKey(.escape)` 走完确认框 → 面板 → 详情/归档 → 收起，并覆盖固定与「回到 X」确认框。真机回归由 P21 统一做。

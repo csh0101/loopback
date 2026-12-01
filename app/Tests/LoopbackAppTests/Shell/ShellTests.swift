@@ -248,7 +248,8 @@ extension ShellTests {
         _ = NSApplication.shared
         let env = makeShellEnvironment()
         // 创建 ShellPopoverController 时就建好了 PopoverRootView 的控制器，popoverEscape 已接好。
-        _ = ShellPopoverController(env: env)
+        // 要持有到测试结束：控制器随外壳释放后 popoverEscape 会退回 false（见下一个测试）。
+        let shell = ShellPopoverController(env: env)
         var closed = 0
         env.closePopover = { closed += 1 }
         #expect(env.popoverEscape())
@@ -259,5 +260,28 @@ extension ShellTests {
         env.isPopoverPinned = false
         #expect(env.popoverEscape())
         #expect(closed == 2)
+        #expect(!shell.isShown)
+    }
+
+    @Test("RI1 popoverEscape 指向最新的 PopoverController；控制器释放后 env 不持有它，事件原样放行（AM-034）")
+    @MainActor func escapeWiringReplacement() {
+        _ = NSApplication.shared
+        let env = makeShellEnvironment()
+        var closed = 0
+        env.closePopover = { closed += 1 }
+        // 同一环境先后建两个控制器（例如重建 PopoverRootView）：Esc 只走最新的那个。
+        // 最新那个在详情页，Esc 只退回列表；若仍指向停在根列表的旧控制器，closed 会变成 1。
+        let old = PopoverController(env: env)
+        let current = PopoverController(env: env)
+        current.nav.openDetail("x")
+        #expect(env.popoverEscape())
+        #expect(current.nav.screen == .list && closed == 0)
+        #expect(old.nav.screen == .list)
+        // 闭包不强持有控制器：控制器释放后 env.popoverEscape 返回 false，外壳把事件放行给响应链。
+        weak var released: PopoverController?
+        do { released = PopoverController(env: env) }
+        #expect(released == nil)
+        #expect(!env.popoverEscape())
+        #expect(closed == 0)
     }
 }
