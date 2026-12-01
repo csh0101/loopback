@@ -170,7 +170,7 @@ type runner struct {
 	log     *slog.Logger
 	logFile *platform.RotatingFile
 	diagDir diagDirChoice
-	// feishuSDKLog 是飞书 SDK 的脱敏日志适配器（§15）。适配器的 Options 目前没有日志字段，由 P16 接入。
+	// feishuSDKLog 是飞书 SDK 的脱敏日志适配器（§15），在 wireServices 注入 feishu.Options。
 	feishuSDKLog *platform.SDKLogger
 }
 
@@ -219,7 +219,7 @@ func (r *runner) wireServices(startup, ctx context.Context, opts *rpc.Options, s
 	c.Artifacts = arts
 	secrets := platform.NewSecretStore(platform.SecretOptions{Service: platform.KeychainServiceFeishu,
 		FallbackDir: filepath.Join(cfg.Paths.DataDir, "secrets")})
-	fs := feishu.New(feishu.Options{Core: c, Secrets: secrets})
+	fs := feishu.New(feishu.Options{Core: c, Secrets: secrets, Logger: r.feishuSDKLog})
 	ob := outbound.New(c, fs)
 	opts.Core = c
 	opts.Services = &rpc.Services{Notify: pol, Artifacts: arts, Feishu: fs, Outbound: ob}
