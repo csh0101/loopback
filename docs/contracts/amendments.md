@@ -414,4 +414,14 @@
 | 监听生命周期 | `show()` 与 `popoverDidShow` 都安装监听（幂等）；`close()` 标记关闭中，期间再 `show` 记为重新打开；`popoverDidClose` 属于上一次关闭时不拆监听、不改 `isPopoverOpen`，下一轮 run loop 再确认是否真的已隐藏。 |
 | `applyPinned` | 保留给 `AppShell` 的 §11.2 接线，不再切换 behavior；「固定」只在收起时读取。P17 可在后续清理中删掉这个调用。 |
 
-测试：ShellTests 新增 5 个真实事件路径测试，用真实的 `ShellPopoverController` 与 `PopoverRootView` 显示 Popover，经 `NSApp.sendEvent` 派发 Esc 和鼠标事件，等待关闭动画，断言 `isShown`、`isPopoverOpen`、监听是否安装、`popoverEscape` 与 `closePopover` 的调用次数。这套事件泵比真机更严格（监听返回 nil 后仍把事件派发到窗口），所以「Esc 到达窗口也不关闭」是被真正执行过的，不是只看导航状态。对 AM-034 的旧实现跑同一组测试：未固定退层、快速重新打开、监听放行三组失败，固定与外部点击两组通过，与真机现象一致。真机回归仍由 P21 统一做。
+测试：ShellTests 新增真实事件路径测试（套件 `ShellPopoverEventTests`，串行），用真实的 `ShellPopoverController` 与 `PopoverRootView` 显示 Popover，经 `NSApp.sendEvent` 派发 Esc 和鼠标事件，等待动画，断言 `isShown`、`isPopoverOpen`、监听是否安装、`popoverEscape` 与 `closePopover` 的调用次数。这套进程里监听返回 nil 后事件仍会派发到窗口（比真机 run loop 更严），所以「单次 Esc 只处理一次」是被真正执行过的。对 AM-034 的旧实现装回对应行为跑同一组测试：未固定退层、快速重新打开、监听放行三组失败，固定与外部点击两组通过，与真机现象一致。真机回归仍由 P21 统一做。
+
+### RI1 第二轮独立评审（2026-12-01，针对 c7c8899）
+
+实现本身没有发现问题：`.applicationDefined`、外部点击 / App 失活收起、「固定」不收、监听随 show / popoverDidShow 幂等安装、迟到的 `popoverDidClose` 不拆监听、`onExitCommand` 删除，逐项核对与变异验证都成立。评审改的是测试与两处表述：
+
+1. **AM-035 的测试会让 swift-testing 进程提前退出，`check.sh` 仍显示 ok。** 原测试用 `NSApp.postEvent` + `NSApp.nextEvent(matching: .any)` + `NSApp.sendEvent` 手动泵事件。只要某个测试派发过一次 Esc，它一结束进程就以 0 退出（`swift_task_asyncMainDrainQueue` → `exit(0)`，不是 AppKit 的 `terminate:`），后面的测试不再运行也没有 `Test run with …` 汇总行。基线复现：全量只有 `48 tests` 一条汇总，LoopbackApp 测试包（应为 104 个）没有汇总行，多个套件没有 `passed` 行；跳过这 5 个测试则汇总完整（99 tests / 8 suites）。最小化定位：两个只显示 Popover 的测试正常，两个各派发一次 Esc 的测试必现；直接 `NSApp.sendEvent` 构造好的事件（不 `postEvent`/`nextEvent`）就正常。修法：事件直接 `sendEvent`，等待改为 `Task.sleep` 让出主执行器（动画与 `popoverDidClose` 照常推进，`isShown` 变 false 的同一时刻监听已拆），每个测试结束前收起 Popover；全量 3/3 稳定通过，106 tests / 9 suites。
+2. **这组测试必须串行。** 外壳的本地监听和 `didResignActiveNotification` 是进程级的，并行时会互相收起对方的 Popover（复现：`isShown` 变 false、`stateAtStaleClose` 为 false）。放进单独的 `@Suite(…, .serialized)` 后 3/3 通过。
+3. **补了两个回归**：App 失活（Cmd-Tab、点其他 App）未固定收起、固定不收——测试进程里不能真的切 App，直接发 `didResignActiveNotification`；打开动画未结束就收起，之后不会残留「打开」状态与监听（AppKit 不会补发迟到的 `popoverDidShow`，已验证）。其他 App 里的点击走全局监听，进程内无法模拟（全局监听只收其他进程的事件，合成事件会真的点到用户桌面），这一条只做了代码核对。
+4. **变异验证**（装回旧行为跑同一组测试）：`.transient` + `popoverShouldClose` + `onExitCommand` 三件一起 → 未固定退层、快速重开、监听放行三组失败；只装回 `onExitCommand` → 同样三组失败（一次按键退两层，`closes` 多 1）；只装回 `.transient` + `popoverShouldClose` → 只有 `behavior == .applicationDefined` 断言失败；只装回旧的监听生命周期 → 只有快速重开失败；去掉鼠标按下处理与失活观察 → 外部点击与失活两组失败。
+5. **表述修正**：根因 1（`.transient` 把到达窗口的 Esc 当关闭请求）在测试进程里复现不了——这里 `NSApp.isActive` 为 false、Popover 窗口 `isKeyWindow` 为 false，`_NSPopoverWindow` 那条路走不到，所以「Esc 到达窗口也不关闭」在测试里只能证明当前实现没有这条路，证明不了旧实现有。这条根因以作者的 Mac 实验为准；`.applicationDefined` 本身是无害的保险，由 `behavior` 断言钉住。

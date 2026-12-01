@@ -231,7 +231,8 @@ extension ShellTests {
         // P18 消费（退一层或收起）：事件吞掉，不再像以前那样由外壳直接 close。
         #expect(controller.handleKeyDown(keyDown(ShellPopoverController.escapeKeyCode, in: window)) == nil)
         #expect(asked == 1)
-        // P18 没接上或没消费：原样放行给响应链（SwiftUI onExitCommand 或 NSPopover 自己的处理）。
+        // P18 没接上或没消费：原样放行给响应链。AM-035 起 Popover 内容没有 onExitCommand、NSPopover 也不自行关闭，
+        // 所以放行的 Esc 不会收起 Popover（见 escapeNeverClosesPopoverItself）。
         consumed = false
         let escape = keyDown(ShellPopoverController.escapeKeyCode, in: window)
         #expect(controller.handleKeyDown(escape) === escape)
@@ -317,166 +318,224 @@ private func shellEnvironmentWithItem() -> AppEnvironment {
     return env
 }
 
-/// 手动驱动事件循环：把队列里的事件经 `NSApp.sendEvent` 派发，再让 run loop 走一小段（SwiftUI 渲染、关闭动画）。
-/// 这里比真机的 run loop 更严格：本地监听返回 nil 之后，`sendEvent` 仍会把同一个事件派发到窗口。
-/// 所以「Esc 到达 Popover 窗口也不关闭」在这套测试里是被真正执行过的，而不是只看导航状态。
+/// 让出主执行器一段时间（或直到 `done` 成立）。期间 Swift concurrency 的主执行器照常驱动 AppKit：Popover 的打开、关闭动画，
+/// 以及 `popoverDidShow` / `popoverDidClose` 都在这里推进。
+///
+/// 不要在 swift-testing 进程里用 `NSApp.postEvent` + `NSApp.nextEvent` + `NSApp.sendEvent` 手动泵事件：那样当前测试一结束，
+/// 进程就以 0 退出，后面的测试不再运行、也没有汇总行，`check.sh` 却仍显示 ok（RI1 第二轮评审复现）。
+/// 事件直接经 `NSApp.sendEvent` 派发，外壳的本地监听同样会先收到。
 @MainActor
-private func pump(_ seconds: TimeInterval, until done: () -> Bool = { false }) {
+private func wait(_ seconds: TimeInterval, until done: () -> Bool = { false }) async {
     let limit = Date().addingTimeInterval(seconds)
     while Date() < limit {
-        while let event = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.005), inMode: .default, dequeue: true) {
-            NSApp.sendEvent(event)
-        }
         if done() { return }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        try? await Task.sleep(for: .milliseconds(10))
     }
 }
 
+/// 经 `NSApp.sendEvent` 派发到 Popover 窗口的 Esc：外壳的本地监听先收到。注意这套进程里监听返回 nil 之后，同一个事件
+/// 仍会派发到窗口（比真机 run loop 更严，第二轮评审用装回 `onExitCommand` 的变异确认过：一次按键会退两层），
+/// 所以「单次 Esc 只处理一次」在这里是被真正执行过的。
 @MainActor
-private func postEscape(to window: NSWindow) {
+private func sendEscape(to window: NSWindow) {
     let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                  windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
                                  isARepeat: false, keyCode: ShellPopoverController.escapeKeyCode)!
-    NSApp.postEvent(event, atStart: false)
+    NSApp.sendEvent(event)
 }
 
 @MainActor
-private func postMouseDown(of type: NSEvent.EventType, in window: NSWindow, at point: NSPoint) {
+private func sendMouseDown(of type: NSEvent.EventType, in window: NSWindow, at point: NSPoint) {
     let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
-    NSApp.postEvent(event, atStart: false)
+    NSApp.sendEvent(event)
 }
 
-extension ShellTests {
-    /// 显示 Popover，接上生产接线（`closePopover` 收起外壳的 Popover），并计数 `popoverEscape` 与 `closePopover`。
-    @MainActor private func shownShell(pinned: Bool = false) -> (shell: ShellPopoverController, env: AppEnvironment, anchor: (NSWindow, NSView),
-                                                                 escapes: () -> Int, closes: () -> Int) {
-        _ = NSApplication.shared
-        let env = shellEnvironmentWithItem()
-        let shell = ShellPopoverController(env: env)
-        var escapes = 0, closes = 0
-        let inner = env.popoverEscape
-        env.popoverEscape = { escapes += 1; return inner() }
-        env.closePopover = { closes += 1; shell.close() }
-        env.isPopoverPinned = pinned
-        let anchor = visibleAnchor()
-        shell.show(from: anchor.1)
-        pump(0.3)
-        return (shell, env, anchor, { escapes }, { closes })
-    }
+/// 显示中的外壳 Popover：接上生产接线（`closePopover` 收起外壳的 Popover），并计数 `popoverEscape` 与 `closePopover` 的调用。
+@MainActor
+private struct ShownShell {
+    let shell: ShellPopoverController
+    let env: AppEnvironment
+    let anchorWindow: NSWindow
+    let anchorView: NSView
+    let escapes: () -> Int
+    let closes: () -> Int
 
+    /// 收起并等关闭动画结束，再隐藏锚点窗口：监听随之拆掉，不留给后面的测试。
+    func finish() async {
+        shell.close()
+        await wait(2) { !shell.isShown }
+        anchorWindow.orderOut(nil)
+    }
+}
+
+/// 显示 Popover 并等打开动画结束（`popoverDidShow` 已到），让后面的关闭 / Esc 都发生在「已完全显示」的状态。
+@MainActor
+private func shownShell(pinned: Bool = false, settle: TimeInterval = 0.8) async -> ShownShell {
+    _ = NSApplication.shared
+    let env = shellEnvironmentWithItem()
+    let shell = ShellPopoverController(env: env)
+    var escapes = 0, closes = 0
+    let inner = env.popoverEscape
+    env.popoverEscape = { escapes += 1; return inner() }
+    env.closePopover = { closes += 1; shell.close() }
+    env.isPopoverPinned = pinned
+    let (window, view) = visibleAnchor()
+    shell.show(from: view)
+    await wait(settle)
+    return ShownShell(shell: shell, env: env, anchorWindow: window, anchorView: view, escapes: { escapes }, closes: { closes })
+}
+
+/// 这些测试都显示真实的 Popover，而外壳的事件监听、App 失活通知是进程级的：并行时会互相收起对方的 Popover。
+/// 所以放在单独的套件里串行跑；每个测试结束前都把 Popover 收起、拆掉监听，不留给下一个。
+@Suite("P17 外壳：Popover 真实事件路径", .serialized)
+struct ShellPopoverEventTests {
     /// 经 P18 的生产接线打开详情页：提示条的「查看」动作调用 `openDetail`。
     @MainActor private func openDetail(env: AppEnvironment) async {
         await env.toastAction(.view("x"))
-        pump(0.3)
+        await wait(0.3)
     }
 
     @Test("RI1 真实事件路径：未固定时详情页 Esc 只退一层、Popover 不关闭，根列表 Esc 才收起，每次按键只处理一次（AM-035）")
     @MainActor func escapePathUnpinned() async {
-        let (shell, env, anchor, escapes, closes) = shownShell()
-        defer { anchor.0.orderOut(nil) }
-        #expect(shell.isShown && env.isPopoverOpen && shell.isMonitoringEvents)
-        await openDetail(env: env)
-        guard let window = shell.hostingView.window else { Issue.record("Popover 没有窗口"); return }
+        let shown = await shownShell()
+        #expect(shown.shell.isShown && shown.env.isPopoverOpen && shown.shell.isMonitoringEvents)
+        await openDetail(env: shown.env)
+        guard let window = shown.shell.hostingView.window else { Issue.record("Popover 没有窗口"); await shown.finish(); return }
 
-        postEscape(to: window)
-        pump(0.3)
+        sendEscape(to: window)
+        await wait(0.3)
         // 第一按：监听调用 popoverEscape 恰好一次，退回列表；没有经 closePopover 收起，NSPopover 也没有自己关闭。
-        #expect(escapes() == 1)
-        #expect(closes() == 0)
-        #expect(shell.isShown && env.isPopoverOpen)
+        // Popover 内容已没有 onExitCommand，所以同一按键不会退两层：若装回 onExitCommand，这一按就会再退到根列表并经
+        // closePopover 收起（变异验证过，closes 会变成 1）。
+        #expect(shown.escapes() == 1)
+        #expect(shown.closes() == 0)
+        #expect(shown.shell.isShown && shown.env.isPopoverOpen)
 
-        postEscape(to: window)
-        pump(2) { !shell.isShown }
-        // 第二按：已经在根列表，经 closePopover 收起；随后 popoverDidClose 拆掉监听。
-        #expect(escapes() == 2)
-        #expect(closes() == 1)
-        #expect(!shell.isShown && !env.isPopoverOpen)
-        #expect(!shell.isMonitoringEvents)
+        sendEscape(to: window)
+        await wait(2) { !shown.shell.isShown }
+        // 第二按：已经在根列表，经 closePopover 收起；popoverDidClose 拆掉监听。
+        #expect(shown.escapes() == 2)
+        #expect(shown.closes() == 1)
+        #expect(!shown.shell.isShown && !shown.env.isPopoverOpen)
+        #expect(!shown.shell.isMonitoringEvents)
+        shown.anchorWindow.orderOut(nil)
     }
 
     @Test("RI1 真实事件路径：固定时 Esc 退层不收起，根列表也不收起（AM-035）")
     @MainActor func escapePathPinned() async {
-        let (shell, env, anchor, escapes, closes) = shownShell(pinned: true)
-        defer { anchor.0.orderOut(nil) }
-        await openDetail(env: env)
-        guard let window = shell.hostingView.window else { Issue.record("Popover 没有窗口"); return }
-        postEscape(to: window)
-        pump(0.3)
-        #expect(escapes() == 1 && closes() == 0 && shell.isShown && env.isPopoverOpen)
-        postEscape(to: window)
-        pump(0.3)
-        #expect(escapes() == 2 && closes() == 0 && shell.isShown && env.isPopoverOpen)
+        let shown = await shownShell(pinned: true)
+        await openDetail(env: shown.env)
+        guard let window = shown.shell.hostingView.window else { Issue.record("Popover 没有窗口"); await shown.finish(); return }
+        sendEscape(to: window)
+        await wait(0.3)
+        #expect(shown.escapes() == 1 && shown.closes() == 0 && shown.shell.isShown && shown.env.isPopoverOpen)
+        sendEscape(to: window)
+        await wait(0.3)
+        #expect(shown.escapes() == 2 && shown.closes() == 0 && shown.shell.isShown && shown.env.isPopoverOpen)
+        await shown.finish()
     }
 
     @Test("RI1 真实事件路径：Esc 落到 Popover 窗口时 NSPopover 也不关闭（监听放行、未固定）（AM-035）")
-    @MainActor func escapeNeverClosesPopoverItself() {
-        let (shell, env, anchor, _, closes) = shownShell()
-        defer { anchor.0.orderOut(nil) }
-        guard let window = shell.hostingView.window else { Issue.record("Popover 没有窗口"); return }
-        #expect(shell.behavior == .applicationDefined)
+    @MainActor func escapeNeverClosesPopoverItself() async {
+        let shown = await shownShell()
+        guard let window = shown.shell.hostingView.window else { Issue.record("Popover 没有窗口"); await shown.finish(); return }
+        #expect(shown.shell.behavior == .applicationDefined)
         // 模拟监听放行（例如 P18 的控制器已释放，popoverEscape 返回 false）：事件原样进入 Popover 窗口。
-        // 旧实现是 .transient + popoverShouldClose 放行，这一步会直接关闭 Popover。
-        env.popoverEscape = { false }
-        postEscape(to: window)
-        pump(1)
-        #expect(closes() == 0)
-        #expect(shell.isShown && env.isPopoverOpen)
+        // 这里能证明的是：当前实现里 Esc 进了窗口也不会收起（Popover 内容没有 onExitCommand，NSPopover 也不自行关闭）。
+        // 证明不了「`.transient` 会因 Esc 自关」：测试进程里 App 不活跃、Popover 窗口不是 key 窗口，`_NSPopoverWindow`
+        // 那条路走不到（第二轮评审用 `.transient` 变异验证过，只有 behavior 断言失败）；那条根因以真机实验为准，
+        // behavior 断言负责钉住设计。
+        shown.env.popoverEscape = { false }
+        sendEscape(to: window)
+        await wait(1)
+        #expect(shown.closes() == 0)
+        #expect(shown.shell.isShown && shown.env.isPopoverOpen)
+        await shown.finish()
     }
 
     @Test("RI1 真实事件路径：点击 Popover 自身不收起；点击外部未固定收起、固定不收起（§11.2，AM-035）")
-    @MainActor func outsideClickDismissal() {
-        _ = NSApplication.shared
+    @MainActor func outsideClickDismissal() async {
         for pinned in [false, true] {
-            let (shell, env, anchor, _, closes) = shownShell(pinned: pinned)
-            defer { anchor.0.orderOut(nil) }
-            guard let window = shell.hostingView.window else { Issue.record("Popover 没有窗口"); return }
+            let shown = await shownShell(pinned: pinned)
+            guard let window = shown.shell.hostingView.window else { Issue.record("Popover 没有窗口"); await shown.finish(); continue }
             // 点 Popover 自己的窗口：不算外部点击。
-            postMouseDown(of: .rightMouseDown, in: window, at: NSPoint(x: 8, y: 8))
-            pump(0.3)
-            #expect(shell.isShown && closes() == 0)
+            sendMouseDown(of: .rightMouseDown, in: window, at: NSPoint(x: 8, y: 8))
+            await wait(0.3)
+            #expect(shown.shell.isShown && shown.closes() == 0)
             // 点本 App 的另一个窗口（这里是锚点窗口）：外部点击。收起走外壳自己的 close()，不经 closePopover。
-            postMouseDown(of: .leftMouseDown, in: anchor.0, at: NSPoint(x: 20, y: 11))
-            pump(2) { !shell.isShown }
-            #expect(closes() == 0)
-            #expect(shell.isShown == pinned)
-            #expect(env.isPopoverOpen == pinned)
-            #expect(shell.isMonitoringEvents == pinned)
-            shell.close()
-            pump(2) { !shell.isShown }
+            sendMouseDown(of: .leftMouseDown, in: shown.anchorWindow, at: NSPoint(x: 20, y: 11))
+            await wait(2) { !shown.shell.isShown }
+            #expect(shown.closes() == 0)
+            #expect(shown.shell.isShown == pinned)
+            #expect(shown.env.isPopoverOpen == pinned)
+            #expect(shown.shell.isMonitoringEvents == pinned)
+            await shown.finish()
+        }
+    }
+
+    /// 其他 App 里的点击在测试进程里无法模拟（全局监听只收其他进程的事件）；App 失活（Cmd-Tab、点其他 App 窗口）走
+    /// `NSApplication.didResignActiveNotification`，这条可以在进程内发出来验证。
+    @Test("RI1 真实事件路径：App 失活（Cmd-Tab、点其他 App）未固定收起、固定不收起（§11.2，AM-035）")
+    @MainActor func resignActiveDismissal() async {
+        for pinned in [false, true] {
+            let shown = await shownShell(pinned: pinned)
+            NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+            await wait(2) { !shown.shell.isShown }
+            #expect(shown.closes() == 0)
+            #expect(shown.shell.isShown == pinned)
+            #expect(shown.env.isPopoverOpen == pinned)
+            #expect(shown.shell.isMonitoringEvents == pinned)
+            await shown.finish()
         }
     }
 
     @Test("RI1 真实事件路径：关闭动画未结束就重新打开，迟到的 popoverDidClose 不拆监听，Esc 仍只处理一次（AM-035）")
     @MainActor func monitorSurvivesQuickReopen() async {
-        let (shell, env, anchor, escapes, closes) = shownShell()
-        defer { anchor.0.orderOut(nil) }
+        let shown = await shownShell()
         // 记录「已经请求重新显示之后」到来的关闭通知（也就是上一次关闭补发的那条）：那时监听与 isPopoverOpen 都必须还在。
         var showRequested = false
         var stateAtStaleClose: Bool?
         let observer = NotificationCenter.default.addObserver(forName: NSPopover.didCloseNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
-                if showRequested { stateAtStaleClose = shell.isMonitoringEvents && env.isPopoverOpen }
+                if showRequested { stateAtStaleClose = shown.shell.isMonitoringEvents && shown.env.isPopoverOpen }
             }
         }
         defer { NotificationCenter.default.removeObserver(observer) }
-        shell.close()
+        shown.shell.close()
         // 关闭动画还在进行（isShown 仍为 true）就再次打开；AppKit 稍后会补发上一次关闭的 popoverDidClose。
         showRequested = true
-        shell.show(from: anchor.1)
-        #expect(shell.isShown && env.isPopoverOpen && shell.isMonitoringEvents)
-        pump(1.2)
-        #expect(shell.isShown)
-        #expect(env.isPopoverOpen)
-        #expect(shell.isMonitoringEvents)
+        shown.shell.show(from: shown.anchorView)
+        #expect(shown.shell.isShown && shown.env.isPopoverOpen && shown.shell.isMonitoringEvents)
+        await wait(1.2)
+        #expect(shown.shell.isShown)
+        #expect(shown.env.isPopoverOpen)
+        #expect(shown.shell.isMonitoringEvents)
         // 系统关闭了动画时（「减少动态效果」）关闭会同步完成、不会补发通知，这一条才允许是 nil。
         #expect(stateAtStaleClose == nil || stateAtStaleClose == true)
-        await openDetail(env: env)
-        guard let window = shell.hostingView.window else { Issue.record("Popover 没有窗口"); return }
-        postEscape(to: window)
-        pump(0.3)
-        #expect(escapes() == 1)
-        #expect(closes() == 0)
-        #expect(shell.isShown && env.isPopoverOpen)
+        await openDetail(env: shown.env)
+        guard let window = shown.shell.hostingView.window else { Issue.record("Popover 没有窗口"); await shown.finish(); return }
+        sendEscape(to: window)
+        await wait(0.3)
+        #expect(shown.escapes() == 1)
+        #expect(shown.closes() == 0)
+        #expect(shown.shell.isShown && shown.env.isPopoverOpen)
+        await shown.finish()
+    }
+
+    /// 反向的迟到回调：打开动画还没结束就收起（打开后立刻点外部、或在根列表按 Esc）。之后 AppKit 若再补发
+    /// popoverDidClose / popoverDidShow，不能把已经隐藏的 Popover 标成打开、也不能把监听装回去。
+    @Test("RI1 真实事件路径：打开动画未结束就收起，之后不会残留「打开」状态与监听（AM-035）")
+    @MainActor func closeDuringOpeningAnimation() async {
+        let shown = await shownShell(settle: 0)
+        #expect(shown.shell.isShown && shown.shell.isMonitoringEvents)
+        shown.shell.close()
+        await wait(2) { !shown.shell.isShown }
+        // 再让出一段时间，若有迟到的 popoverDidClose / popoverDidShow，会在这里到达。
+        await wait(0.8)
+        #expect(!shown.shell.isShown)
+        #expect(!shown.env.isPopoverOpen)
+        #expect(!shown.shell.isMonitoringEvents)
+        shown.anchorWindow.orderOut(nil)
     }
 }
