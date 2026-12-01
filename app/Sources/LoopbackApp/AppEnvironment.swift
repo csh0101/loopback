@@ -78,6 +78,10 @@ final class AppEnvironment {
     var openPopover: () -> Void = {}
     /// 收起 Popover（例如执行「回到 X」之后）。由外壳赋值。
     var closePopover: () -> Void = {}
+    /// Popover 窗口里按 Esc（§11.7，AM-034）。由 P18 赋值为 `handleKey(.escape)`：按确认框 → 面板 → 详情或归档 → 根列表
+    /// 逐层返回，只在根列表且未固定时经 `closePopover` 收起；返回 true 表示事件已消费（固定时在根列表也消费）。
+    /// 外壳的 Esc 监听先调用它，消费了就吞掉事件，自己不再收起 Popover。
+    var popoverEscape: () -> Bool = { false }
     /// 横幅里的「启动服务」：启动或重新加载后台服务（§3.6、§11.2）。由外壳赋值。
     var startService: () -> Void = {}
 

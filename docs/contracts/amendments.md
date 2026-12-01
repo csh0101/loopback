@@ -384,3 +384,14 @@
 | P19 AR-2：ClientView 增加 similar_to，避免 App 复刻相似名规则 | 暂不扩协议 | 两端当前使用同一规则并有测试；后续若调整规则，必须同步服务端与 SettingsSimilarName。 |
 | P19-1 `scope_degraded` 没有服务端检测 | 留到真机联调 | 设置页只在 config.scope_degraded=true 时展示降级文案；当前不伪造检测，P21 核对真实权限后再决定是否增加实现。 |
 | P19 的无障碍标签在 P20 分支尚未合并 | 立即补联验 | CR-4 目录为 P19 的设置、路由、通知标签补 sourceMarker，AccessibilityAuditTests 合并后对所有包执行且无差异。 |
+
+## 主控记录（AM-034，2026-12-01，RI-1 集成缺陷 D-RI1-1）
+
+真机联调发现：详情页、已闭环、快速记录面板里按 Esc，整个 Popover 直接收起。原因是外壳 `Shell/ShellPopoverController.swift` 的 `NSEvent` 本地 keyDown 监听对 Esc 一律 `close` 并吞掉事件，P18 的 `handleKey(.escape)` 收不到。§11.2、§11.7 的条文不变，这里只定由谁处理 Esc：
+
+| 接缝 | 冻结约定 |
+|---|---|
+| `AppEnvironment.popoverEscape: () -> Bool` | P18 的 `PopoverController(env:)` 把它赋值为 `handleKey(.escape)`：按确认框 → 面板 → 详情或归档 → 根列表逐层返回，只在根列表且未固定时经 `closePopover` 收起。返回 true 表示事件已消费；固定时在根列表、发送中的面板忽略 Esc 时也返回 true。 |
+| 外壳的 Esc 监听 | 只接 Popover 窗口里的 Esc（keyCode 53），先调用 `popoverEscape`；返回 true 就吞掉事件，否则原样放行给响应链。外壳不再自己 `close`，也不依赖 SwiftUI 没有焦点时是否触发 `onExitCommand`。点击外部收起、「固定」时不收起仍由外壳负责（§11.2）。 |
+
+`PopoverNavigation.escape(pinned:)` 是唯一的逐层规则，外壳不另写状态判断。协议、Go 端与其他业务代码不改。测试：ShellTests 用离屏窗口构造 Esc 事件，证明监听把事件交给 `popoverEscape` 且外壳不自己收起；PopoverTests 的 `escapeSequence` 经 `handleKey(.escape)` 走完确认框 → 面板 → 详情/归档 → 收起，并覆盖固定与「回到 X」确认框。真机回归由 P21 统一做。

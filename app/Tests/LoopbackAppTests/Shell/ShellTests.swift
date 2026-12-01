@@ -195,3 +195,69 @@ extension ShellTests {
         #expect(window.standardWindowButton(.closeButton)?.accessibilityLabel() == "关闭设置窗口")
     }
 }
+
+@MainActor
+private func makeShellEnvironment() -> AppEnvironment {
+    let model = LoopbackModel()
+    let paths = LoopbackPaths(dataDir: "/test/data", socketPath: "/test/socket", uiTokenPath: "/test/token")
+    return AppEnvironment(model: model, client: LoopbackAppClient(options: .init(paths: paths, clientVersion: "2"), model: model))
+}
+
+/// 不显示的离屏窗口，只用来给 Esc 事件一个 windowNumber。
+@MainActor
+private func offscreenWindow() -> NSWindow {
+    NSWindow(contentRect: NSRect(x: 0, y: 0, width: 372, height: 424), styleMask: [.borderless], backing: .buffered, defer: false)
+}
+
+@MainActor
+private func keyDown(_ keyCode: UInt16, in window: NSWindow) -> NSEvent {
+    NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                     context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: keyCode)!
+}
+
+extension ShellTests {
+    @Test("RI1 Esc 监听只把 Popover 窗口的 Esc 交给 popoverEscape，消费了才吞掉，外壳自己不收起（AM-034）")
+    @MainActor func escapeRouting() {
+        _ = NSApplication.shared
+        let env = makeShellEnvironment()
+        let controller = ShellPopoverController(env: env)
+        let window = offscreenWindow()
+        window.contentView = controller.hostingView
+        let elsewhere = offscreenWindow()
+        var asked = 0
+        var consumed = true
+        env.popoverEscape = { asked += 1; return consumed }
+
+        // P18 消费（退一层或收起）：事件吞掉，不再像以前那样由外壳直接 close。
+        #expect(controller.handleKeyDown(keyDown(ShellPopoverController.escapeKeyCode, in: window)) == nil)
+        #expect(asked == 1)
+        // P18 没接上或没消费：原样放行给响应链（SwiftUI onExitCommand 或 NSPopover 自己的处理）。
+        consumed = false
+        let escape = keyDown(ShellPopoverController.escapeKeyCode, in: window)
+        #expect(controller.handleKeyDown(escape) === escape)
+        #expect(asked == 2)
+        // 其他键、其他窗口的 Esc：不问 P18，原样放行。
+        #expect(controller.handleKeyDown(keyDown(36, in: window)) != nil)
+        #expect(controller.handleKeyDown(keyDown(ShellPopoverController.escapeKeyCode, in: elsewhere)) != nil)
+        #expect(asked == 2)
+        #expect(!controller.isShown && !env.isPopoverOpen)
+    }
+
+    @Test("RI1 生产接线：根列表 Esc 经 closePopover 收起，固定时不收起（AM-034）")
+    @MainActor func escapeWiring() {
+        _ = NSApplication.shared
+        let env = makeShellEnvironment()
+        // 创建 ShellPopoverController 时就建好了 PopoverRootView 的控制器，popoverEscape 已接好。
+        _ = ShellPopoverController(env: env)
+        var closed = 0
+        env.closePopover = { closed += 1 }
+        #expect(env.popoverEscape())
+        #expect(closed == 1)
+        env.isPopoverPinned = true
+        #expect(env.popoverEscape())
+        #expect(closed == 1)
+        env.isPopoverPinned = false
+        #expect(env.popoverEscape())
+        #expect(closed == 2)
+    }
+}
