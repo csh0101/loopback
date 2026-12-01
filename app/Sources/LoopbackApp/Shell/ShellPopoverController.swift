@@ -32,6 +32,7 @@ final class ShellPopoverController: NSObject, NSPopoverDelegate {
         popover.delegate = self
         hosting.sizingOptions = []
         hosting.view.appearance = NSAppearance(named: .darkAqua)
+        hosting.view.setAccessibilityLabel("回环")
         popover.contentViewController = hosting
         // §11.2：始终是深色（与设置窗口共用深色 token）。
         popover.appearance = NSAppearance(named: .darkAqua)
