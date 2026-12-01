@@ -58,6 +58,8 @@ struct SettingsNotificationsPage: Equatable {
     static let replySubtitle = "当前版本暂不支持自动检测对方回复"
     static let systemOffTitle = "系统通知已关闭"
     static let systemOffButton = "打开系统设置"
+    static let requestFailedTitle = "无法请求通知权限"
+    static let requestFailedSubtitle = "请重新打开回环后再试；应用内的提示条照常显示。"
 
     static func make(_ values: SettingsValues) -> SettingsNotificationsPage {
         let dndOn = values.bool(SettingsKey.notifyDND)
@@ -92,8 +94,6 @@ struct SettingsNotificationsPage: Equatable {
 struct SettingsPrivacyPage: Equatable {
     var storeSummary: SettingsSwitchItem
     var retention: String
-    /// 全部事项数（含已闭环），用于清除确认框。
-    var itemCount: Int
 
     static let storeSummaryTitle = "本地保存消息摘要"
     static let storeSummarySubtitle = "只保存标题与来源摘要，不保存聊天全文"
@@ -105,17 +105,16 @@ struct SettingsPrivacyPage: Equatable {
     static let clearTitle = "清除全部数据？"
     static let clearedToast = "已清除全部数据"
 
-    static func make(_ values: SettingsValues, itemCount: Int) -> SettingsPrivacyPage {
+    static func make(_ values: SettingsValues) -> SettingsPrivacyPage {
         SettingsPrivacyPage(
             storeSummary: SettingsSwitchItem(key: SettingsKey.privacyStoreSummary, title: storeSummaryTitle,
                                              subtitle: storeSummarySubtitle, isOn: values.bool(SettingsKey.privacyStoreSummary)),
-            retention: SettingsRetention(rawValue: values.string(SettingsKey.privacyRetention))?.rawValue ?? SettingsRetention.thirtyDays.rawValue,
-            itemCount: itemCount
+            retention: SettingsRetention(rawValue: values.string(SettingsKey.privacyRetention))?.rawValue ?? SettingsRetention.thirtyDays.rawValue
         )
     }
 
     var clearMessage: String {
-        "将删除全部 \(itemCount) 个事项、已闭环记录、成果文件和数据备份，此操作无法撤销。连接器、智能体和设置会保留。"
+        "将删除全部事项、已闭环记录、成果文件和数据备份，此操作无法撤销。连接器、智能体和设置会保留。"
     }
 
     /// 默认文件名「回环-数据-YYYY-MM-DD.json」。

@@ -338,5 +338,5 @@ enum SettingsClock {
 
 /// 系统通知的授权状态（§12.1：被拒绝时「通知」页顶部提示）。
 enum SettingsNotificationAuthorization: Equatable {
-    case unknown, authorized, denied
+    case unknown, authorized, denied, requestFailed
 }

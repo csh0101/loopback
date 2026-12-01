@@ -147,7 +147,7 @@ final class SettingsController {
 
     var rulesItems: [SettingsSwitchItem] { SettingsRulesPage.items(values) }
     var notificationsPage: SettingsNotificationsPage { SettingsNotificationsPage.make(values) }
-    var privacyPage: SettingsPrivacyPage { SettingsPrivacyPage.make(values, itemCount: snapshot.items.count) }
+    var privacyPage: SettingsPrivacyPage { SettingsPrivacyPage.make(values) }
 
     func routeSource(id: String) -> SettingsRouteSource? { routeSources.first { $0.id == id } }
     func routeAgent(id: String) -> SettingsRouteAgent? { routeAgents.first { $0.id == id } }

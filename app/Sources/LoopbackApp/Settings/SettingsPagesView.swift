@@ -33,7 +33,8 @@ struct SettingsNotificationsPageView: View {
         let page = controller.notificationsPage
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if controller.notificationAuthorization == .denied { systemOffBanner }
+                if controller.notificationAuthorization == .requestFailed { requestFailedBanner }
+                else if controller.notificationAuthorization == .denied { systemOffBanner }
                 SettingsSectionHeader(title: SettingsNotificationsPage.eventsTitle)
                 SettingsGroup {
                     VStack(spacing: 0) {
@@ -82,6 +83,19 @@ struct SettingsNotificationsPageView: View {
         .padding(12)
         .background(RoundedRectangle(cornerRadius: PopoverMetrics.radiusMD).fill(palette.warnDot.opacity(0.12)))
         .overlay(RoundedRectangle(cornerRadius: PopoverMetrics.radiusMD).strokeBorder(palette.warnDot.opacity(0.5), lineWidth: 0.5))
+    }
+
+    private var requestFailedBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(palette.warnText).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: SettingsNotificationsPage.requestFailedTitle).font(.system(size: PopoverMetrics.textMD)).foregroundStyle(palette.fg)
+                SettingsCaption(text: SettingsNotificationsPage.requestFailedSubtitle)
+            }
+            Spacer()
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: PopoverMetrics.radiusMD).fill(palette.warnDot.opacity(0.12)))
     }
 
     private func dndTimes(from: String, to: String) -> some View {

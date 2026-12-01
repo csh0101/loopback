@@ -36,7 +36,7 @@ struct AccessibilityAuditTests {
         let findings = AccessibilityAudit.run(owners: [.shell, .popover, .notifications], sources: sources)
         #expect(findings.isEmpty, "\(findings.map(\.detail))")
         let all = AccessibilityAudit.run(owners: [.shell, .popover, .notifications, .settings], sources: sources)
-        #expect(all.allSatisfy { $0.requirementID.hasPrefix("settings.") || $0.requirementID.hasPrefix("notify.") || $0.requirementID.hasPrefix("route.") })
+        #expect(all.isEmpty, "合并 P19 后的全部源码标签核对：\(all.map(\.detail))")
     }
 
     @Test("核对逻辑：源码缺片段、未登记的文案差异、原型新标签都会被报出来")

@@ -374,3 +374,13 @@
 | macOS 没有 `hiddenPreviewsBodyPlaceholder` | 接受平台事实 | §12.1 改为不在类别中启用隐藏预览时的标题/副标题，占位由系统决定；不声称能自定义「回环有新事项」。 |
 | 通知权限被拒绝时是否 ack | 同意 ack | 用户明确关闭系统通知后不再反复重推；应用内提示条照常显示，§12.1 已写明。 |
 | 状态栏与 Popover 的 VoiceOver 标签 | 修正 | 状态栏归档按钮改为「查看已闭环事项」；Popover 承载视图增加「回环」标签，P20 的无障碍目录同步。 |
+
+## 主控裁决（AM-033，2026-12-01，P19/P20 合并集成）
+
+| 申请 | 裁决 | 落地 |
+|---|---|---|
+| P20 评审：请求权限发生系统错误时不能显示「系统通知已关闭」 | 同意 | P19 的生产设置钩子改读 `NotificationPermissionStatus.shared`，调用其 refresh/openSystemSettings；新增 `.requestFailed` 状态与「无法请求通知权限，请重新打开回环后再试」提示。真正 denied 才显示「系统通知已关闭」。 |
+| P19 AR-1：清除确认框的 N 无法从快照得到完整总数 | 不扩协议，去掉数字 | §11.9 的确认文案改为「将删除全部事项…」，不展示不可靠的 N；Counts 与金样例不变。 |
+| P19 AR-2：ClientView 增加 similar_to，避免 App 复刻相似名规则 | 暂不扩协议 | 两端当前使用同一规则并有测试；后续若调整规则，必须同步服务端与 SettingsSimilarName。 |
+| P19-1 `scope_degraded` 没有服务端检测 | 留到真机联调 | 设置页只在 config.scope_degraded=true 时展示降级文案；当前不伪造检测，P21 核对真实权限后再决定是否增加实现。 |
+| P19 的无障碍标签在 P20 分支尚未合并 | 立即补联验 | CR-4 目录为 P19 的设置、路由、通知标签补 sourceMarker，AccessibilityAuditTests 合并后对所有包执行且无差异。 |

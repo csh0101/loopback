@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import UniformTypeIdentifiers
-import UserNotifications
 
 // 设置窗口碰到的系统调用（剪贴板、保存面板、写文件、读 Skill 原文、系统通知设置），集中成可替换的闭包，
 // 测试里全部换成假的，不会真的弹面板、写用户目录或改系统设置。
@@ -89,18 +88,15 @@ enum SettingsLiveHooks {
             },
             writeFile: { text, url in try SettingsExportFile.write(text, to: url) },
             skillText: { try SettingsSkillSource.readFromBundleOrHome() },
-            openNotificationSettings: {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
-                    NSWorkspace.shared.open(url)
-                }
-            },
+            openNotificationSettings: { NotificationPermissionStatus.shared.openSystemSettings() },
             loadNotificationAuthorization: {
-                let settings = await UNUserNotificationCenter.current().notificationSettings()
-                switch settings.authorizationStatus {
-                case .authorized, .provisional, .ephemeral: return SettingsNotificationAuthorization.authorized
-                case .denied: return SettingsNotificationAuthorization.denied
-                case .notDetermined: return SettingsNotificationAuthorization.unknown
-                @unknown default: return SettingsNotificationAuthorization.unknown
+                let status = NotificationPermissionStatus.shared
+                await status.refresh()
+                if status.requestFailed { return .requestFailed }
+                switch status.authorization {
+                case .allowed: return .authorized
+                case .denied: return .denied
+                case .notDetermined: return .unknown
                 }
             }
         )

@@ -707,6 +707,9 @@ struct SettingsTests {
         c.notificationAuthorization = .denied
         #expect(SettingsNotificationsPage.systemOffTitle == "系统通知已关闭")
         #expect(SettingsNotificationsPage.systemOffButton == "打开系统设置")
+        c.notificationAuthorization = .requestFailed
+        #expect(SettingsNotificationsPage.requestFailedTitle == "无法请求通知权限")
+        #expect(SettingsNotificationsPage.requestFailedSubtitle.contains("重新打开回环"))
     }
 
     @Test("数据与隐私：清除确认文案与计数，导出默认文件名")
@@ -714,11 +717,11 @@ struct SettingsTests {
         var settings = SettingsDefaults.values
         settings[SettingsKey.privacyRetention] = .string("90d")
         settings[SettingsKey.privacyStoreSummary] = .bool(false)
-        let page = SettingsPrivacyPage.make(SettingsValues(raw: settings), itemCount: 12)
+        let page = SettingsPrivacyPage.make(SettingsValues(raw: settings))
         #expect(page.storeSummary.title == "本地保存消息摘要" && !page.storeSummary.isOn)
         #expect(page.storeSummary.subtitle == "只保存标题与来源摘要，不保存聊天全文")
         #expect(page.retention == "90d")
-        #expect(page.clearMessage == "将删除全部 12 个事项、已闭环记录、成果文件和数据备份，此操作无法撤销。连接器、智能体和设置会保留。")
+        #expect(page.clearMessage == "将删除全部事项、已闭环记录、成果文件和数据备份，此操作无法撤销。连接器、智能体和设置会保留。")
         #expect(SettingsPrivacyPage.retentionSubtitle == "到期后，已闭环的事项连同成果文件一起删除")
         let now = Fixture.now.date!
         let parts = calendar.dateComponents([.year, .month, .day], from: now)
