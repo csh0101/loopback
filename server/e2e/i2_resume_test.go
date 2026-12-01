@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -32,7 +33,8 @@ func TestE2E11ResumeLeadingDash(t *testing.T) {
 		{"tasks", "track", "--title=自登记", "--resume-template=claude-code", "--session-id=-abc", "--cwd=/tmp"},
 		{"tasks", "track", "--title=自登记", "--summary=s", "--resume-template=codex", "--session-id=-abc", "--cwd=/tmp"},
 	} {
-		o := s.ctl(append([]string{"--agent", "worker"}, args...)...)
+		// 无服务监听的 socket 让本地用法错误与服务端 BAD_REQUEST 可区分。
+		o := s.ctl(append([]string{"--socket", filepath.Join(s.d.Base, "unused.sock"), "--agent", "worker"}, args...)...)
 		if o.Code != int(protocol.ExitUsage) || o.errCode() != string(protocol.CodeBadRequest) || o.Stdout != "" {
 			t.Fatalf("%v：期望本地用法错误（退出码 1、error: BAD_REQUEST、stdout 为空），实际 %s", args, o)
 		}

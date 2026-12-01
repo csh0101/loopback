@@ -29,11 +29,11 @@ func i2Query(s *i2Sys, path, sql string) []byte {
 	return b
 }
 
-// i2Read 读一个文件；不存在时返回 nil（WAL 在检查点之后可能被删掉）。
+// i2Read 要求被检索的文件实际存在。
 func i2Read(t *testing.T, path string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil {
 		t.Fatal(err)
 	}
 	return b
@@ -43,7 +43,10 @@ func i2Read(t *testing.T, path string) []byte {
 func i2AssertAbsent(t *testing.T, where string, b []byte, values map[string]string) {
 	t.Helper()
 	for kind, want := range values {
-		if want != "" && bytes.Contains(b, []byte(want)) {
+		if want == "" {
+			t.Fatalf("缺少用于检索的%s", kind)
+		}
+		if bytes.Contains(b, []byte(want)) {
 			t.Errorf("%s 里出现了%s的明文", where, kind)
 		}
 	}
@@ -69,8 +72,8 @@ func TestE2E09Plaintext(t *testing.T) {
 	feedback := strings.Repeat("f", 48) + "-i2-private-feedback"
 	i2Held(s, r, nil, "ask", "--question", "核验")
 	ui.mustOK("", p.MethodItemsAnswer, p.ItemsAnswerParams{ItemID: id, Text: answer, ExpectedVersion: i2Version(ui, id)}, nil)
-	// 提交不带 request_id：这一步只需要落库，不需要幂等记录再缓存一份返回结果。
-	s.raw().mustOK(s.credential("worker").Token, p.MethodTasksSubmit, p.TasksSubmitParams{TaskID: id, Lease: r.Lease, Summary: "完成"}, nil)
+	// 真实 CLI 会提供 request_id，幂等缓存也在检索范围内。
+	i2Held(s, r, nil, "submit", "--summary", "完成")
 	// 回答可以入库：智能体在本轮的问答里照常读到它（打回后 round+1，回答留在上一轮）。
 	var task p.TasksGetResult
 	s.ctlJSON(&task, "--agent", "worker", "tasks", "get", id)
@@ -82,19 +85,31 @@ func TestE2E09Plaintext(t *testing.T) {
 	// 每个请求都真实经过了解析、校验、错误处理和请求日志。
 	reply := strings.Repeat("r", 48) + "-i2-private-reply"
 	secret := strings.Repeat("s", 48) + "-i2-private-app-secret"
-	ui.call("", p.MethodItemsReplySource, p.ItemsReplySourceParams{MutationParams: p.MutationParams{RequestID: "i2-reply"}, ItemID: id, Text: reply}, nil)
+	replyErr := ui.call("", p.MethodItemsReplySource, p.ItemsReplySourceParams{MutationParams: p.MutationParams{RequestID: "i2-reply"}, ItemID: id, Text: reply}, nil)
 	ui.call("", p.MethodFeishuConfigure, p.FeishuConfigureParams{AppID: "cli_i2", AppSecret: &secret}, nil)
-	ui.call("", p.MethodFeishuPairingCode, p.MutationParams{RequestID: "i2-pairing"}, nil)
+	var pairing p.CodeResult
+	pairingErr := ui.call("", p.MethodFeishuPairingCode, p.MutationParams{RequestID: "i2-pairing"}, &pairing)
 
 	secrets := map[string]string{
 		"ui token": s.uiToken, "作废的 token": old, "token": s.credential("worker").Token, "来源 token": s.credential("bot").Token,
-		"租约": r.Lease, "重新发放码": code.Code, "App Secret": secret, "回复正文": reply,
+		"租约": r.Lease, "重新发放码": code.Code, "App Secret": secret, "回复正文": reply, "回复摘录": reply[:24],
 	}
-	private := map[string]string{"回答": answer, "打回意见": feedback}
+	if pairingErr == nil {
+		secrets["配对码"] = pairing.Code
+	}
+	private := map[string]string{"回答摘录": answer[:24], "打回摘录": feedback[:24]}
 
-	backup := i2Backup(s)
 	db := filepath.Join(s.d.Data, "loopback.db")
+	wal := i2Read(t, db+"-wal")
+	if !bytes.Contains(wal, []byte(feedback)) {
+		t.Fatal("未检索到包含本轮打回记录的 WAL")
+	}
+	i2AssertAbsent(t, "活动 WAL", wal, secrets)
+	i2AssertAbsent(t, "迁移前主库", i2Read(t, db), secrets)
 	export, _ := i2Export(ui)
+	oldProc := s.p
+	backup := i2Backup(s)
+	ui = s.ui()
 
 	// 导出（§13.4）：不含任何秘密与回复正文；回答与打回意见留在业务字段里。
 	i2AssertAbsent(t, "导出", export, secrets)
@@ -133,35 +148,19 @@ func TestE2E09Plaintext(t *testing.T) {
 		t.Fatalf("导出里没有 %s", id)
 	}
 
-	// 数据库、WAL、备份：全文没有秘密与回复正文；Outbound 只有正文哈希。
-	for _, path := range []string{db, db + "-wal", backup} {
-		i2AssertAbsent(t, filepath.Base(path), i2Read(t, path), secrets)
-	}
-	outbound := string(i2Query(s, db, "SELECT * FROM outbound"))
-	i2AssertAbsent(t, "outbound 表", []byte(outbound), secrets)
-	sum := sha256.Sum256([]byte(reply))
+	// 同时查看原始文件和 SQLite 解码后的记录，覆盖跨溢出页的值。
 	for _, path := range []string{db, backup} {
-		var cols []string
-		for _, line := range strings.Split(strings.TrimSpace(string(i2Query(s, path, "PRAGMA table_info(outbound)"))), "\n") {
-			parts := strings.Split(line, "|")
-			if len(parts) < 2 {
-				t.Fatalf("outbound 的表结构：%q", line)
-			}
-			cols = append(cols, parts[1])
+		i2AssertAbsent(t, filepath.Base(path), i2Read(t, path), secrets)
+		dump := i2Query(s, path, ".dump")
+		if !bytes.Contains(dump, []byte(answer)) || !bytes.Contains(dump, []byte(feedback)) {
+			t.Fatalf("%s 缺少本次业务记录", path)
 		}
-		if len(cols) == 0 {
-			t.Fatalf("%s 里没有 outbound 表", path)
-		}
-		for _, c := range cols {
-			if c != "text_sha256" && (strings.Contains(c, "text") || strings.Contains(c, "body") || strings.Contains(c, "content") || strings.Contains(c, "secret")) {
-				t.Errorf("outbound.%s 可能存放正文（只允许 text_sha256）", c)
-			}
-		}
+		i2AssertAbsent(t, filepath.Base(path)+" SQL", dump, secrets)
 	}
-	if strings.TrimSpace(string(i2Query(s, db, "SELECT count(*) FROM outbound"))) != "0" {
-		if got := strings.TrimSpace(string(i2Query(s, db, "SELECT text_sha256 FROM outbound"))); got != hex.EncodeToString(sum[:]) {
-			t.Errorf("Outbound 应只存回复正文的哈希：text_sha256=%q", got)
-		}
+	sum := sha256.Sum256([]byte(reply))
+	got := strings.TrimSpace(string(i2Query(s, db, "SELECT quote(text_sha256) FROM outbound")))
+	if (replyErr == nil || got != "") && got != "'"+hex.EncodeToString(sum[:])+"'" {
+		t.Errorf("Outbound 应只存回复正文的哈希：text_sha256=%q", got)
 	}
 
 	// 打回意见可以入库：智能体与 App 照常读到它。
@@ -178,14 +177,21 @@ func TestE2E09Plaintext(t *testing.T) {
 	if err != nil || len(logs) == 0 {
 		t.Fatal("缺少服务日志")
 	}
-	var logged int
+	var logged bytes.Buffer
 	for _, path := range logs {
 		b := i2Read(t, path)
 		i2AssertAbsent(t, "服务日志 "+filepath.Base(path), b, secrets)
 		i2AssertAbsent(t, "服务日志 "+filepath.Base(path), b, private)
-		logged += bytes.Count(b, []byte(`"msg":"request"`))
+		logged.Write(b)
 	}
-	if logged == 0 {
-		t.Fatal("服务日志里没有请求记录，日志边界没有被检索到")
+	for _, method := range []p.Method{p.MethodItemsAnswer, p.MethodItemsReject, p.MethodItemsReplySource, p.MethodFeishuConfigure, p.MethodFeishuPairingCode} {
+		if !bytes.Contains(logged.Bytes(), []byte(`"method":"`+string(method)+`"`)) {
+			t.Errorf("服务日志缺少 %s 的请求记录", method)
+		}
+	}
+	for _, proc := range []*daemonProc{oldProc, s.p} {
+		b := []byte(proc.stderr.String())
+		i2AssertAbsent(t, "服务进程输出", b, secrets)
+		i2AssertAbsent(t, "服务进程输出", b, private)
 	}
 }

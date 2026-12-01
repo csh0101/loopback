@@ -90,17 +90,21 @@ func i2Export(ui *conn) ([]byte, int) {
 }
 func i2Backup(s *i2Sys) string {
 	s.t.Helper()
-	dir := filepath.Join(s.d.Data, "backups")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		s.t.Fatal(err)
-	}
-	path := filepath.Join(dir, "loopback-v3-20261201T000000.000Z.db")
-	cmd := exec.Command("/usr/bin/sqlite3", "-readonly", filepath.Join(s.d.Data, "loopback.db"), ".backup "+path)
+	// 在隔离库上重建 v2 的 schema，让真实 loopbackd 在启动迁移中生成备份。
+	s.p.stop()
+	const v2 = "BEGIN; ALTER TABLE artifacts DROP COLUMN orphaned_at; " +
+		"UPDATE meta SET value='2' WHERE key='schema_version'; PRAGMA user_version=2; COMMIT;"
+	cmd := exec.Command("/usr/bin/sqlite3", filepath.Join(s.d.Data, "loopback.db"), v2)
 	cmd.Env = s.d.env()
 	if b, err := cmd.CombinedOutput(); err != nil {
-		s.t.Fatalf("backup: %v %s", err, b)
+		s.t.Fatalf("prepare v2 fixture: %v %s", err, b)
 	}
-	return path
+	s.boot()
+	files, err := filepath.Glob(filepath.Join(s.d.Data, "backups", "loopback-v2-*.db"))
+	if err != nil || len(files) != 1 {
+		s.t.Fatalf("expected one migration backup, got %v (%v)", files, err)
+	}
+	return files[0]
 }
 func i2CheckExportFields(t *testing.T, v any) {
 	t.Helper()
@@ -147,6 +151,7 @@ func TestE2E07ExportClear(t *testing.T) {
 		}
 	}
 	backup := i2Backup(s)
+	ui = s.ui()
 	log := filepath.Join(s.d.Data, "logs", "loopbackd.log")
 	f, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
@@ -256,6 +261,9 @@ func TestE2E08Restart(t *testing.T) {
 	if err := json.Unmarshal(before.Params, &cp); err != nil || cp.RequestID == "" {
 		t.Fatal("missing request id")
 	}
+	// 领取结果已经提交；在另一个进程重放，验证幂等结果已持久化。
+	s.restart()
+	ui = s.ui()
 	var replay p.TaskLeaseResult
 	s.raw().mustOK(s.credential("worker").Token, p.MethodTasksClaim, cp, &replay)
 	if r.Task.ID != id || replay.Task.ID != id || replay.Lease == r.Lease || i2Item(ui, second).State != p.StatePending {
@@ -265,9 +273,18 @@ func TestE2E08Restart(t *testing.T) {
 	i2Held(s, replay, &ask, "ask", "--question", "继续？")
 	path, ch = i2Observe(s, p.MethodTasksWait)
 	cli = s.ctlAsync("--json", "--socket", path, "--agent", "worker", "tasks", "wait", "--task", id, "--lease", replay.Lease, "--after", fmt.Sprint(ask.Cursor), "--timeout", "25")
-	i2Seen(t, ch)
-	s.restart()
-	i2Seen(t, ch)
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt == 1 {
+			s.restart()
+		}
+		req := i2Seen(t, ch)
+		var wp p.TasksWaitParams
+		if err := json.Unmarshal(req.Params, &wp); err != nil || wp.TaskID == nil || *wp.TaskID != id ||
+			wp.Lease == nil || *wp.Lease != replay.Lease || wp.AfterCursor == nil || *wp.AfterCursor != ask.Cursor ||
+			wp.TimeoutS == nil || *wp.TimeoutS < 1 || *wp.TimeoutS > 25 {
+			t.Fatal("重连前后的 wait 必须继续等待同一事项、租约和游标")
+		}
+	}
 	ui = s.ui()
 	ui.mustOK("", p.MethodItemsAnswer, p.ItemsAnswerParams{ItemID: id, Text: "继续", ExpectedVersion: i2Version(ui, id)}, nil)
 	o = cli.wait(t)
