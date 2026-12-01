@@ -52,13 +52,18 @@ func i2AssertAbsent(t *testing.T, where string, b []byte, values map[string]stri
 	}
 }
 
-// TestE2E09Plaintext 是 §19 X-04 的全文检索（AM-025 口径）：
+// TestE2E09Plaintext 是 §19 X-04 的全文检索（AM-025 口径，AM-027 门槛）：
 //   - App Secret、token、租约、配对码、重新发放码：数据库文件、WAL、备份、服务日志、导出文本里都不能出现；
-//   - 回复正文：同上——Outbound 只存正文哈希，不写日志，也不进导出；
+//   - 回复正文：同上——Outbound 只存正文哈希，不写日志，也不进导出；时间线只有「你回复了来源」（AM-029）；
 //   - 回答与打回意见：按 §4、§13.4 可以入库和导出，业务字段必须保留，但不得写进服务日志。
+//
+// 飞书不再是“服务端还没实现”：真实 loopbackd 指向本地假飞书，配置 App Secret（钥匙串不可用时落到 0600 文件）、
+// 建立长连接、收到实时群消息建成事项、生成真实配对码、走真实的回复成功路径。配对码与回复正文进入秘密集合。
 func TestE2E09Plaintext(t *testing.T) {
-	s := i2Start(t)
+	fake := i2StartFakeFeishu(t)
+	s := i2StartEnv(t, EnvFeishuBaseURL+"="+fake.URL())
 	ui := s.ui()
+	sub := s.subscribe()
 	a := s.agent(ui, "worker")
 	s.source(ui, "bot")
 	old := s.credential("worker").Token
@@ -81,23 +86,73 @@ func TestE2E09Plaintext(t *testing.T) {
 		t.Fatalf("智能体应读到回答：exchanges=%+v", task.Task.Exchanges)
 	}
 	ui.mustOK("", p.MethodItemsReject, p.ItemsRejectParams{ItemID: id, Feedback: feedback, ExpectedVersion: i2Version(ui, id)}, nil)
-	// 回复来源与飞书配置属于 P16，这个服务端还没有实现。不管它怎么答复，请求里的正文都不能落盘：
-	// 每个请求都真实经过了解析、校验、错误处理和请求日志。
+	// 回复来源与飞书配置走真实的 P16 路径：App Secret 落到 <data_dir>/secrets（本测试的 HOME 没有登录钥匙串），
+	// 适配器连上本地假飞书，实时群消息建成事项；配对码由真实服务生成；回复成功后 Outbound 只有正文哈希。
 	reply := strings.Repeat("r", 48) + "-i2-private-reply"
-	secret := strings.Repeat("s", 48) + "-i2-private-app-secret"
-	replyErr := ui.call("", p.MethodItemsReplySource, p.ItemsReplySourceParams{MutationParams: p.MutationParams{RequestID: "i2-reply"}, ItemID: id, Text: reply}, nil)
-	ui.call("", p.MethodFeishuConfigure, p.FeishuConfigureParams{AppID: "cli_i2", AppSecret: &secret}, nil)
+	secret := fake.Secret
+	ui.mustOK("", p.MethodFeishuConfigure, p.FeishuConfigureParams{AppID: fake.AppID, AppSecret: &secret, MutationParams: p.MutationParams{RequestID: "i2-configure"}}, nil)
+	var feishuID string
+	sub.waitFor("飞书来源 ok 且实时群消息建成事项", func() bool {
+		if src, ok := sub.sources["src_feishu"]; !ok || src.Status != p.SourceOK {
+			return false
+		}
+		for itemID, it := range sub.items {
+			if it.Origin.SourceType == p.SourceTypeFeishu && strings.Contains(it.Title, "I2FEISHUEVENT") {
+				feishuID = itemID
+			}
+		}
+		return feishuID != ""
+	})
+	if problems := fake.Problems(); len(problems) != 0 {
+		t.Fatalf("假飞书收到不合规请求：%s", strings.Join(problems, "\n"))
+	}
+	// 没有飞书来源的事项不能回复：请求真实经过解析、校验、错误处理和请求日志，正文同样不得落盘。
+	ui.mustErr("", p.MethodItemsReplySource, p.ItemsReplySourceParams{MutationParams: p.MutationParams{RequestID: "i2-reply"}, ItemID: id, Text: reply}, p.CodeBadRequest)
 	var pairing p.CodeResult
-	pairingErr := ui.call("", p.MethodFeishuPairingCode, p.MutationParams{RequestID: "i2-pairing"}, &pairing)
+	ui.mustOK("", p.MethodFeishuPairingCode, p.MutationParams{RequestID: "i2-pairing"}, &pairing)
+	if len(pairing.Code) != 6 {
+		t.Fatalf("配对码应为 6 位数字：%q", pairing.Code)
+	}
+	var sent p.ItemsReplySourceResult
+	replyParams := p.ItemsReplySourceParams{MutationParams: p.MutationParams{RequestID: "i2-reply-sent"}, ItemID: feishuID, Text: reply}
+	ui.mustOK("", p.MethodItemsReplySource, replyParams, &sent)
+	if sent.State != "sent" || sent.OutboundID != "i2-reply-sent" || sent.Cursor <= 0 {
+		t.Fatalf("回复应成功：%+v", sent)
+	}
+	// 同一个 request_id 重放：按记录状态返回，不再发送。
+	var again p.ItemsReplySourceResult
+	ui.mustOK("", p.MethodItemsReplySource, replyParams, &again)
+	if again.State != "sent" || again.OutboundID != "i2-reply-sent" {
+		t.Fatalf("重放应返回 sent：%+v", again)
+	}
+	if replies := fake.Replies(); len(replies) != 1 || replies[0].UUID != "i2-reply-sent" || !replies[0].InThread || replies[0].ContentType != "post" ||
+		!strings.Contains(replies[0].Content, reply) || strings.Contains(replies[0].Content, `"tag":"at"`) {
+		t.Fatalf("飞书应只收到一次话题内的字面回复：%+v", replies)
+	}
 
 	secrets := map[string]string{
 		"ui token": s.uiToken, "作废的 token": old, "token": s.credential("worker").Token, "来源 token": s.credential("bot").Token,
-		"租约": r.Lease, "重新发放码": code.Code, "App Secret": secret, "回复正文": reply, "回复摘录": reply[:24],
+		"租约": r.Lease, "重新发放码": code.Code, "App Secret": secret, "回复正文": reply, "回复摘录": reply[:24], "配对码": pairing.Code,
+		"假飞书 token": fake.Token,
 	}
-	if pairingErr == nil {
-		secrets["配对码"] = pairing.Code
+	private := map[string]string{"回答摘录": answer[:24], "打回摘录": feedback[:24], "飞书消息正文": "I2FEISHUEVENT"}
+
+	// Secret 的落盘位置：钥匙串不可用时退到 0700 目录里的 0600 文件，并记活动记录（§9.4.1）。
+	secretsDir := filepath.Join(s.d.Data, "secrets")
+	if fi, err := os.Lstat(secretsDir); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("secrets 目录应为 0700：%v %v", fi, err)
 	}
-	private := map[string]string{"回答摘录": answer[:24], "打回摘录": feedback[:24]}
+	fallback := filepath.Join(secretsDir, "feishu.json")
+	if fi, err := os.Lstat(fallback); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("secrets/feishu.json 应为 0600：%v %v", fi, err)
+	}
+	if b, err := os.ReadFile(fallback); err != nil || !bytes.Contains(b, []byte(secret)) {
+		t.Fatalf("退路文件应保存 App Secret：%v %q", err, b)
+	}
+	if n := strings.TrimSpace(string(i2Query(s, filepath.Join(s.d.Data, "loopback.db"),
+		"SELECT count(*) FROM event_log WHERE text = '飞书密钥已保存到受限的本机文件'"))); n != "1" {
+		t.Errorf("改用文件退路时应记一条活动记录：count=%s", n)
+	}
 
 	db := filepath.Join(s.d.Data, "loopback.db")
 	wal := i2Read(t, db+"-wal")
@@ -110,6 +165,35 @@ func TestE2E09Plaintext(t *testing.T) {
 	oldProc := s.p
 	backup := i2Backup(s)
 	ui = s.ui()
+	// 迁移备份前的重启让适配器重新连接假飞书（长连接、补齐、重发同一条消息被去重）：每次连接都是真实握手与鉴权。
+	sub2 := s.subscribe()
+	sub2.waitFor("重启后飞书来源重新 ok", func() bool {
+		src, ok := sub2.sources["src_feishu"]
+		return ok && src.Status == p.SourceOK
+	})
+	sub2.mu.Lock()
+	items := 0
+	for _, it := range sub2.items {
+		if it.Origin.SourceType == p.SourceTypeFeishu {
+			items++
+		}
+	}
+	sub2.mu.Unlock()
+	if items != 1 {
+		t.Errorf("重发的同一条飞书消息不应再建事项：%d", items)
+	}
+	sub2.close()
+	if sockets, tokens, history := fake.Counts(); sockets < 2 || tokens < 1 || history < 1 {
+		t.Errorf("适配器应真实走过长连接、鉴权与补齐：sockets=%d tokens=%d history=%d", sockets, tokens, history)
+	}
+	if problems := fake.Problems(); len(problems) != 0 {
+		t.Errorf("假飞书收到不合规请求：%s", strings.Join(problems, "\n"))
+	}
+	for _, proc := range []*daemonProc{oldProc, s.p} {
+		if n := strings.Count(proc.stderr.String(), "event-dispatch is ready"); n > 1 {
+			t.Errorf("SDK 分发器应每个进程只构造一次，stdout 出现 %d 次", n)
+		}
+	}
 
 	// 导出（§13.4）：不含任何秘密与回复正文；回答与打回意见留在业务字段里。
 	i2AssertAbsent(t, "导出", export, secrets)
@@ -159,8 +243,32 @@ func TestE2E09Plaintext(t *testing.T) {
 	}
 	sum := sha256.Sum256([]byte(reply))
 	got := strings.TrimSpace(string(i2Query(s, db, "SELECT quote(text_sha256) FROM outbound")))
-	if (replyErr == nil || got != "") && got != "'"+hex.EncodeToString(sum[:])+"'" {
+	if got != "'"+hex.EncodeToString(sum[:])+"'" {
 		t.Errorf("Outbound 应只存回复正文的哈希：text_sha256=%q", got)
+	}
+	if row := strings.TrimSpace(string(i2Query(s, db, "SELECT state, quote(provider_message_id), quote(error) FROM outbound"))); row != "sent|'om_i2_sent_1'|NULL" {
+		t.Errorf("Outbound 成功行应为 sent 且无错误：%q", row)
+	}
+	// 时间线只记「你回复了来源」，没有正文或摘录（AM-029）。
+	var feishuItem p.ItemsGetResult
+	ui.mustOK("", p.MethodItemsGet, p.ItemsGetParams{ItemID: feishuID}, &feishuItem)
+	var replyEvents int
+	if feishuItem.Item.Timeline != nil {
+		for _, ev := range *feishuItem.Item.Timeline {
+			if ev.Type == p.TLItemReplySent {
+				replyEvents++
+				if ev.Text != "你回复了来源" || len(ev.Data) != 0 {
+					t.Errorf("item.reply_sent 不得保存正文：%+v", ev)
+				}
+			}
+		}
+	}
+	if replyEvents != 1 {
+		t.Errorf("应有且只有一条 item.reply_sent：%d", replyEvents)
+	}
+	if origin := feishuItem.Item.Origin; origin.ChannelLabel != "飞书 · "+fake.ChatName || origin.SenderLabel == nil || *origin.SenderLabel != fake.UserName ||
+		origin.Trust != p.TrustThirdParty || origin.Ref == nil || origin.Ref.MessageID == nil || *origin.Ref.MessageID != fake.eventID {
+		t.Errorf("飞书事项的 origin 不符合 §9.4.4：%+v", origin)
 	}
 
 	// 打回意见可以入库：智能体与 App 照常读到它。
