@@ -1,6 +1,6 @@
 # 回环（Loopback）规格说明
 
-Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-014）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
+Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-020）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
 
 Purpose: 定义「回环」：一个 macOS 菜单栏应用加一个本机常驻任务服务，专门管理“还没闭环的事”。它把消息来源里的事情变成事项，供外部智能体通过命令行领取、执行、提问和提交成果；只有用户验收后，事项才算闭环。
 
@@ -443,7 +443,7 @@ docs/IMPLEMENTATION.md  docs/contracts/amendments.md
 | T19 | 现在处理（`items.wake`） | ui | `waiting_on` | `todo` | `kind` 改为 self | `item.woken` |
 | T20 | 重新打开（`items.reopen`） | ui | `done` | 有成果且 `executor` 非空 → `awaiting_review`；`kind=task` 但没有成果，或有成果但 `executor` 为空 → `pending`（清空 `assignee`，不清空 `executor`）；其余 → `todo` | 回到 `awaiting_review` 时，`holder` 恢复为 `executor`（AM-008） | `item.reopened`「你重新打开了事项」 |
 | T21 | 系统提醒产生 | system | — | `alert_open` | 满足 I-10；重复产生时只更新内容 | `alert.raised`，文案见 §9.6 |
-| T22 | 系统提醒解决 | system | `alert_open`，或 `resume_state=alert_open` 的 `snoozed` | `resolved` | 触发条件见 §9.6 | `alert.resolved`「已恢复」或「已同意接入」「已拒绝接入」 |
+| T22 | 系统提醒解决 | system | `alert_open`，或 `resume_state=alert_open` 的 `snoozed` | `resolved` | 触发条件见 §9.6 | `alert.resolved`「已恢复」或「已同意接入」「已拒绝接入」「接入请求已过期」「接入记录已移除」（后两条 AM-020） |
 | T23 | 移除智能体记录（`clients.remove`） | ui | 它持有或被指派的事项 | 见右 | `in_progress`、`waiting_input`（含相应的 `snoozed`）→ `pending`，清空 holder、assignee、搁置，租约以 `client_removed` 结束；被指派给它的 `pending` → 清空 assignee；`awaiting_review`（含相应的 `snoozed`）保持不变，执行者显示为「X（已移除）」；`executor` 一律保留（AM-008）；删除含它的路由 | `task.holder_removed`「X 的记录已移除，任务回到待领取」 |
 | T24 | 不需要处理（`items.dismiss`） | ui | `pending`、`in_progress`、`waiting_input`（含相应的 `snoozed`） | `done` | `close_reason=dismissed`；有租约时以 `dismissed` 结束；清空 `holder`，保留 `executor` | `item.dismissed`「你标记为不需要处理」 |
 | T25 | 等待对方（`items.push kind=wait`） | source | — | `waiting_on` | `wait_on_label` 必填 | `item.created`「等待 <label> 回复」 |
@@ -489,6 +489,7 @@ docs/IMPLEMENTATION.md  docs/contracts/amendments.md
 - 只缓存成功结果，以及 `retryable=false` 的业务错误。`retryable=true` 的错误 MUST NOT 缓存。
 - `tasks.claim` 和 `tasks.track` 的幂等记录 MUST NOT 保存租约明文，`lease` 字段置空后再存。用同一个 `request_id` 重放时，服务轮换租约：签发新租约，旧租约以 `reissued` 结束，返回新租约（AM-002）。
 - `items.reply_source` 不走本节的幂等缓存，改由 Outbound 记录去重（§9.7）。
+- `clients.reissue` 和 `feishu.pairing_code` 的结果含一次性码明文，MUST NOT 写进幂等记录。它们不走本节的幂等缓存：用同一个 `request_id` 重放时，重新生成一个码，并作废旧码（与租约轮换同理，AM-020）。
 - 同一个 key 的并发请求在单写入通道里串行执行，后到的那个直接读到先到的结果。
 - 幂等记录保存 24 小时。
 - 自然幂等：
@@ -784,7 +785,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 | `items.undo({undo_token}) → {}` | §5.7 |
 | `items.reply_source({item_id, text(1..2000)}) → {outbound_id, state: "sent"}` | §9.7；可能返回 `SEND_FAILED`、`SEND_OUTCOME_UNKNOWN`、`SOURCE_UNAVAILABLE` |
 | `items.artifact_path({artifact_id}) → {path, open_policy}` | 本地绝对路径，供 Quick Look 使用 |
-| `clients.approve / reject / remove({client_id})` | 拒绝也可用于 `approved` 的客户端，效果等同移除记录，并保留名字的拒绝状态 |
+| `clients.approve / reject / remove({client_id})` | 拒绝也可用于 `approved` 的客户端，效果等同移除记录，并保留名字的拒绝状态。同意时，若已有显示名相同（不区分大小写）的已批准客户端，返回 `BAD_REQUEST`（field=display_name），防止冒名（AM-020） |
 | `clients.reissue({client_id}) → {code, expires_at}` | 生成「重新发放凭据」的一次性码 |
 | `routes.add / routes.remove({source_id, client_id}) → {undo_token}` | |
 | `service.set_accepting({accepting: boolean}) → {undo_token}` | |
@@ -813,8 +814,8 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 `subscribe` 先发一组快照事件，再发增量事件：
 
 1. `snapshot.begin {rev, counts: Counts}`：`rev` 等于开始读取时的 `event_cursor`。快照内容在一个只读事务里读出，读取时刻对应 `rev`。
-2. 若干条 `snapshot.items {items: ItemView[]}`：包含所有未闭环事项，以及最近 50 条已闭环事项。每片不超过 200 条，且序列化后不超过 512 KiB。
-3. `snapshot.meta {clients: ClientView[], sources: SourceView[], routes: [{source_id, client_id}], settings: Settings, service: ServiceView, log: LogLine[] /*最近 100 条*/}`。
+2. 若干条 `snapshot.items {items: ItemView[]}`：包含所有未闭环事项，以及最近 50 条已闭环事项。已解决（resolved）的提醒不在快照里（AM-015）。每片不超过 200 条，且序列化后不超过 512 KiB。
+3. `snapshot.meta {clients: ClientView[], sources: SourceView[], routes: [{source_id, client_id}], settings: Settings, service: ServiceView, log: LogLine[] /*最近 100 条*/}`。`clients` 包含全部 `pending`、`approved`，以及最近更新的 50 条 `rejected`、`expired`；`sources` 包含 `status=removed` 的来源，由 App 自行隐藏。整行超出上限时，先从最旧的 `log` 开始裁剪（AM-015）。
 4. `snapshot.end {rev}`。
 5. 之后是增量事件，`seq > rev`。同一个事务产生的多条增量共享同一个 `seq`：事务之间严格递增，事务之内相等，按推送顺序依次应用。客户端只能丢弃 `seq ≤ rev` 的事件，MUST NOT 按“`seq` 不大于上一条”来丢弃（AM-002）。`subscribe` 本身先回一个 `{ok:true,result:{}}` 的成功信封，再推事件；快照事件的 `seq` 等于 `rev`。快照读取期间产生的增量先由服务缓冲，`snapshot.end` 之后再发。
 
@@ -835,6 +836,8 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 
 - 每个订阅连接的发送缓冲上限为 `rpc.subscriber_buffer`（默认 1000 条）。溢出时服务断开该连接，App 重连后重新获取快照。
 - 同时存在多个 UI 订阅时，`notify` 只推给最近建立的那一个（App 本来也是单实例，见 §3.6）。
+- `notify` 事件的 `seq` 取 max(意图的 seq, 该订阅已发出的最大 seq, rev+1)，所以重连后补推的离开期间通知不会被客户端当作旧事件丢弃。`notify` 不属于读模型，不受“事务内相等”的约束（AM-015）。
+- `data.clear` 成功后，服务断开全部订阅，App 重新订阅取得新快照（AM-015）。
 
 ### 6.7 Event Cursor
 
@@ -1639,7 +1642,7 @@ App、服务、CLI 三端 MUST 使用同一份路径解析代码（Go 端实现�
   - 字段：`ts`、`level`、`msg`，以及 `method`、`client`、`request_id`、`item_id`、`code`、`duration_ms`。
   - MUST NOT 记录 token、租约、App Secret、配对码、重新发放凭据的码、消息正文、回答、打回意见、回复正文（CR-3，以及 L-01 测试）。可以记录事项标题。
   - 第三方 SDK 的日志经脱敏适配器输出。
-- **活动记录**（EventLog）：给人看的中文短句，例如「codex 领取 task_004」「task_001 已创建（飞书）」「路由：飞书 → cindy」「cindy 已离线，任务已保留」「本地任务服务已暂停领取」。最多保留 500 条，通过 `log.tail`（UI）和 snapshot 提供，匿名调用不可见。
+- **活动记录**（EventLog）：给人看的中文短句，例如「codex 领取 task_004」「task_001 已创建（飞书）」「路由：飞书 → cindy」「cindy 已离线，任务已保留」「本地任务服务已暂停领取」。最多保留 500 条（写入新记录的同一事务里删除更早的记录，AM-015），通过 `log.tail`（UI）和 snapshot 提供，匿名调用不可见。
 - **`loopbackctl status`**：匿名调用只显示健康状态（运行中或降级、版本、运行时长）。用已注册身份调用时，另外显示：是否接受新任务、socket、数据目录、各分组计数、智能体在线情况、来源状态，降级时给出原因。
 - **App 的连接状态**：已连接；连接中（指数退避 0.5 秒到 10 秒）；未运行（横幅）；后台服务被禁用（§3.6）；版本不匹配（§6.9）。
 
@@ -1792,6 +1795,8 @@ function handle(conn, line):
 ```
 
 ### 18.3 Claim
+
+带 `task_id` 时，先查可见性、再查暂停：目标看不到时返回 `NOT_FOUND`，即使服务已暂停（§5.10 第 7 级先于第 8 级），这样暂停时也不会泄露事项是否存在。下面的伪代码只表达步骤，错误优先级以 §5.10 为准（AM-016）。
 
 ```
 function claim(tx, A, params):

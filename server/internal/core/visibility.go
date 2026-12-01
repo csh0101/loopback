@@ -50,23 +50,7 @@ func strEq(p *string, s string) bool { return p != nil && *p == s }
 // EligibleByRule 是 SPEC §5.8 eligible(item, A) 公式（含 I-3、I-11；按 AM-002 不含 item.test）。
 // 不考虑服务暂停（暂停只影响领取入口与 eligibility_label）。
 func EligibleByRule(tx store.ReadTx, item *store.Item, a *store.Client) (bool, error) {
-	if item.State != protocol.StatePending || item.Kind != protocol.KindTask || a == nil ||
-		a.Kind != protocol.ClientAgent || a.State != protocol.ClientApproved {
-		return false, nil
-	}
-	if item.AssigneeClientID != nil {
-		return *item.AssigneeClientID == a.ID, nil
-	}
-	if item.Origin.SourceID != nil && *item.Origin.SourceID != "" {
-		routes, err := tx.RouteAgents(*item.Origin.SourceID)
-		if err != nil {
-			return false, err
-		}
-		if len(routes) > 0 {
-			return slices.Contains(routes, a.ID), nil
-		}
-	}
-	return item.Origin.Trust != protocol.TrustThirdParty, nil
+	return eligibleWith(newRouteCache(tx), item, a)
 }
 
 // eligible 优先使用 P07 的 Eligibility.Eligible；第 1 波它还是空实现时退回 §5.8 公式。

@@ -216,3 +216,56 @@
 | P15 评审：冻结的 `cli.EmitTask`、`EmitTaskLease` 不转义 | 由主控标为弃用 | 两个方法加 `Deprecated` 注释，指向 commands 包的安全输出；它们只剩 cli 自身的测试在用，基础层下次开放变更时删除。 |
 | P15 评审：transport 内部重试与命令层重连的时长计算 | 保持现状 | `next --wait`、`tasks wait` 的总时长在命令层计算；transport 在一次 Call 内部的发送前退避和重放共用这次 Call 的截止时间。已登记到 IMPLEMENTATION.md。 |
 | 主控：CLI 主程序空导入 | 已处理 | `cmd/loopbackctl/main.go` 已补 `_ ".../internal/cli/commands"`（AM-002 P00-14）。 |
+
+## 主控裁决（AM-015，2026-12-01，P13 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P13-1 loopbackd 接线 | 同意，由主控在合并 P13 时接线 | `pol.SetPusher(rpc.NotifyPusher(c))`；日志文件存在时 `rpc.DataClearLogPurge = r.logFile.Purge`；`slog.SetDefault(r.log)`。启动时不调用 `core.RetentionPass`，见下一条。 |
+| P13-2 保留期清理由谁调度 | 只由 P10 负责 | PACKAGES 把“保留期的持久化调度”分给 P10，P10 已实现：启动时执行一次，之后每天本地 03:30，状态存在 `next_retention_at`。P13 在 `core/datalife.go` 里另写了一套（`RetentionDue`、`RunRetentionIfDue`、`RetentionPass`、`NextRetentionAt`、`RetentionSpec`、`RetentionDays`），两套共用同一个 Meta 键，交给 P13 评审删除。`core.DataLife` 只负责归档、导出与清除全部数据。 |
+| P13-3 反向操作撤销的 inverse 格式 | 同意 | `route_add`、`route_remove`：`{source_id, client_id}`，动作没有改变任何东西时另带 `noop:true`，撤销时什么都不做；`set_accepting`：`{accepting: 动作前的值}`。P08 的 `Undo.Apply` 按此执行。 |
+| P13-4 notify 的 seq | 同意 | §6.6 补注：取 max(意图的 seq, 该订阅已发出的最大 seq, rev+1)。 |
+| P13-5 快照范围 | 同意 | §6.6 补注：快照不含已解决的提醒；SourceView 包含 `status=removed`，由 App 隐藏；`data.clear` 后服务断开全部订阅，App 重新订阅。 |
+| P13-6 snapshot.meta 可能超出行长 | 限制客户端列表，不分片 | `clients` 包含全部 pending、approved，以及最近更新的 50 条 rejected、expired；仍超长时，先从最旧的 log 开始裁剪（§6.6 补注）。交给 P13 评审落实。 |
+| P13-7 活动记录 500 条上限没有执行 | 同意，交给 P13 评审 | `store` 的 `AppendEventLog` 在同一事务里删除第 500 条之前的记录（主控授权 P13 评审修改 `server/internal/store/tx.go` 中的这一处，并补测试）。 |
+
+## 主控裁决（AM-016，2026-12-01，P07 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P07-1 claim 带 task_id 时暂停与看不到的先后 | 同意 | 以 §5.10 为准：先查可见性（NOT_FOUND），再查暂停（SERVICE_PAUSED）；§18.3 补注。 |
+| P07-2 登记实现取舍 | 已处理 | 六项已写入 `docs/IMPLEMENTATION.md` §2。 |
+| P07-3 资格公式有两份 | 同意，交给 P07 评审 | P07 评审把 P03 的 `EligibleByRule`（`core/visibility.go`）改为委托 P07 的同一份实现，或删除这条退路，只保留一份公式（主控授权修改 visibility.go 的这一处）；E-01..E-03 与 P03 的测试都要通过。 |
+| P07-4 next --wait 查幂等记录的键 | 确认 | P08 按 `(Principal.IdemKey(), request_id)` 把成功结果与可缓存的错误写入 `store.IdempotencyRecord`；Uncached 的错误不写记录（与 core/api.go 的约定一致，已通知 P08）。 |
+
+## 主控裁决（AM-017，2026-12-01，P10 评审后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| 主控更正：保留期为“永久”时清理什么 | 以 §13.4 原文为准 | 主控在 AM-015 后给 P10 评审的补充说明里，误写成“保留期为 forever 时不删任何东西”。正确规则：`forever` 只表示不删已闭环的 done 事项（连同时间线、Exchange、Submission、成果文件）；7 天前的 resolved 提醒、30 天前的活动记录、24 小时前的幂等记录与 agent_events、过期的撤销记录与上传残留、7 天前的通知意图，任何保留期设置下都照常清理。已交 P10 评审改回。 |
+| P10 评审：通知意图最多 1000 条 | 待 P10 评审确认 store 能否表达 | 能表达就由每日清理执行；不能，就由 P11 在登记意图时裁剪。 |
+| P10 评审：摘要调度的补做 | 交给 P11 | P11 在 `DigestSchedule.Due` 返回需要补做（repair）时只 Advance、不投递；摘要频率变更时重新计算 next_digest_at。 |
+
+## 主控裁决（AM-018，2026-12-01，P08 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P08-1 撤销暂停服务时无法判断冲突 | 同意，补充 AM-015 | `set_accepting` 的 inverse 改为 `{accepting: 动作前的值, applied: 动作后的值}`，动作没有改变时另带 `noop:true`。Apply 只在当前值等于 `applied` 时恢复为 `accepting`，否则返回 `UNDO_CONFLICT`。P13 评审按此登记，P08 评审按此实现 Apply。 |
+
+## 主控裁决（AM-019，2026-12-01，合并 P13 时）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P13 评审：客户端没有 updated_at | v1 保持现状 | 不新增迁移；按 P13 评审的近似排序（created_at、approved_at、last_seen_at、offline_since、已解决审批提醒的时间中最新的一个）。已登记到 IMPLEMENTATION.md。 |
+| P13 评审：订阅 hub 按 Core 全局登记、无法注销 | v1 保持现状 | 生产进程只有一个 Core；登记为残余风险。 |
+| AM-015 P13-1 loopbackd 接线 | 已处理 | `pol.SetPusher(rpc.NotifyPusher(c))`、`rpc.DataClearLogPurge = f.Purge`、`slog.SetDefault(l)`。保留期清理由计时器负责，启动时不另外调用。 |
+
+## 主控裁决（AM-020，2026-12-01，P12 交付后）
+
+| 申请 | 裁决 | 结论 |
+|---|---|---|
+| P12-1 重新发放码的明文会进幂等记录 | 同意 P12 的做法 | `clients.reissue`、`feishu.pairing_code` 不走 §5.6 幂等缓存：同一个 request_id 重放时，重新生成码并作废旧码（§5.6 补注）。`protocol.Methods` 的标记不改；处理函数不把 request_id 交给 Mutator，结果仍要带 cursor（P12 评审核对）。P16 的 pairing_code 用同一条规则。 |
+| P12-2 两个 pending 客户端显示名相同、先后都被同意 | 同意时再查一次 | 同意时若已有显示名相同（不区分大小写）的已批准客户端，返回 `BAD_REQUEST`（field=display_name）（§6.5.4 补注，交给 P12 评审）。 |
+| P12-3 T22 文案 | 同意 | 增加「接入请求已过期」「接入记录已移除」（§5.3 补注，交给 P12 评审）。 |
+| P12-4 登记实现取舍 | 已处理 | 八项已写入 `docs/IMPLEMENTATION.md` §2。 |
+| P12-5 移除命令行来源时没有调用 Sources.SetStatus | 后合并的一方核对 | P12 与 P14 谁后合并，谁的评审核对两者效果一致；如果 SetStatus 在 removed 时还有其他副作用，就改为调用 `c.Sources.SetStatus`。sources.remove 调用 Clients.Remove 时用 ui 或系统身份。 |
