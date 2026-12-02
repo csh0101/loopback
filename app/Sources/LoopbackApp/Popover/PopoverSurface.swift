@@ -85,13 +85,18 @@ struct GlassSurfaceLayers: View {
             let width = max(1, geo.size.width), height = max(1, geo.size.height)
             ZStack {
                 style.base
-                // CSS 的椭圆 `Rx% Ry%`：半径为宽度的圆形 RadialGradient 再按 (Rx, Ry·H/W) 缩放，stop 位置不变。
+                // CSS 的椭圆 `Rx% Ry%`：SwiftUI 只有圆形 RadialGradient，用一个半径为 `radius` 的圆按
+                // (Rx·W/radius, Ry·H/radius) 缩放得到，stop 位置不变。`radius` 取两条半轴里较短的那条，两个缩放比都 ≥ 1，
+                // 缩放后源矩形盖住整个框；框里能看到的只有圆自己到 transparent stop 的过渡，源矩形的边不会截出硬边。
+                // （缩放比小于 1 时源矩形缩小，确认框、短面板和拉宽的设置窗口里会截出一条横线，见 PopoverSurfaceTests。）
                 ForEach(Array(style.glows.enumerated()), id: \.offset) { _, glow in
+                    let radiusX = glow.radiusX * width, radiusY = glow.radiusY * height
+                    let radius = max(1, min(radiusX, radiusY))
                     Rectangle()
                         .fill(RadialGradient(stops: [.init(color: glow.color, location: 0),
                                                    .init(color: glow.color.opacity(0), location: glow.fade)],
-                                             center: glow.center, startRadius: 0, endRadius: width))
-                        .scaleEffect(x: glow.radiusX, y: glow.radiusY * height / width, anchor: glow.center)
+                                             center: glow.center, startRadius: 0, endRadius: radius))
+                        .scaleEffect(x: radiusX / radius, y: radiusY / radius, anchor: glow.center)
                 }
             }
         }

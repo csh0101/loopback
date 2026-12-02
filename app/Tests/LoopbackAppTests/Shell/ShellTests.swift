@@ -194,6 +194,54 @@ extension ShellTests {
         #expect(window.appearance?.name == .darkAqua)
         #expect(window.standardWindowButton(.closeButton)?.accessibilityLabel() == "关闭设置窗口")
     }
+
+    /// 窗口透明、标题栏透明、内容铺到标题栏下面（磨砂窗口）：磨砂底必须连标题栏一起盖住，内容则避开标题栏。
+    /// 离屏窗口（不显示）；SwiftUI 的图层用 `layer.render(in:)` 读像素，材质在离屏渲染里是平的，这里只看「画没画」。
+    @Test("设置窗口磨砂：底铺到标题栏，内容避开标题栏，尺寸按标题栏下的布局区")
+    @MainActor func settingsWindowGlassCoversTitleBar() async throws {
+        _ = NSApplication.shared
+        let settings = SettingsWindowController(env: makeShellEnvironment(), section: .connectors, onClose: {})
+        let window = try #require(settings.window)
+        let content = try #require(window.contentView)
+        let titleBar = content.bounds.height - window.contentLayoutRect.height
+        #expect(titleBar > 0)
+        // 窗口本身透明：标题栏那一条只能靠 SwiftUI 的底来盖。
+        #expect(window.styleMask.contains(.fullSizeContentView))
+        #expect(window.titlebarAppearsTransparent && !window.isOpaque)
+        #expect(window.backgroundColor.alphaComponent == 0)
+        // 尺寸：内容区 760×520，最小 720×480，都是标题栏下面的布局区。
+        #expect(window.contentLayoutRect.size == SettingsWindowController.contentSize)
+        #expect(window.minSize == NSSize(width: SettingsWindowStyle.minimumSize.width, height: SettingsWindowStyle.minimumSize.height + titleBar))
+        // 内容避开标题栏：宿主视图的安全区就是标题栏那一条。
+        #expect(content.safeAreaInsets.top == titleBar)
+
+        // 像素：等 SwiftUI 把图层提交出来，再离屏渲染宿主视图的图层树。
+        let layer = try #require(content.layer)
+        let width = Int(content.bounds.width), height = Int(content.bounds.height)
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        func render() -> (Int, Int) -> [Int] {
+            context.clear(CGRect(x: 0, y: 0, width: width, height: height))
+            layer.render(in: context)
+            let pixels = Array(UnsafeRawBufferPointer(start: context.data!, count: width * height * 4))
+            // CG 原点在左下；按「y 从上往下」取样。
+            return { x, y in
+                let offset = ((height - 1 - y) * width + x) * 4
+                return [Int(pixels[offset]), Int(pixels[offset + 1]), Int(pixels[offset + 2]), Int(pixels[offset + 3])]
+            }
+        }
+        var pixel = render()
+        let limit = Date().addingTimeInterval(3)
+        while Date() < limit, pixel(width - 20, height - 20)[3] < 160 {
+            try await Task.sleep(for: .milliseconds(50))
+            content.layoutSubtreeIfNeeded()
+            pixel = render()
+        }
+        // 内容区与标题栏那一条的右侧（远离侧栏）都有底：底色 0.66 → alpha ≥ 168。
+        #expect(pixel(width - 20, height - 20)[3] >= 160, "内容区没有磨砂底")
+        #expect(pixel(width - 20, Int(titleBar) / 2)[3] >= 160, "标题栏那一条没有被磨砂底盖住")
+    }
 }
 
 @MainActor

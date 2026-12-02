@@ -122,6 +122,33 @@ struct PopoverSurfaceTests {
         #expect(abs(center[0] - 18.1) < 6 && abs(center[1] - 18.4) < 6 && abs(center[2] - 26.5) < 6, "中间 \(center)")
     }
 
+    @Test("画出来：四条边上相邻像素连续，椭圆渐变盖住整个框，不在渐变还没透明的地方截断")
+    @MainActor func edgesAreContinuous() throws {
+        // 确认框（320×140）、短面板（372×200）、拉宽的设置窗口（1200×508）、Popover（372×424）。椭圆是用圆形渐变缩放出来的，
+        // 竖直方向的缩放比小于 1 时，源矩形缩小后盖不住整个框；边缘处若渐变还没到透明 stop，就会截出一条硬边。
+        let sizes = [CGSize(width: 320, height: 140), CGSize(width: 372, height: 200), CGSize(width: 1200, height: 508), CGSize(width: 372, height: 424)]
+        for style in [GlassSurfaceStyle.popover, .sheet] {
+            for size in sizes {
+                let pixel = try rendered(GlassSurfaceLayers(style: withoutBackdrop(style)), size: size)
+                let w = Int(size.width), h = Int(size.height)
+                var worst = 0.0
+                var worstAt = ""
+                func compare(_ a: [Double], _ b: [Double], at: String) {
+                    let jump = zip(a, b).map { abs($0 - $1) }.max()!
+                    if jump > worst { worst = jump; worstAt = at }
+                }
+                // 左右两列逐行、上下两行逐列：渐变本身每像素最多变两三个色阶，截断的硬边一跳就是十几个。
+                for x in [1, w - 2] {
+                    for y in 1..<h { compare(pixel(x, y - 1), pixel(x, y), at: "x=\(x) y=\(y)") }
+                }
+                for y in [1, h - 2] {
+                    for x in 1..<w { compare(pixel(x - 1, y), pixel(x, y), at: "x=\(x) y=\(y)") }
+                }
+                #expect(worst <= 6, "\(size) 最大跳变 \(worst) @ \(worstAt)")
+            }
+        }
+    }
+
     /// 像素测试只验渐变和底色的算法：材质由系统在窗口合成时才画，离屏的 ImageRenderer 只会把它画成一块平灰，
     /// 所以这里去掉材质；材质本身由真实窗口截图对照。
     private func withoutBackdrop(_ style: GlassSurfaceStyle) -> GlassSurfaceStyle {

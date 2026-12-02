@@ -46,8 +46,9 @@ struct SettingsRootView: View {
         }
         .frame(minWidth: SettingsWindowStyle.minimumSize.width, minHeight: SettingsWindowStyle.minimumSize.height)
         // 原型 `.win` 的 `--pop-bg`：与 Popover 同一套底色和蓝/橙/红径向渐变，叠在系统材质上；材质糊的是窗口后面的桌面，
-        // 窗口本身的透明设置在 SettingsWindowController。
-        .background { GlassSurfaceBackground(style: .popover) }
+        // 窗口本身的透明设置在 SettingsWindowController。标题栏透明、内容铺到标题栏下面（fullSizeContentView），
+        // 所以底要 ignoresSafeArea 连标题栏一起盖住，否则那一条会直接露出桌面；内容本身仍避开标题栏安全区。
+        .background { GlassSurfaceBackground(style: .popover).ignoresSafeArea() }
         .overlay {
             if let confirm = controller.confirm {
                 // 断线时确认框里的「移除」/「清除」也不可用（§11.2 整体置灰）。
