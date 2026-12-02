@@ -39,6 +39,9 @@ struct AppMainMenuTests {
         #expect(lines.allSatisfy { $0.isAlternate == false && $0.isHidden == false })
     }
 
+    // 这里只证明菜单认领了这些键：`NSMenu.performKeyEquivalent(with:)` 对匹配到的键等价返回 true，即使该项因测试进程里
+    // 没有 key 窗口、找不到 target 而被自动禁用（独立评审探针实测：六项先后被禁用后，⌘C/⇧⌘Z 仍返回 true）。
+    // 动作是否真的到达输入框由真机 A/B 验证（IMPLEMENTATION.md §3.9）。
     @Test("主菜单认领 ⌘Z/⇧⌘Z/⌘X/⌘C/⌘V/⌘A；空菜单不认领（没有主菜单时按键落空）")
     func keyEquivalents() {
         let window = offscreenWindow()
@@ -78,6 +81,38 @@ struct AppMainMenuTests {
             #expect(editor.responds(to: #selector(NSText.copy(_:))))
         }
         #expect(!window.isKeyWindow)
+    }
+
+    // §11.9：App Secret 掩码输入框「只写不读」。菜单项 target 留 nil、自动启用，所以 ⌘C/⌘X 落到哪个输入框，就由那个输入框的
+    // field editor 自己的 validateMenuItem(_:) 决定可用与否。测试进程里菜单的自动启用找不到 target（全部灰掉），
+    // 这里直接拿真实菜单项问 field editor——自动启用最终调的就是它。
+    @Test("App Secret（NSSecureTextField）聚焦时「拷贝」「剪切」被 field editor 禁用；App ID（NSTextField）照常启用")
+    func secureFieldDisablesCopyAndCut() throws {
+        let window = offscreenWindow()
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
+        let secure = NSSecureTextField(frame: NSRect(x: 0, y: 30, width: 200, height: 24))
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 60))
+        container.addSubview(field)
+        container.addSubview(secure)
+        window.contentView = container
+        field.stringValue = "fake_app_id_for_test"
+        secure.stringValue = "fake_secret_for_test"
+        let lines = AppMainMenu.editItem().submenu?.items.filter { !$0.isSeparatorItem } ?? []
+        let byTitle = Dictionary(uniqueKeysWithValues: lines.map { ($0.title, $0) })
+        let copy = try #require(byTitle["拷贝"])
+        let cut = try #require(byTitle["剪切"])
+        let selectAll = try #require(byTitle["全选"])
+
+        for control in [field, secure] {
+            #expect(window.makeFirstResponder(control))
+            let editor = try #require(window.firstResponder as? NSTextView)
+            editor.selectAll(nil)
+            let isSecret = control is NSSecureTextField
+            // 普通输入框可拷贝、可剪切；Secret 框的 NSSecureTextView 自己禁掉这两项，与右键菜单一致。粘贴、全选两种都可用。
+            #expect(editor.validateMenuItem(copy) == !isSecret, "\(type(of: control))「拷贝」")
+            #expect(editor.validateMenuItem(cut) == !isSecret, "\(type(of: control))「剪切」")
+            #expect(editor.validateMenuItem(selectAll), "\(type(of: control))「全选」")
+        }
     }
 }
 
