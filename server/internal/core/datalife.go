@@ -338,8 +338,19 @@ func MarshalExport(doc *ExportDocument) (string, error) {
 	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
 
-// JSONStringLen 返回 s 作为 JSON 字符串值被 encoding/json（HTML 转义开启）编码后的字节数，不含两侧引号。
-// 用于让导出分片在转义后仍不超过行长预算（§6.1、§14.1）。
+// jsonInvalidByteLen 是 encoding/json 对一个非法 UTF-8 字节编码后的字节数（不含引号），以运行中的编码器为准：
+// 旧实现写转义 `\ufffd`（6 字节），jsonv2（Go 1.27 起 GOEXPERIMENT 默认开启）写字面 U+FFFD（3 字节）。
+// 写死任何一个值都会让另一种工具链下的分片预算算错。
+var jsonInvalidByteLen = func() int {
+	b, err := json.Marshal("\xff")
+	if err != nil {
+		return 6
+	}
+	return len(b) - 2
+}()
+
+// JSONStringLen 返回 s 作为 JSON 字符串值被 encoding/json（HTML 转义开启，即 rpc 封包所用的 json.Marshal）编码后的字节数，
+// 不含两侧引号。用于让导出分片在转义后仍不超过行长预算（§6.1、§14.1）。
 func JSONStringLen(s string) int {
 	n := 0
 	for i := 0; i < len(s); {
@@ -353,8 +364,8 @@ func JSONStringLen(s string) int {
 func jsonRuneLen(r rune, size int) int {
 	switch {
 	case r == utf8.RuneError && size == 1:
-		return 6 // 非法字节被替换为 �（6 字节）
-	case r == '"' || r == '\\' || r == '\n' || r == '\r' || r == '\t':
+		return jsonInvalidByteLen
+	case r == '"' || r == '\\' || r == '\n' || r == '\r' || r == '\t' || r == '\b' || r == '\f':
 		return 2
 	case r < 0x20 || r == '<' || r == '>' || r == '&' || r == '\u2028' || r == '\u2029':
 		return 6
