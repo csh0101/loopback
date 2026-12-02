@@ -21,6 +21,16 @@ const (
 	feishuOfflineWarning = "飞书连接已断开超过 2 分钟，正在重连"
 )
 
+// 卡片「所属企业」用的 config 键（AM-037）。tenant_name 是企业名；读不到时保留旧名并记原因：
+// permission_missing 表示应用缺少 tenant:tenant:readonly 权限（99991672 / 403），unavailable 表示其他失败。
+const (
+	feishuConfigTenantName        = "tenant_name"
+	feishuConfigTenantStatus      = "tenant_name_status"
+	feishuTenantPermissionMissing = "permission_missing"
+	feishuTenantUnavailable       = "unavailable"
+	feishuTenantPermissionLog     = "飞书企业名称未显示：应用缺少「获取企业基本信息」权限，或新增权限的版本尚未发布（tenant:tenant:readonly）"
+)
+
 // Start binds the adapter to the daemon lifecycle and starts its connection loop.
 func (a *Adapter) Start(ctx context.Context) error {
 	a.lifecycle.Lock()
@@ -111,6 +121,62 @@ func (a *Adapter) feishuStoreStatus(ctx context.Context, status protocol.SourceS
 		}
 		a.mu.Unlock()
 	}
+	return err
+}
+
+// feishuStoreTenant 把企业名称写进 src_feishu 的 config（AM-037）。读到名称时记下并清除失败状态；
+// 读不到时保留之前的名称，只记原因；从其他状态首次变为「缺少权限」时记一条活动记录，之后不重复，
+// 直到某次读取成功清掉这个状态。
+func (a *Adapter) feishuStoreTenant(ctx context.Context, tenant string, tenantErr error) error {
+	status := ""
+	switch {
+	case tenantErr == nil && tenant != "":
+	case tenantErr == nil || !feishuTenantDenied(tenantErr):
+		status = feishuTenantUnavailable
+	default:
+		status = feishuTenantPermissionMissing
+	}
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	_, err := a.opts.Core.Write(ctx, func(tx store.WriteTx) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		src, err := tx.Source(protocol.SourceIDFeishu)
+		if err != nil {
+			return err
+		}
+		if src.Config == nil {
+			src.Config = protocol.Object{}
+		}
+		previous, _ := src.Config[feishuConfigTenantStatus].(string)
+		changed := false
+		if tenant != "" && src.Config[feishuConfigTenantName] != tenant {
+			src.Config[feishuConfigTenantName] = tenant
+			changed = true
+		}
+		if status == "" {
+			if _, ok := src.Config[feishuConfigTenantStatus]; ok {
+				delete(src.Config, feishuConfigTenantStatus)
+				changed = true
+			}
+		} else if previous != status {
+			src.Config[feishuConfigTenantStatus] = status
+			changed = true
+		}
+		if !changed {
+			return nil
+		}
+		if status == feishuTenantPermissionMissing && previous != feishuTenantPermissionMissing {
+			if err := tx.AppendEventLog(a.opts.Core.Clock.Now(), feishuTenantPermissionLog); err != nil {
+				return err
+			}
+		}
+		return tx.UpsertSource(src)
+	})
 	return err
 }
 
@@ -298,6 +364,11 @@ func (a *Adapter) feishuConnect(ctx context.Context, session *feishuSession) (bo
 	if err != nil {
 		return false, err
 	}
+	// 企业名称只用于卡片显示（AM-037）：读取失败不影响连接，由 onReady 记进 config。
+	tenant, tenantErr := session.feishuTenant(ctx)
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
 	gate := make(chan struct{})
 	var once sync.Once
 	var ingress sync.Mutex
@@ -321,6 +392,9 @@ func (a *Adapter) feishuConnect(ctx context.Context, session *feishuSession) (bo
 				}
 			}
 			recoveryErr = a.feishuStoreStatus(ctx, protocol.SourceOK, message, bot, session)
+			if recoveryErr == nil {
+				recoveryErr = a.feishuStoreTenant(ctx, tenant, tenantErr)
+			}
 			if recoveryErr != nil {
 				cancel()
 				return
@@ -479,6 +553,8 @@ func (a *Adapter) ConfigureResult(ctx context.Context, in *protocol.FeishuConfig
 
 		if src.Config["app_id"] != appID {
 			delete(src.Config, "bot_name")
+			delete(src.Config, feishuConfigTenantName)
+			delete(src.Config, feishuConfigTenantStatus)
 		}
 		src.Config["app_id"], src.Config["secret_set"] = appID, true
 		if e := tx.UpsertSource(src); e != nil {

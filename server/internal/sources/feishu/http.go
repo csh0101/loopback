@@ -178,6 +178,30 @@ func (s *feishuSession) feishuBot(ctx context.Context) (string, error) {
 	return res.Bot.Name, nil
 }
 
+// feishuTenant 读取企业名称（§11.9 卡片的「所属企业」，AM-037）。/bot/v3/info 只返回机器人名，
+// 企业名要查 tenant/v2/tenant/query，它需要 tenant:tenant:readonly 权限；应用没有这个权限时
+// 飞书返回 99991672。这是配置问题而不是鉴权失败：调用方不得因此把来源置为 auth_failed。
+func (s *feishuSession) feishuTenant(ctx context.Context) (string, error) {
+	var res struct {
+		Tenant struct {
+			Name string `json:"name"`
+		} `json:"tenant"`
+	}
+	if err := s.feishuDo(ctx, http.MethodGet, "/open-apis/tenant/v2/tenant/query", nil, &res); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(res.Tenant.Name), nil
+}
+
+// feishuTenantDenied 判断企业信息接口是否因应用缺少权限被拒（99991672 或 HTTP 403）。
+func feishuTenantDenied(err error) bool {
+	var provider *feishuAPIError
+	if !errors.As(err, &provider) {
+		return false
+	}
+	return provider.code == 99991672 || provider.status == http.StatusForbidden
+}
+
 // Reply sends a structured post. Its text nodes contain literal text, and the
 // payload never creates an at node, including for input shaped like <at ...>.
 func (a *Adapter) Reply(ctx context.Context, ref protocol.OriginRef, text, key string) (sources.ReplyResult, error) {

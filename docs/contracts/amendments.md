@@ -402,6 +402,15 @@
 |---|---|
 | Esc 收起后的约 0.5 秒关闭动画里，`popover.isShown` 仍为 true，菜单栏点击被 toggle 当成再次关闭，重开被吞掉 | `toggle` 仅在 `isShown && !isClosing` 时关闭，否则进入现有的 show/reopenRequested 路径。新增真实 Popover 回归，在关闭动画中调用 toggle 并等待迟到通知，断言 Popover、打开状态与监听都恢复。由 P21 再按真实菜单栏验证。 |
 
+## 主控记录（AM-037，2026-12-02，P21 飞书真机联调后）
+
+真机接入真实飞书应用时发现两处缺陷（`docs/IMPLEMENTATION.md` §3.5 的 D-P21-1、D-P21-2）。冻结接口不改，只改实现与 `SourceView.config` 的键（沿用 AM-029「使用现有 config，不扩冻结类型」）。
+
+| 问题 | 处理 |
+|---|---|
+| D-P21-1：`platform/secrets.go` 用 `security login-keychain -d user` 定位登录钥匙串，macOS 27.0.1 上这条命令对 `-d user/common/dynamic/system` 一律退出码 1 且无输出，于是永远走 0600 文件退路，SPEC §9.4.1 / AM-001 说的「写进登录钥匙串」没有发生 | 依次尝试 `login-keychain -d user`、`login-keychain`（无参数）、`default-keychain -d user`，取第一条成功且为单个合法绝对路径、不含控制字符的输出；三条共用一次 15 秒预算；全部失败才走文件退路。argv 仍不含秘密（`-X` 十六进制经 `-i` 标准输入）。假 runner 测试覆盖首选失败后回退成功、全部失败、非法输出、密钥只进标准输入、文件退路的权限与恢复；真实只读实测见 IMPLEMENTATION.md §3.5。合入 §9.4.1。 |
+| D-P21-2：卡片「所属企业」一直显示「—」，界面读 `SourceView.config.tenant_name`，服务端从不写 | 企业名来自 `GET /open-apis/tenant/v2/tenant/query` 的 `tenant.name`，scope 为 `tenant:tenant:readonly`。适配器在拨长连接前查询、onReady 后落库；失败保留旧名并记状态，不影响来源状态或提醒。用户确认机器人已开通权限，但当前线上版本 1.0.0 的生效 scope 集合仍没有该项，记为平台状态矛盾，可能新增权限尚未发布生效，不要求用户重复开通。活动记录改为「应用缺少权限，或新增权限的版本尚未发布」。换 App ID 清名；假 HTTP 覆盖成功、失败、恢复与换 App。合入 §11.9。 |
+
 ## 主控记录（AM-035，2026-12-01，RI-1 第二轮：D-RI1-1 未固定 Popover 在 Esc 退层后仍被关闭）
 
 真机复测（含 AM-034 的构建）：固定时详情 → 列表、面板关闭都正常；未固定时在详情、归档、快速记录面板按 Esc，导航退了一层，Popover 随即也关闭；根列表 Esc 收起正常。本轮在 Mac 上显示真实 Popover 并实际派发事件做了实验，查到三件事：
