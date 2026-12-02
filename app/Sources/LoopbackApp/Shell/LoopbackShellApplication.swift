@@ -33,6 +33,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        // 没有 nib 也没有别处设置主菜单；装上标准「编辑」菜单，否则 ⌘V/⌘C/⌘X/⌘A/⌘Z 到不了设置窗口的输入框。
+        NSApp.mainMenu = AppMainMenu.standard()
+
         let shell = AppShell()
         self.shell = shell
         shell.start()

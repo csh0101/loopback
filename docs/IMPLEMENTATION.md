@@ -77,6 +77,7 @@
 | §11.9 飞书卡片「所属企业」 | `GET /open-apis/tenant/v2/tenant/query` 的 `tenant.name` 写进 `SourceView.config.tenant_name`，需要 `tenant:tenant:readonly`；读不到时保留旧名，`tenant_name_status` 记 `permission_missing`（99991672 / 403）或 `unavailable`，来源状态不变、不产生提醒；首次变为缺权限记一条活动记录『飞书企业名称未显示：应用缺少「获取企业基本信息」权限，或新增权限的版本尚未发布（tenant:tenant:readonly）』；换 App ID 时清掉企业名 | P21 真机 D-P21-2，AM-037 |
 | §9.4.3 历史接口被拒的判定 | 230002（机器人不在群内）、230073（话题对操作者不可见）、231203（群类型不支持）与 230027（官方描述 Lack of necessary permissions「无权进行本次操作」，HTTP 400；真机实测为应用没有「获取群组中所有消息」权限）按「该群历史暂时不可读」处理：记 gap 与活动记录「飞书有群聊历史暂时无法读取」，水位不动，连接继续进入 ok；鉴权类错误码（10003、10014、99991661 等）与 HTTP 401、限流（99991400 / HTTP 429）、参数错误（230001）、未启用机器人（230006）、网络与无效响应仍按补齐失败处理（`TestAM038ChatDeniedClassification` 表驱动固定这条边界） | P21 真机 D-P21-3，AM-038 |
 | §9.4.2、§9.4.4 发送者名 | 发送者名经 `GET /open-apis/contact/v3/users/{open_id}` 读取；应用没有 contact 权限时回退为 open_id（配对后 `owner_label`、事项的 `sender_label` 与私聊的 `channel_label` 都会是 open_id）。绑定成功不私聊回复，「已绑定」只进活动记录与卡片 | P21 真机观察，见 §3.8 |
+| §11.9 设置窗口输入框的 ⌘ 快捷键 | 主菜单 = 应用菜单（只有标题 `CFBundleName`，子菜单为空；不加「退出」，USAGE §4.3）+「编辑」：撤销 ⌘Z / 重做 ⇧⌘Z ‖ 剪切 ⌘X / 拷贝 ⌘C / 粘贴 ⌘V / 全选 ⌘A，`target` 留 nil 走响应链，`autoenablesItems` 保持默认。Secret 框聚焦时 ⌘C/⌘X 由 `NSSecureTextView` 自己的校验禁用，不加任何额外判断 | P21 真机观察，见 §3.9，`8ae4e5d` |
 
 ## 3. 真机联调记录
 
@@ -337,11 +338,46 @@ preflight（`/tmp/loopback-RI5-preflight.log`）：`codex` 在 `/opt/homebrew/bi
 
 事件丢失（本段最重要的发现）：larkbridge 与 lark-cli 总线 12:58 停掉、回环 13:22:50 重连之后，群消息 `im.message.receive_v1` 共 6 条，只有 12:00:31（停之前）和 13:18:51 送达，13:20:38、13:20:54、13:44:00、13:51:34 四条在群里可见却没到回环；同期 p2p 2/2、表情回应 1/1 送达。回环来源全程 ok、`loopbackd.log` 无断线行、本机没有任何 lark-cli/larkbridge 进程，所以不是规则过滤（过滤发生在收到之后，会写 last_event_at），事件在飞书→回环之间丢了。从本机无法区分「飞书仍把部分事件路由到已停连接的残留会话」与「回环这条 WS 在 Clash 代理后偶发半开」；前者更可能（表情回应与私聊能送达，不像整条失效）。处理：按用户选择保持 larkbridge 暂停并等待 30 分钟（期间配合了 RI-4，见下），14:42:53 让用户再发一次 @本人 + 紧急 + RI 的消息，仍没到达（等到 14:45）。最终群消息事件 7 条丢 5 条，RI-12 记为未完成；这个问题要在飞书侧弄清同一 App 多条长连接的分发与残留会话的清理，或改用单一连接/专用测试 App 后再补测。
 
-UI 操作上的事实（供下次参考）：Popover 用 AXPress 打开后不是 key 窗口，要经「打开设置窗口 → bring_to_front → 关闭设置」重开后文本框才能获得焦点（同 3.1）；App 没有主菜单，Cmd+A/Cmd+V 不起作用；Popover 按钮没有 AX 标签，只能按位置识别；System Events 对回环的 `frontmost` 不可靠，用 `lsappinfo front`；回复面板的 TextEditor 开着智能引号，直引号会被换成弯引号（**D-P21-4**，建议 App 关闭该替换；本轮只记录）。本轮有一次失误：13:33 左右把一个字符「R」键入到了当时前台的 Cindy 窗口，没有发出。
+UI 操作上的事实（供下次参考）：Popover 用 AXPress 打开后不是 key 窗口，要经「打开设置窗口 → bring_to_front → 关闭设置」重开后文本框才能获得焦点（同 3.1）；App 当时没有主菜单，Cmd+A/Cmd+V 不起作用（`8ae4e5d` 已修复：装上标准「编辑」菜单，真机 A/B 验证 ⌘V/⌘A/⌘C/⌘X 对 App ID 与 App Secret 输入框生效，见 3.9）；Popover 按钮没有 AX 标签，只能按位置识别；System Events 对回环的 `frontmost` 不可靠，用 `lsappinfo front`；回复面板的 TextEditor 开着智能引号，直引号会被换成弯引号（**D-P21-4**，建议 App 关闭该替换；本轮只记录）。本轮有一次失误：13:33 左右把一个字符「R」键入到了当时前台的 Cindy 窗口，没有发出。
 
 RI-4（Claude Code，地瓜自定义 Key 的另一 Worker 执行，本 Worker 只做 UI 配合；日志 `/tmp/loopback-RI4-ui-custom-key.log`）：14:13:43 在设置「智能体接入 › 待批准」对 claude-code 点「同意」；原计划新建一个 RI-4 事项，快速记录的「交给谁」按钮没有 AX 标签，按位置选成了 codex（task_014），随后在详情「指派给…」改为 claude-code；按 Lead 指示该事项保持 pending，claude-code 实际领到的是 task_011（私聊转发那条），后续都在它上面做：14:25:09「继续回答」面板快捷填充「继续」→「发送给 claude-code」→确认「发送」；14:26:23 第一轮提交 → 14:27:13「打回修改」填无敏感意见直接发回；14:28:31 第二轮提交 → 14:30:17「标记完成」（done，round 2）。「回到 claude-code」确认框显示目录 `/tmp/loopback-ri`、命令 `cd -- '/tmp/loopback-ri' && exec claude --resume '<会话ID>'`，点「打开」后 Terminal 新窗口运行 `claude --resume`（打开 Terminal 会让 App 失活、Popover 收起，重开后回到同一详情）。task_014 最终在 UI 点「不需要处理」（dismissed）。UI 观察：快速记录与「指派给…」的选项按钮都没有 AX 标签（accessibilityLabel 没有进 AX 树），只能按 sortedClients 顺序与位置判断。
 
 收尾（14:45–14:49）：`launchctl bootstrap gui/501 ~/Library/LaunchAgents/com.chenshi.feishu-forward.plist` 恢复 larkbridge（exit 0，serve pid 50037）。前 4 次拉起消费者都在 2 秒内以退出码 2 结束（larkbridge 把消费者 stderr 丢掉了，看不到原因；当时没有事件总线），交互式跑一次 `lark-cli event consume im.message.receive_v1 --as bot` 把总线拉起来（pid 50529）后，larkbridge 的消费者在 14:45:59 附着成功；期间我误用 `pkill` 杀掉过一次健康的消费者（last_consumer_exit=-15），10 秒后它自动重连。最终核对：`launchctl print` state=running；进程 serve 50037、消费者 51053/51056、总线 50529；`/api/state` consumer_running=true、connection_state=starting（与暂停前 94 小时的状态一致，它只在收到第一条事件时才变 online）；`lark-cli event status` Bus running、Active consumers 1。没有改 plist/配置/数据库。caffeinate 已停止。测试事项全部经 UI 闭环：task_010「标记完成」（14:48:27）、task_011「标记完成」（14:30:17）、task_014「不需要处理」（14:49:19）；RI-9 的提醒事项 seq 12 已随恢复自动 resolved。
+
+### 3.9 设置窗口剪切板快捷键修复与独立评审（2026-12-02）
+
+现象：设置「连接 › 飞书 › 凭据」的 App ID / App Secret 输入框 ⌘V、⌘A 无效；右键「粘贴」可用；「复制 Skill」正常（用户说的「复制不上去」是粘贴那一步）。基线 `36aa0d8`，即 §3.8 那轮的构建。
+
+根因：App 是 `LSUIElement` 菜单栏应用，没有 nib，也没有任何地方设置 `NSApp.mainMenu`（Accessibility 读 `AXMenuBar` 返回 -25212，生产实例 PID 95947 同样如此）。AppKit 里 ⌘Z/⌘X/⌘C/⌘V/⌘A 不是输入框自己处理的：`NSApplication.sendEvent` 先把带 ⌘ 的按键交给主菜单做键等价匹配，命中的菜单项再把 `undo:`/`cut:`/`copy:`/`paste:`/`selectAll:` 沿响应链发给 key 窗口的 first responder（输入框的 field editor）。没有主菜单就没有任何东西认领这些键。右键菜单由控件自己提供、不经主菜单，所以能用。SecureField 不是原因：`NSSecureTextField` 的 field editor 是 `NSSecureTextView`，与 `NSTextView` 一样响应 `paste:`，差别只在掩码显示。
+
+修复（`8ae4e5d`，worktree `steady-euclid`；只改 App 外壳，不改协议、飞书逻辑、Info.plist、SecureField、视觉）：
+
+- 新增 `Shell/AppMainMenu.swift`：`standard()` 返回应用菜单（只有标题 = `CFBundleName`「回环」，子菜单为空；不加「退出」，USAGE §4.3 写明 App 没有单独的退出菜单）+「编辑」：撤销 ⌘Z / 重做 ⇧⌘Z ‖ 剪切 ⌘X / 拷贝 ⌘C / 粘贴 ⌘V / 全选 ⌘A。菜单项 `target` 留 nil（动作沿响应链发给当前 first responder），`autoenablesItems` 保持默认 true（没有能接收命令的 first responder 时自动灰掉）。第一项必须是应用菜单，否则「编辑」会被 AppKit 当成应用菜单渲染成粗体。
+- `LoopbackShellApplication.swift`：`applicationDidFinishLaunching` 在单实例检查之后、创建外壳之前设置 `NSApp.mainMenu = AppMainMenu.standard()`。
+- 回归测试 `AppMainMenuTests.swift`（4 个）：菜单结构；键等价匹配；两种输入框的响应链都响应六个动作；Secret 框聚焦时「拷贝」「剪切」被禁用（独立评审补的，见下）。
+
+真机 A/B（实现者 worker 执行，日志 `/tmp/loopback-clipboard-evidence.log`；全部用伪造值 `cli_fake_appid_*` / `fake_secret_*`，未点「保存凭据」，未读真实配置，未发消息；基线包与修复包都由 `scripts/build-app.sh --no-install` 的产物改 bundle id 后 ad-hoc 重签，独立数据目录与独立 loopbackd，未触碰正在运行的实例；cua-driver 热键发真实 ⌘ 键，读回用 AX 值 + `pbpaste`，不是测函数调用）：
+
+| 项 | 基线包 | 修复包 |
+|---|---|---|
+| AXMenuBar | -25212（无主菜单） | Apple / 回环 / 编辑 |
+| App ID ⌘V | 空操作（普通字符键入正常，排除按键没送到 App） | 粘贴 24 字符 |
+| App ID ⌘A | 空操作（`ab` ⌘A delete 只删末位） | 全选后键入 `zz` 替换全部 |
+| App ID ⌘C / ⌘X | — | `pbpaste` 读回 `zz`；⌘X 后字段清空且 `pbpaste` 为 `zz` |
+| App Secret ⌘V | 空操作 | valueLen 24；⌘A ⌘V 替换为 29 |
+| 右键「粘贴」 | 可用 | 仍可用（未被破坏） |
+| 菜单栏 编辑›粘贴 | `menu_path_unavailable` | 追加粘贴 |
+| 「复制 Skill」 | `pbpaste` 13610 字节 SKILL.md | 同样 13610 字节 |
+
+独立评审（本节，worktree `steady-euclid`，对照 `8ae4e5d` + 合并主线后的 `fba3b2b`）逐项核对：
+
+- 响应链与自动启用：`target == nil` 的菜单项经 `NSApp.sendAction(_:to:nil,from:)` 从 key 窗口的 first responder 开始找响应者；自动启用对每项调用链上第一个响应该动作的对象的 `validateMenuItem(_:)`。独立探针（不入库）确认 `NSTextView`/`NSSecureTextView` 都响应 `cut:/copy:/paste:/selectAll:`；`undo:/redo:` 不是 `NSTextView` 的方法，链上到 `NSWindow` 才响应（`NSWindow.undoManager` 非空），所以六个项在有输入框聚焦时都可用。
+- SecureField 安全性（§11.9「只写不读」）：`NSSecureTextView.validateMenuItem` 对 `copy:`/`cut:` 返回 false（普通 `NSTextView` 为 true），所以 Secret 框聚焦时「拷贝 ⌘C」「剪切 ⌘X」自动灰掉，与右键菜单一致。即使绕过校验直接调 `copy:`/`cut:`，`NSSecureTextView` 也不往剪贴板写任何内容（`cut:` 只删除）。修复没有触碰这一层，新增 `secureFieldDisablesCopyAndCut` 把它固定下来（直接拿真实菜单项问 field editor；测试进程里菜单的自动启用找不到 key 窗口，不能从菜单层测）。
+- 影响面：App 里没有其他 `keyboardShortcut` 占用 ⌘Z/X/C/V/A（只有面板的 ⌘↩），外壳的本地事件监听只处理 Esc，其余 ⌘ 键原样放行。可见变化只有：App 处于前台（设置窗口或 Popover 有焦点）时菜单栏多了「回环」（点开为空）与「编辑」两项；`.accessory` 策略下不在前台时不显示。
+- 测试的实际含义：测试进程拿不到 key 窗口，`NSMenu.performKeyEquivalent(with:)` 对匹配到的键等价返回 true，即使该项因找不到 target 被自动禁用（探针实测：六项先后被禁用后，⌘C/⇧⌘Z 仍返回 true）。所以「键等价」测试只证明菜单认领了这些键，动作是否真的到达输入框由上面的真机 A/B 证明。安装那一行（`NSApp.mainMenu = …`）本身没有单元测试覆盖，只有真机 AXMenuBar 证据。
+- 未真机验证：⌘Z / ⇧⌘Z 的实际撤销效果；Secret 框上 ⌘C/⌘X 的真机表现（只有探针与测试进程证据）。
+
+验证（评审 worker，2026-12-02 21:30–21:35，显示器唤醒 `caffeinate -u -i -t 1500`，HEAD `fba3b2b` 加本节的测试与文档改动）：`LOOPBACK_CHECK_LOG=/tmp/loopback-check-clipboard-r.log scripts/check.sh` 通过（gofmt、vet、`go test -race ./...` 16 个包、layering、swift build、swift test 112 个测试/11 套件 + 53 个/6 套件，末行 `check: all passed`）；`scripts/build-app.sh --no-install > /tmp/loopback-build-clipboard-r.log 2>&1` 通过（exit 0，`dist/Loopback.app` CFBundleVersion 237，`codesign --verify --deep --strict` 通过，二进制含 `AppMainMenu` 元数据 2 处）。未安装 App，未触碰运行中的实例。
 
 ## 4. 残余风险
 
