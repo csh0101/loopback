@@ -175,7 +175,6 @@ struct PopoverButton: View {
     enum Kind { case normal, primary, quiet, danger }
     let title: String
     var kind: Kind = .normal
-    var symbol: String?
     let focusKey: PopoverFocus
     let focus: FocusState<PopoverFocus?>.Binding
     let action: () -> Void
@@ -183,17 +182,14 @@ struct PopoverButton: View {
 
     var body: some View {
         PopoverControl(focusKey: focusKey, focus: focus, accessibilityLabel: title, action: action) { state in
-            HStack(spacing: 4) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 11)) }
-                Text(verbatim: title).lineLimit(1)
-            }
-            .font(.system(size: PopoverMetrics.textMD, weight: .medium))
-            .foregroundStyle(foreground)
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .background(RoundedRectangle(cornerRadius: PopoverMetrics.radiusSM).fill(background(state)))
-            .overlay(RoundedRectangle(cornerRadius: PopoverMetrics.radiusSM)
-                .strokeBorder(kind == .normal || kind == .danger ? palette.sepStrong : .clear, lineWidth: 0.5))
+            Text(verbatim: title).lineLimit(1)
+                .font(.system(size: PopoverMetrics.textMD, weight: .medium))
+                .foregroundStyle(foreground)
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: PopoverMetrics.radiusSM).fill(background(state)))
+                .overlay(RoundedRectangle(cornerRadius: PopoverMetrics.radiusSM)
+                    .strokeBorder(kind == .normal || kind == .danger ? palette.sepStrong : .clear, lineWidth: 0.5))
         }
         .fixedSize()
     }

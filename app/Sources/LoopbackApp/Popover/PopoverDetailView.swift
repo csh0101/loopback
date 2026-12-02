@@ -218,7 +218,6 @@ struct PopoverDetailView: View {
                     controller.perform(action, on: itemID)
                 } label: { state in
                     HStack(spacing: 8) {
-                        Image(systemName: symbol(action)).font(.system(size: 12)).frame(width: 14)
                         Text(verbatim: action.label(agent: detail.agentName))
                         Spacer()
                     }
@@ -239,7 +238,7 @@ struct PopoverDetailView: View {
         HStack(spacing: 8) {
             Spacer()
             if let secondary = detail.secondary {
-                PopoverButton(title: secondary.label(agent: detail.agentName), symbol: symbol(secondary).nilIfEmpty,
+                PopoverButton(title: secondary.label(agent: detail.agentName),
                               focusKey: .detail(secondary), focus: focus) { controller.perform(secondary, on: itemID) }
                     .disabled(controller.isBusy(itemID))
             }
@@ -253,25 +252,6 @@ struct PopoverDetailView: View {
         .frame(height: 44)
         .overlay(alignment: .top) { Rectangle().fill(palette.sep).frame(height: 0.5) }
     }
-
-    private func symbol(_ action: DetailAction) -> String {
-        switch action {
-        case .copyClaimCommand: "doc.on.doc"
-        case .dismiss: "xmark.circle"
-        case .resume: "arrow.up.forward.app"
-        case .release: "arrow.uturn.backward"
-        case .replySource: "bubble.left"
-        case .snooze: "clock"
-        case .openArtifacts: "doc"
-        case .goToConnectors: "powerplug"
-        case .reject: "arrow.uturn.left"
-        case .takeOver, .assign, .answer, .accept, .wake, .reauthorize, .approveClient, .rejectClient: ""
-        }
-    }
-}
-
-private extension String {
-    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 /// 「来源 — 执行 — 成果 — 验收」 (§11.4).
@@ -320,7 +300,6 @@ struct ArtifactLine: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "doc").font(.system(size: 11)).foregroundStyle(palette.muted)
             Text(verbatim: meta.name).font(.system(size: PopoverMetrics.textSM, design: .monospaced))
                 .foregroundStyle(palette.fg).lineLimit(1).truncationMode(.middle)
             Text(verbatim: meta.missing ? "成果文件缺失" : PopoverText.fileSize(meta.size))

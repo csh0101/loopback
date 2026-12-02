@@ -341,12 +341,9 @@ struct RunningExpansion: View {
             PopoverControl(focusKey: .control("run.\(item.id).detail"), focus: focus, accessibilityLabel: "查看详情") {
                 controller.openDetail(item.id)
             } label: { _ in
-                HStack(spacing: 2) {
-                    Text(verbatim: "查看详情")
-                    Image(systemName: "chevron.right").font(.system(size: 9))
-                }
-                .font(.system(size: PopoverMetrics.textSM))
-                .foregroundStyle(palette.accentText)
+                Text(verbatim: "查看详情")
+                    .font(.system(size: PopoverMetrics.textSM))
+                    .foregroundStyle(palette.accentText)
             }
         }
         .padding(EdgeInsets(top: 0, leading: 24, bottom: 10, trailing: 12))
