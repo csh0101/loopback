@@ -52,16 +52,32 @@ func p16Security(ctx context.Context, input string, args ...string) ([]byte, err
 	return nil, ErrSecretUnavailable
 }
 
+// p16LoginKeychainLocators 是定位登录钥匙串的命令，按顺序尝试。macOS 27.0.1 上
+// `login-keychain -d user` 退出码 1 且没有输出（其余 -d 域同样失败），而 `login-keychain`
+// 不带参数和 `default-keychain -d user` 都正常返回带引号的绝对路径（AM-037）。命令行里没有秘密。
+var p16LoginKeychainLocators = [][]string{
+	{"login-keychain", "-d", "user"},
+	{"login-keychain"},
+	{"default-keychain", "-d", "user"},
+}
+
+// p16LoginKeychain 返回登录钥匙串的绝对路径。所有尝试共用一次 SecurityTimeout 预算；
+// 输出必须是单个合法绝对路径且不含控制字符（多行、相对路径、乱码都视为失败），
+// 全部失败时返回 ErrSecretUnavailable，由调用方改走文件退路。
 func (s *p16Secrets) p16LoginKeychain(ctx context.Context) (string, error) {
-	result, err := s.run(ctx, "", "login-keychain", "-d", "user")
-	if err != nil {
-		return "", ErrSecretUnavailable
+	ctx, cancel := context.WithTimeout(ctx, SecurityTimeout)
+	defer cancel()
+	for _, args := range p16LoginKeychainLocators {
+		result, err := s.run(ctx, "", args...)
+		if err != nil {
+			continue
+		}
+		name := strings.Trim(strings.TrimSpace(string(result)), `"`)
+		if filepath.IsAbs(name) && !strings.ContainsAny(name, "\r\n\x00") {
+			return name, nil
+		}
 	}
-	name := strings.Trim(strings.TrimSpace(string(result)), `"`)
-	if !filepath.IsAbs(name) || strings.ContainsAny(name, "\r\n\x00") {
-		return "", ErrSecretUnavailable
-	}
-	return name, nil
+	return "", ErrSecretUnavailable
 }
 
 func (s *p16Secrets) p16GetKeychain(ctx context.Context, account, keychain string) (string, error) {

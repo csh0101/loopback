@@ -20,7 +20,7 @@ import (
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 )
 
-// i2FakeFeishu 是端到端测试用的本地假飞书：tenant token、机器人信息、长连接端点与 WebSocket、历史消息、群名、
+// i2FakeFeishu 是端到端测试用的本地假飞书：tenant token、机器人信息、企业信息、长连接端点与 WebSocket、历史消息、群名、
 // 用户名、回复接口。真实 loopbackd 经 LOOPBACK_FEISHU_BASE_URL（只在同时设置 LOOPBACK_DIAG_DIR 时生效）指向它，
 // 整条适配器路径（鉴权、长连接、补齐、实时事件、配对、回复）都在本机走通，不连接真实飞书。
 // WebSocket 握手按 RFC 6455 手写，避免把 gorilla/websocket 变成直接依赖。
@@ -100,6 +100,12 @@ func (f *i2FakeFeishu) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		fmt.Fprintf(w, `{"code":0,"bot":{"app_name":%q,"open_id":"ou_i2_bot"}}`, f.BotName)
+	case "/open-apis/tenant/v2/tenant/query":
+		// AM-037：卡片的「所属企业」来自这里（真实应用需要 tenant:tenant:readonly）。
+		if !f.authorized(w, r) {
+			return
+		}
+		fmt.Fprint(w, `{"code":0,"tenant":{"name":"I2 企业","display_id":"i2"}}`)
 	case larkws.GenEndpointUri:
 		var req larkws.BootstrapRequest
 		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil || req.AppID != f.AppID || req.AppSecret != f.Secret {

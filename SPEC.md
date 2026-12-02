@@ -1,6 +1,6 @@
 # 回环（Loopback）规格说明
 
-Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-036）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
+Status: v2 定稿，进入实施（2026-12-01 用户确认；已合入变更 AM-001 至 AM-037）。本版合并了三方评审 M-01 至 M-33 与用户新决策 D-38 至 D-41。v1 原文与评审报告在 `docs/reviews/spec-v1/`，改动对照见附录 F。此后修改冻结接口只能走变更申请（`docs/contracts/amendments.md`）
 
 Purpose: 定义「回环」：一个 macOS 菜单栏应用加一个本机常驻任务服务，专门管理“还没闭环的事”。它把消息来源里的事情变成事项，供外部智能体通过命令行领取、执行、提问和提交成果；只有用户验收后，事项才算闭环。
 
@@ -1107,6 +1107,7 @@ Skill 正文 MUST 包含以下内容，评审时逐条核对（CR-2）：
   - 只由 `loopbackd` 读写。
   - MUST NOT 写进 SQLite、日志、导出文件或错误信息；界面上只显示为掩码。
   - 存储方式（AM-001，平台探针已证实）：调用 `/usr/bin/security` 写入登录钥匙串，服务名 `dev.loopback.feishu`；每次调用设 15 秒超时。这样做，钥匙串的访问授权对象是系统自带的 `security` 工具，重新编译 `loopbackd` 也不会弹授权框，后台读取同样正常。
+    - 定位登录钥匙串（AM-037）：依次执行 `security login-keychain -d user`、`security login-keychain`、`security default-keychain -d user`，取第一条成功且为单个合法绝对路径、不含控制字符的输出；macOS 27.0.1 上第一条退出码 1 且无输出，后两条正常。三条命令共用一次 15 秒预算，全部失败才改走文件退路。
   - `security` 调用失败时的退路：`<data_dir>/secrets/feishu.json`，文件权限 0600，目录权限 0700，并记活动记录。
   - 读取失败（例如钥匙串拒绝访问）时，来源状态为 `secret_unavailable`，与飞书鉴权失败（`auth_failed`）分开显示（§9.6）。
 
@@ -1441,6 +1442,7 @@ else: advance_watermark_only(m)
 - **飞书卡片**：
   - 状态标记；
   - 信息：机器人名、所属企业、绑定的飞书账号（或「还没绑定你的飞书账号」和「显示配对码」/「解除绑定」）、监听范围摘要、最近事件时间；
+    - 所属企业（AM-037）：来自 `GET /open-apis/tenant/v2/tenant/query` 的 `tenant.name`，写进 `SourceView.config.tenant_name`，需要应用有「获取企业基本信息」权限（`tenant:tenant:readonly`）。读到名称时清掉失败状态；读不到时保留旧名，`tenant_name_status` 记 `permission_missing`（飞书返回 99991672 或 HTTP 403）或 `unavailable`，卡片显示「—」，来源状态不受影响。从其他状态首次变为 `permission_missing` 时记一条活动记录『飞书企业名称未显示：应用缺少「获取企业基本信息」权限（tenant:tenant:readonly）』，之后不重复。换 App ID 时清掉企业名。
   - 「凭据」：App ID 输入框；App Secret 掩码输入框，只写不读，留空表示不修改；
   - 「监听设置」：§9.5.1；
   - 帮助文字：需要的权限清单；表情回应不会被补齐；O-1 降级时显示「当前权限只能收到 @机器人 的消息」；

@@ -933,3 +933,128 @@ func TestP16BackfillDiscoversThreadBeforeChatCap(t *testing.T) {
 		t.Fatalf("cap skipped newer reply: %+v %v %v", events, clipped, err)
 	}
 }
+
+// AM-037（D-P21-2）：卡片的「所属企业」来自 tenant/v2/tenant/query。读到名称写进 config；
+// 应用缺少 tenant:tenant:readonly（99991672）时来源仍为 ok、不产生提醒，只记 config 状态和一条活动记录，
+// 再次连接不重复；其他失败只记状态；成功后保留旧名之外的故障状态被清掉；换 App ID 时清掉旧企业名。
+func TestAM037TenantName(t *testing.T) {
+	type tenantAnswer struct {
+		status int
+		body   string
+	}
+	ok := tenantAnswer{200, `{"code":0,"tenant":{"name":"示例企业"}}`}
+	denied := tenantAnswer{200, `{"code":99991672,"msg":"access denied"}`}
+	broken := tenantAnswer{500, `oops`}
+	var answer atomic.Value // tenantAnswer
+	answer.Store(denied)
+	a, _, _ := feishuTestFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			fmt.Fprint(w, `{"code":0,"tenant_access_token":"fixture-token","expire":7200}`)
+			return
+		}
+		if r.URL.Path == "/open-apis/tenant/v2/tenant/query" {
+			ans := answer.Load().(tenantAnswer)
+			w.WriteHeader(ans.status)
+			fmt.Fprint(w, ans.body)
+			return
+		}
+		fmt.Fprint(w, `{"code":0,"bot":{"app_name":"MockBot"}}`)
+	}, nil)
+	a.opts.Events = feishuTestEventSource{}
+	ctx := context.Background()
+	// onReady 先写 ok 再写企业名，所以按条件等待而不是只等状态。
+	settle := func(want func(cfg protocol.Object, logs int) bool) {
+		t.Helper()
+		end := time.Now().Add(3 * time.Second)
+		for {
+			var cfg protocol.Object
+			var entries []store.EventLogEntry
+			if err := a.opts.Core.Store.Read(ctx, func(tx store.ReadTx) error {
+				src, err := tx.Source(protocol.SourceIDFeishu)
+				if err != nil {
+					return err
+				}
+				cfg = src.Config
+				entries, err = tx.EventLog(500)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			logs := 0
+			for _, e := range entries {
+				if e.Text == feishuTenantPermissionLog {
+					logs++
+				}
+			}
+			if want(cfg, logs) {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("state did not settle: %v logs=%d status=%+v", cfg, logs, a.Status())
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	reconnect := func() {
+		t.Helper()
+		if err := a.Configure(ctx, &protocol.FeishuConfigureParams{AppID: "cli_mock"}); err != nil {
+			t.Fatal(err)
+		}
+		feishuTestWaitStatus(t, a, protocol.SourceOK)
+	}
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	feishuTestWaitStatus(t, a, protocol.SourceOK)
+	settle(func(cfg protocol.Object, logs int) bool {
+		return cfg[feishuConfigTenantName] == nil && cfg[feishuConfigTenantStatus] == feishuTenantPermissionMissing && logs == 1
+	})
+	if items := feishuTestItems(t, a); len(items) != 0 {
+		t.Fatalf("missing tenant scope must not raise an alert: %+v", items)
+	}
+	reconnect()
+	settle(func(cfg protocol.Object, logs int) bool {
+		return logs == 1 && cfg[feishuConfigTenantStatus] == feishuTenantPermissionMissing
+	})
+	answer.Store(broken)
+	reconnect()
+	settle(func(cfg protocol.Object, logs int) bool {
+		return cfg[feishuConfigTenantStatus] == feishuTenantUnavailable && logs == 1
+	})
+	answer.Store(ok)
+	reconnect()
+	settle(func(cfg protocol.Object, logs int) bool {
+		return cfg[feishuConfigTenantName] == "示例企业" && cfg[feishuConfigTenantStatus] == nil && logs == 1
+	})
+	answer.Store(denied)
+	reconnect()
+	settle(func(cfg protocol.Object, logs int) bool {
+		return cfg[feishuConfigTenantName] == "示例企业" && cfg[feishuConfigTenantStatus] == feishuTenantPermissionMissing && logs == 2
+	})
+	if a.Status().Status != protocol.SourceOK {
+		t.Fatalf("tenant lookup failure changed the source status: %+v", a.Status())
+	}
+	// 换 App ID 清掉旧企业名和机器人名；暂停时不重连，便于核对。
+	if err := a.Pause(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	secret := "fixture-secret-never-persist"
+	if _, err := a.ConfigureResult(ctx, &protocol.FeishuConfigureParams{AppID: "cli_other", AppSecret: &secret,
+		MutationParams: protocol.MutationParams{RequestID: "configure-other"}}); err != nil {
+		t.Fatal(err)
+	}
+	var cfg protocol.Object
+	if err := a.opts.Core.Store.Read(ctx, func(tx store.ReadTx) error {
+		src, err := tx.Source(protocol.SourceIDFeishu)
+		if err != nil {
+			return err
+		}
+		cfg = src.Config
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if cfg[feishuConfigTenantName] != nil || cfg[feishuConfigTenantStatus] != nil || cfg["bot_name"] != nil {
+		t.Fatalf("app id change must clear tenant and bot names: %v", cfg)
+	}
+}
