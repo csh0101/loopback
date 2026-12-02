@@ -117,19 +117,25 @@ public final class SocketTransport: @unchecked Sendable {
         writeLock.lock()
         defer { writeLock.unlock() }
         guard !isClosed else { throw .writeFailed(errno: EBADF) }
-        try data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) throws(SocketTransportError) in
+        var writeError: SocketTransportError?
+        data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
             guard let base = buffer.baseAddress else { return }
             var offset = 0
             while offset < buffer.count {
                 let written = Darwin.write(fileDescriptor, base.advanced(by: offset), buffer.count - offset)
                 if written < 0 {
                     if errno == EINTR { continue }
-                    throw .writeFailed(errno: errno)
+                    writeError = .writeFailed(errno: errno)
+                    return
                 }
-                if written == 0 { throw .writeFailed(errno: EPIPE) }
+                if written == 0 {
+                    writeError = .writeFailed(errno: EPIPE)
+                    return
+                }
                 offset += written
             }
         }
+        if let writeError { throw writeError }
     }
 
     /// One `read(2)`; returns 0 at end of file and throws for real errors.
