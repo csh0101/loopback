@@ -18,6 +18,7 @@
 | LaunchAgent：bootstrap、强杀后自动拉起、kickstart | 都正常；`kill -9` 后约 10 秒（ThrottleInterval）被拉起 | 按 §3.6 的 plist 实现 |
 | 被禁用的检测（用 `launchctl disable` 模拟） | `bootstrap` 返回 `rc=5 Input/output error`；`launchctl print-disabled gui/<uid>` 中有 `"<label>" => disabled` | 检测方法：bootstrap 失败时，再查 print-disabled。在“系统设置 › 登录项”里关掉的情况是否表现一致，留到 RI-2 验证 |
 | 钥匙串：经 `/usr/bin/security` 读写 | 前台写、读正常；重新编译出的新二进制也能直接读到，不弹框；作为 LaunchAgent 在后台读也正常 | 关闭 O-5，选方案 (b)。每次调用设 15 秒超时，超时视为 `secret_unavailable` |
+| 钥匙串：`security login-keychain -d user`（loopbackd 用它定位登录钥匙串） | 退出码 1、无输出；`-d common/dynamic/system` 同样失败。`security login-keychain`（不带参数）和 `security default-keychain -d user` 正常返回 `login.keychain-db` | P21 真机发现（2026-12-02，探针没覆盖这条命令）：loopbackd 因此一直走 0600 文件退路，见 §3.5 的 D-P21-1 |
 | Unix socket 放在 `~/Library/Application Support/<App>/run/…` | 路径 78 字节，可以绑定；权限 0600；客户端能连上 | 默认路径可用；超长时的回退规则不变 |
 | `swift test`（只有 CLT，第 0b 波发现） | 编译测试目标时，约一半概率报 `plugin for module 'TestingMacros' not found`，同一份代码时好时坏；改用 `--build-system native` 则完全找不到 Testing | `check.sh` 先执行 `swift build --build-tests`，只在出现这条错误时重试（最多 6 次），再执行 `swift test --skip-build` |
 
@@ -242,6 +243,39 @@ preflight（`/tmp/loopback-RI5-preflight.log`）：`codex` 在 `/opt/homebrew/bi
 | 「回到 codex」 | 通过 | 详情有「回到 codex」按钮；确认框显示目录 `/tmp/loopback-ri`、命令 `cd -- '/tmp/loopback-ri' && exec codex resume '<thread_id>'`、「以后不再询问」、「取消」「打开」。点「打开」后 Terminal 新开窗口运行 `loopback-resume-<UUID>.command`，进程参数为 `codex resume <thread_id>`，窗口标题含该命令；只核对了进程与标题，未读取会话内容。Popover 随 App 失活自动收起 |
 
 未做：RI-4（见 3.3）。
+
+### 3.5 P21 飞书阶段：真实凭据接入、测试连接与权限核对（2026-12-02）
+
+环境：同一台 Mac，macOS 27.0.1；App 仍是 `87c21a4` 构建（CFBundleVersion 203，12-01 23:54 安装，未重装），loopbackd 0.1.0 自 12-01 23:54 运行。证据：`<data_dir>/loopback.db` 的 `sources`、`event_log` 表（只读查询）、`<data_dir>/logs/loopbackd.log`、设置窗口的 AX 树转储 `/tmp/loopback-p21/settings-after-save-ax.txt`。本轮没有截图：cua-driver 0.61.2 的直接截屏还没做一次性同意（`px_capture_unavailable`），全部以 AX 树和数据库为准。
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| 填入 App Secret 并「保存凭据」 | 通过 | 掩码框通过 0600 临时文件 + System Events `keystroke` 输入（方法见下），点「保存凭据」后 `event_log` 记「飞书密钥已保存到受限的本机文件」（03:27:28.793Z）；`sources.src_feishu` 的 config 变为 `app_id=cli_aa7bfef86bbb9bfe`、`secret_set=true`、`bot_name=陈适的Workbuddy专用`；掩码框清空，占位文字变为「已保存，留空表示不修改」，说明文字变为「Secret 只由回环服务读取，这里从不显示。」；结果文字「凭据已保存，正在连接飞书」 |
+| 来源状态 | 通过 | 保存后 0.7 秒内 `status=ok`、`status_message=飞书连接器已恢复，已补齐 0 条消息`（03:27:29.476Z），卡片徽标「已连接」；到 11:33 记录时没有再变。已知群为 0，补齐 0 条符合 §9.4.3 |
+| 机器人能力 | 通过 | 状态 ok 的前提是取到 tenant token 并读到机器人信息（`feishuBot`），卡片显示「机器人名 陈适的Workbuddy专用」。应用未开机器人能力时这里会显示「应用未启用机器人能力」，没有出现 |
+| 长连接 | 通过 | `ok` 只在长连接 `onReady` 之后写入；同一秒 `loopbackd.log` 多出一条 `{"msg":"SDK 日志","sdk":"feishu"}`。§15 的脱敏适配器只保留子系统名，从日志看不出连接细节 |
+| 「测试连接」 | 通过 | 结果「连接正常 · 延迟 265 ms」，点击后 0.3 秒内出现并保持 |
+| `im.message.receive_v1` 订阅 | 间接确认 | larkbridge 用 `lark-cli event consume im.message.receive_v1 --as bot` 消费同一个 App，`lark-cli event status` 显示它的事件总线（pid 3408，运行 93 小时）有 1 个活跃消费者。订阅配置在开放平台控制台，CLI 读不到 |
+| `im.message.reaction.created_v1` 订阅 | **未验证** | `lark-cli event schema` 列出它需要 `im:message:readonly`、`im:message.reactions:read` 两个权限和控制台事件；控制台配置 CLI 读不到，本轮也没做表情回应测试 |
+| 回环与 larkbridge 并存接收 | **未做** | 原因见下面「并存接收」 |
+
+并存接收（未做，需要用户决定）：
+
+- 本机的 larkbridge（LaunchAgent `com.chenshi.feishu-forward`，pid 2067）通过 `lark-cli event consume im.message.receive_v1 --as bot` 与同一个 App `cli_aa7bfef86bbb9bfe` 建立长连接，回环自己再建一条。按飞书长连接模式的文档，同一 App 的多条连接之间按事件负载均衡，每条事件只推给其中一条，这样两边都只能收到一部分事件。这是否真的发生，本轮没有验证。
+- 验证需要一条发到机器人的消息，但现有条件下发不出去。larkbridge 的规则对私聊不要求 @（`larkbridge/consumer.py` 的 `matches`：`chat_type != "group"` 时忽略 `require_mention`），而且 `allow_all_senders=true`、目标「工作整理」已启用，所以用用户身份私聊机器人一条测试消息会触发它的 Pi 分流和下游 webhook；工作群按任务要求不能发；专用测试群不存在。因此本轮没有发送任何消息，回环的 `last_event_at` 仍为空，`items` 里没有飞书事项。
+- larkbridge 自己的状态：`/api/state` 显示 `consumer_running=true`、`connection_state=starting`、`last_received_at=null`，`lark-cli event status` 的 RECEIVED 为 0。它从 11-28 13:50 启动以来没有收到过实时事件（数据库 17,697 条消息全部来自定时同步，最新一条 11-26）；定时同步正常（11:29 同步 4 个群，没有新消息）。所以「larkbridge 收不到」在回环接入之前就无从证实，不是回环造成的。
+- 要继续，需要用户做其中一项：建一个只含机器人和自己的测试群（群里不带 @ 的消息不会触发 larkbridge 的规则，适合验证两边各收到什么）；或者明确同意用私聊发一条测试消息并接受 larkbridge 会分流它；或者由用户自己私聊机器人。表情回应事件要在群里给某条消息加收藏表情（默认 🔥）才能验证。
+
+缺陷与观察：
+
+- **D-P21-1：loopbackd 在 macOS 27.0.1 上写不进登录钥匙串，一直走 0600 文件退路。** `platform/secrets.go` 用 `security login-keychain -d user` 取登录钥匙串路径，本机这条命令对 `-d user|common|dynamic|system` 一律退出码 1 且无输出（`security login-keychain` 不带参数、`security default-keychain -d user` 都正常返回 `login.keychain-db`）。结果每次保存都记「飞书密钥已保存到受限的本机文件」，密钥实际在 `<data_dir>/secrets/feishu.json`（0600，目录 0700，键 `app_secret`）。退路本身符合 §9.4.1，但 §3.6 和 AM-001 说的「存进登录钥匙串」没有发生。RI-0 的探针没有覆盖这条命令。建议 `p16LoginKeychain` 失败时改用 `security login-keychain`（无参数）或 `security default-keychain -d user`。
+- **D-P21-2：卡片「所属企业」一直显示「—」。** 界面读 `source.config["tenant_name"]`，服务端没有任何地方写这个键；§11.9 要求卡片显示所属企业。
+- 观察：旧 P21 Worker 用 AX 值写入填的 App ID 只改了文本框的显示，SwiftUI 的 `feishuAppIDDraft` 仍为空，第一次点「保存凭据」报「请填写 App ID」。重新聚焦该框（System Events 写 `AXFocused`）后用真实按键 ⌘A 再键入 App ID 才生效。这和 3.1 记录的「SwiftUI `TextField` 不响应 `AXSetValue`」是同一件事。
+- 观察：cua-driver 对 SwiftUI `TextField` 的 `click` 返回 -25206，不能用它聚焦文本框；它的 `query` 也不匹配静态文本（例如「请填写 App ID」这类错误文字），读卡片文字要用 System Events 遍历 `entire contents`。
+- 观察：System Events 对菜单栏附属 App 的 `frontmost` 恒为 false（它一直报前台是 ego lite），`lsappinfo front` 和 `NSWorkspace.frontmostApplication` 才正确指出回环在前台。
+- 观察：文本框获得焦点时，macOS 会在旁边弹出显示键盘布局（ABC）和 Caps Lock 状态的小窗（约 84×77，layer 3），不影响输入。
+
+方法说明（秘密的处理）：密钥先由 `install -m 600 /dev/null` 建立 0600 文件再写入（写入后复核仍是 0600、32 字节、纯字母数字）；临时 AppleScript 本身不含秘密，只用 `tr` 从文件读值，核对 `lsappinfo front` 是回环、聚焦元素是 `AXSecureTextField` 后才 `keystroke`，返回值只有字符数；输入完成立即删除文件和脚本。保存成功前后都没有读取掩码框明文：保存前只用 `query` 读「保存凭据」按钮那一行，保存后掩码框已清空才读整棵树。Caps Lock 和输入法在输入前查过：`CGEventSourceFlagsState` 没有 alphaShift，输入源是 ABC。
 
 ## 4. 残余风险
 
