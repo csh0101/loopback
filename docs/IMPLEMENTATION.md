@@ -76,6 +76,7 @@
 | §9.4.1 定位登录钥匙串 | 依次执行 `security login-keychain -d user`、`security login-keychain`（无参数）、`security default-keychain -d user`，取第一条成功且为单个合法绝对路径、不含控制字符的输出；三条共用一次 15 秒预算，全部失败才走文件退路。argv 仍不含秘密 | P21 真机 D-P21-1，AM-037 |
 | §11.9 飞书卡片「所属企业」 | `GET /open-apis/tenant/v2/tenant/query` 的 `tenant.name` 写进 `SourceView.config.tenant_name`，需要 `tenant:tenant:readonly`；读不到时保留旧名，`tenant_name_status` 记 `permission_missing`（99991672 / 403）或 `unavailable`，来源状态不变、不产生提醒；首次变为缺权限记一条活动记录『飞书企业名称未显示：应用缺少「获取企业基本信息」权限，或新增权限的版本尚未发布（tenant:tenant:readonly）』；换 App ID 时清掉企业名 | P21 真机 D-P21-2，AM-037 |
 | §9.4.3 历史接口被拒的判定 | 230002（机器人不在群内）、230073（话题对操作者不可见）、231203（群类型不支持）与 230027（官方描述 Lack of necessary permissions「无权进行本次操作」，HTTP 400；真机实测为应用没有「获取群组中所有消息」权限）按「该群历史暂时不可读」处理：记 gap 与活动记录「飞书有群聊历史暂时无法读取」，水位不动，连接继续进入 ok；鉴权类错误码（10003、10014、99991661 等）与 HTTP 401、限流（99991400 / HTTP 429）、参数错误（230001）、未启用机器人（230006）、网络与无效响应仍按补齐失败处理（`TestAM038ChatDeniedClassification` 表驱动固定这条边界） | P21 真机 D-P21-3，AM-038 |
+| §9.4.2、§9.4.4 发送者名 | 发送者名经 `GET /open-apis/contact/v3/users/{open_id}` 读取；应用没有 contact 权限时回退为 open_id（配对后 `owner_label`、事项的 `sender_label` 与私聊的 `channel_label` 都会是 open_id）。绑定成功不私聊回复，「已绑定」只进活动记录与卡片 | P21 真机观察，见 §3.8 |
 
 ## 3. 真机联调记录
 
@@ -314,6 +315,33 @@ preflight（`/tmp/loopback-RI5-preflight.log`）：`codex` 在 `/opt/homebrew/bi
 - e2e 逼真度与水位断言。假飞书的 230027 改为按官方文档回 HTTP 400；`TestE2E10FeishuHistoryDeniedKeepsConnection` 新增用 sqlite 核对 `feishu.history_gap.<chat>` 等于 `feishu_chats.watermark_time`、水位消息仍是那条实时消息。整条用例经真实 loopbackd（`LOOPBACK_FEISHU_BASE_URL` 指向假飞书）与一次由 `feishu.configure` 触发的真实重连，`denyHistory` 是 `atomic.Bool`，`-race -count=3` 无告警。评审复现了变异验证：去掉 230027 后单元测试报 `want ok, got disconnected`，e2e 等待「历史被拒后重新进入 ok」超时。
 
 评审看到但没有改的两点（属既有行为，记为后续候选，不在 AM-038 范围）：一是从 gap 起补齐时，提示里的「已补齐 N 条」是这次交给规则引擎的历史条数，水位处的消息和断线期间已由实时通道处理过的消息也会再次取回并计入，所以 N 会偏大（去重和计数本身是对的，只有提示数字偏大；要精确需要让 `feishuInbound` 回报「这条是不是新的」）；二是每次重连补齐被拒都会再记一条同名活动记录，条数随真实重连次数增长（长连接不再被取消，所以不会刷屏；活动记录文案也不带群名，多个群被拒时分辨不出是哪个群）。另外被拒时状态文案是「飞书连接器已恢复，已补齐 0 条消息」，没有提到有群历史暂时读不到，用户要看活动记录才知道；SPEC 写的是「只记 gap 和一条活动记录」，若要改文案需要走变更。
+
+### 3.8 飞书完整真机 RI（2026-12-02，AM-038 构建之后）
+
+环境：构建 219（HEAD `cb46b62`），App pid 95947，loopbackd pid 95960（12:56:54 启动）；测试群「君兑隅」（只有用户本人和机器人「陈适的Workbuddy专用」）；按用户授权从 12:58 起暂停 larkbridge（`launchctl bootout gui/501/com.chenshi.feishu-forward` 12:58:10，`lark-cli event stop` 12:58:22，总线 pid 3408 已停，没有改 plist/配置/数据库；暂停前基线：serve pid 2067、消费者 pid 3367/3368、messages 17704、realtime 0），所以本段测试期间只有回环一条飞书长连接。本机 `caffeinate -dims` 由本任务持有。正文、配对码、Secret 均不入库；本节只记消息 ID、时间和状态。
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| 安装 AM-038 后来源回 ok | 通过 | 12:56:55 ok，启动后只有一条 SDK 日志（单次连接）；活动记录恰好一条「飞书有群聊历史暂时无法读取」(12:56:55)，另一条「飞书企业名称未显示…」（AM-037 的预期记录）；gap 等于水位；测试连接 12:57:42 → 连接正常 · 延迟 371 ms |
+| 配对（RI-7） | 通过 | 第一个码 12:58:37 生成、13:08:37 过期未用（期间没有私聊到达）；码显示期间界面不提供「重新显示」，只能等过期后再生成。第二个码 13:09:41 生成（有效到 13:19:41），用户 13:15 私聊机器人发出，13:15:53 绑定：`owner_open_id`=用户本人，`pairing_active=false`，`pairing_event_ids` 记下那条私聊，活动记录「已绑定飞书账号：…」，卡片「绑定账号」行显示、配对码行消失。观察：`owner_label` 是 open_id（contact 接口无权限时的回退，见 §2）；实现不发「已绑定」私聊回复 |
+| 普通群消息 index-only | 通过 | 12:00:31 与 13:18:51 两条无关键词消息：只推进水位与计数（msg_count=2），不建事项 |
+| @机器人 ≠ @我 | 符合规格 | 13:18:51 那条 @ 的是机器人，按 §9.5「@我」指被 @ 的是 owner（D-37），不触发，走 index-only。是我给用户的动作写错了，不是回环问题 |
+| 🔥 收藏建事项 | 通过 | 13:24:51 用户给自己 13:20:54 的消息加 🔥：`im.message.reaction.created_v1` 已订阅并送达，原消息读取成功，建 task_010（pending，trust=owner，content_trust=third_party，channel「飞书 · 君兑隅」，ref=原消息），时间线 item.created/item.queued；反应不推进水位 |
+| 私聊转发 | 通过 | 13:42:18 用户私聊机器人一条带 RI 的消息：建 task_011（pending，trust=owner，channel「飞书 · ou_…」即发送者 open_id） |
+| 关键词建事项 | **未通过（事件丢失）** | 13:20:54 与 13:44:00 两条含「紧急」的群消息在群里可见，回环都没收到（last_event_at 与水位不变）。规则本身由单元与 e2e 覆盖 |
+| @我（@自己） | **未验证（事件丢失）** | 13:20:38、13:51:34，以及等待 30 分钟后的最后一次重试 14:42:53（@本人 + 紧急 + RI），三条 @用户本人的消息都没到达回环。按约定不再重发 |
+| 回复来源 | 通过 | 「回复来源」只在 todo/waiting_input/awaiting_review 提供（§11.4），pending 事项先点「我自己处理」（task_010 → todo，时间线「你决定自己处理」）。13:38:34 发送：Outbound `app-be6e99c7…` state=sent，provider `om_x100b7fcea37ef0a8cfe6973183eb055`，时间线 item.reply_sent，提示「已回复到飞书」；飞书侧 post 落在原话题里（thread `omt_186a227f450f5bb0`，root/parent=原消息，符合 §9.7「群消息在原话题里回复」），mentions=0，没有触发 @所有人；正文含字面 `<at user_id=…all…>`，只产生一条消息 |
+| RI-12 无路由不领取 | **未完成** | 需要一个 third_party 事项，而关键词与 @我 的消息（共 5 条）全部丢失。规则本身由单元与 e2e 覆盖（core/eligibility「等待你指派」、tasks.wait 无路由不领取） |
+| RI-9 错误 Secret → 异常 → 恢复 | 通过 | 13:54:36 保存无效测试值：来源 2 秒内 auth_failed「App ID 或 App Secret 不正确」，徽标「需重新授权」，出现「重新授权」按钮，提醒事项 seq 12 alert_open（SOURCE_AUTH，alert.raised），测试连接 → 「App ID 或 App Secret 不正确」，钥匙串条目被覆盖。13:56:00 用正确 Secret 重新保存（0600 临时文件 + 不含秘密的 AppleScript，用后即删）：来源 ok「飞书连接器已恢复，已补齐 0 条消息」(13:56:02)，seq 12 自动 resolved（alert.resolved），钥匙串更新、退路目录仍为空，测试连接 → 连接正常 · 延迟 317 ms，徽标「已连接」 |
+| 断网 5 分钟、休眠 30 分钟、机器人消息与另一 Claude 会话并发 | **未做** | 按 Lead 安排另行调度 |
+
+事件丢失（本段最重要的发现）：larkbridge 与 lark-cli 总线 12:58 停掉、回环 13:22:50 重连之后，群消息 `im.message.receive_v1` 共 6 条，只有 12:00:31（停之前）和 13:18:51 送达，13:20:38、13:20:54、13:44:00、13:51:34 四条在群里可见却没到回环；同期 p2p 2/2、表情回应 1/1 送达。回环来源全程 ok、`loopbackd.log` 无断线行、本机没有任何 lark-cli/larkbridge 进程，所以不是规则过滤（过滤发生在收到之后，会写 last_event_at），事件在飞书→回环之间丢了。从本机无法区分「飞书仍把部分事件路由到已停连接的残留会话」与「回环这条 WS 在 Clash 代理后偶发半开」；前者更可能（表情回应与私聊能送达，不像整条失效）。处理：按用户选择保持 larkbridge 暂停并等待 30 分钟（期间配合了 RI-4，见下），14:42:53 让用户再发一次 @本人 + 紧急 + RI 的消息，仍没到达（等到 14:45）。最终群消息事件 7 条丢 5 条，RI-12 记为未完成；这个问题要在飞书侧弄清同一 App 多条长连接的分发与残留会话的清理，或改用单一连接/专用测试 App 后再补测。
+
+UI 操作上的事实（供下次参考）：Popover 用 AXPress 打开后不是 key 窗口，要经「打开设置窗口 → bring_to_front → 关闭设置」重开后文本框才能获得焦点（同 3.1）；App 没有主菜单，Cmd+A/Cmd+V 不起作用；Popover 按钮没有 AX 标签，只能按位置识别；System Events 对回环的 `frontmost` 不可靠，用 `lsappinfo front`；回复面板的 TextEditor 开着智能引号，直引号会被换成弯引号（**D-P21-4**，建议 App 关闭该替换；本轮只记录）。本轮有一次失误：13:33 左右把一个字符「R」键入到了当时前台的 Cindy 窗口，没有发出。
+
+RI-4（Claude Code，地瓜自定义 Key 的另一 Worker 执行，本 Worker 只做 UI 配合；日志 `/tmp/loopback-RI4-ui-custom-key.log`）：14:13:43 在设置「智能体接入 › 待批准」对 claude-code 点「同意」；原计划新建一个 RI-4 事项，快速记录的「交给谁」按钮没有 AX 标签，按位置选成了 codex（task_014），随后在详情「指派给…」改为 claude-code；按 Lead 指示该事项保持 pending，claude-code 实际领到的是 task_011（私聊转发那条），后续都在它上面做：14:25:09「继续回答」面板快捷填充「继续」→「发送给 claude-code」→确认「发送」；14:26:23 第一轮提交 → 14:27:13「打回修改」填无敏感意见直接发回；14:28:31 第二轮提交 → 14:30:17「标记完成」（done，round 2）。「回到 claude-code」确认框显示目录 `/tmp/loopback-ri`、命令 `cd -- '/tmp/loopback-ri' && exec claude --resume '<会话ID>'`，点「打开」后 Terminal 新窗口运行 `claude --resume`（打开 Terminal 会让 App 失活、Popover 收起，重开后回到同一详情）。task_014 最终在 UI 点「不需要处理」（dismissed）。UI 观察：快速记录与「指派给…」的选项按钮都没有 AX 标签（accessibilityLabel 没有进 AX 树），只能按 sortedClients 顺序与位置判断。
+
+收尾（14:45–14:49）：`launchctl bootstrap gui/501 ~/Library/LaunchAgents/com.chenshi.feishu-forward.plist` 恢复 larkbridge（exit 0，serve pid 50037）。前 4 次拉起消费者都在 2 秒内以退出码 2 结束（larkbridge 把消费者 stderr 丢掉了，看不到原因；当时没有事件总线），交互式跑一次 `lark-cli event consume im.message.receive_v1 --as bot` 把总线拉起来（pid 50529）后，larkbridge 的消费者在 14:45:59 附着成功；期间我误用 `pkill` 杀掉过一次健康的消费者（last_consumer_exit=-15），10 秒后它自动重连。最终核对：`launchctl print` state=running；进程 serve 50037、消费者 51053/51056、总线 50529；`/api/state` consumer_running=true、connection_state=starting（与暂停前 94 小时的状态一致，它只在收到第一条事件时才变 online）；`lark-cli event status` Bus running、Active consumers 1。没有改 plist/配置/数据库。caffeinate 已停止。测试事项全部经 UI 闭环：task_010「标记完成」（14:48:27）、task_011「标记完成」（14:30:17）、task_014「不需要处理」（14:49:19）；RI-9 的提醒事项 seq 12 已随恢复自动 resolved。
 
 ## 4. 残余风险
 
