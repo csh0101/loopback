@@ -735,8 +735,6 @@ struct PopoverToastView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "checkmark.circle").font(.system(size: 12)).foregroundStyle(palette.toastLink)
-                .accessibilityHidden(true)
             Text(verbatim: toast.text).font(.system(size: PopoverMetrics.textSM)).foregroundStyle(.white).lineLimit(2)
             switch toast.action {
             case .none:

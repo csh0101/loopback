@@ -60,14 +60,8 @@ struct PopoverRootView: View {
                     .accessibilityHidden(modal)
             }
         }
+        // 这里不画背景：磨砂 + 渐变 + 圆角裁切由 ShellPopoverController 在外层提供，只保留一层。
         .frame(width: PopoverMetrics.width, height: PopoverMetrics.height)
-        .background {
-            ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                LinearGradient(colors: [.blue.opacity(0.08), .clear, .orange.opacity(0.03), .red.opacity(0.04)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-            }
-        }
         .preferredColorScheme(.dark)
         .environment(\.popoverPalette, contrast == .increased ? .increased : .standard)
         .animation(PopoverMetrics.motion(220, reduce: reduceMotion), value: controller.nav.sheet)

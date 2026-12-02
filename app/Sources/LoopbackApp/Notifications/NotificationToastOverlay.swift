@@ -204,7 +204,7 @@ enum NotificationToastOverlayStyle {
     }
 }
 
-/// 浮层内容：与 P18 的 `PopoverToastView` 同一套样式（图标、文案、「撤销」/「查看」）。
+/// 浮层内容：与 P18 的 `PopoverToastView` 同一套样式（文案、「撤销」/「查看」）。
 /// 按钮复用 P18 的 `PopoverControl`：可聚焦、有焦点环、带 VoiceOver 标签（CR-4）。
 struct NotificationToastOverlayView: View {
     /// 动作按钮的文字，也就是它的 VoiceOver 标签；`.none` 没有按钮。
@@ -227,8 +227,6 @@ struct NotificationToastOverlayView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "checkmark.circle").font(.system(size: 14)).foregroundStyle(palette.toastLink)
-                .accessibilityHidden(true)
             Text(verbatim: toast.text)
                 .font(.system(size: PopoverMetrics.textSM))
                 .foregroundStyle(.white)
