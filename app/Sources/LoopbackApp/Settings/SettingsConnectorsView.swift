@@ -119,7 +119,7 @@ struct SettingsConnectorItemView: View {
             case .connect:
                 SettingsButton("连接", kind: .primary, action: open)
             case .unavailable:
-                SettingsButton("即将支持", action: {}).disabled(true)
+                SettingsCaption(text: item.action.title)
             }
         }
         .padding(.vertical, 6)
@@ -246,12 +246,12 @@ struct SettingsFeishuCardView: View {
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 8) {
                     Text(verbatim: "App ID").font(.system(size: PopoverMetrics.textSM)).foregroundStyle(palette.muted).frame(width: 64, alignment: .leading)
-                    TextField("App ID", text: $controller.feishuAppIDDraft).textFieldStyle(.roundedBorder)
+                    TextField("", text: $controller.feishuAppIDDraft).textFieldStyle(.roundedBorder)
                         .accessibilityLabel(Text(verbatim: "App ID"))
                 }
                 HStack(spacing: 8) {
                     Text(verbatim: "App Secret").font(.system(size: PopoverMetrics.textSM)).foregroundStyle(palette.muted).frame(width: 64, alignment: .leading)
-                    SecureField(card.secretSet ? "已保存，留空表示不修改" : "App Secret", text: $controller.feishuSecretDraft)
+                    SecureField(card.secretSet ? "已保存，留空表示不修改" : "", text: $controller.feishuSecretDraft)
                         .textFieldStyle(.roundedBorder)
                         .focused($secretFocused)
                         .accessibilityLabel(Text(verbatim: "App Secret"))
@@ -283,7 +283,7 @@ struct SettingsFeishuCardView: View {
                 }
                 HStack(spacing: 8) {
                     Text(verbatim: "关键词（用逗号分隔）").font(.system(size: PopoverMetrics.textSM)).foregroundStyle(palette.muted)
-                    TextField("关键词", text: $controller.keywordsDraft)
+                    TextField("", text: $controller.keywordsDraft)
                         .textFieldStyle(.roundedBorder)
                         .disabled(!card.keywordsEnabled)
                         .onSubmit { controller.submitKeywords() }

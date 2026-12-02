@@ -33,9 +33,13 @@ struct SettingsAgentsPage: View {
                             SettingsLetterIcon(letter: String(row.name.prefix(1)))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: row.name).font(.system(size: PopoverMetrics.textMD)).foregroundStyle(palette.fg)
-                                Text(verbatim: row.metaLine).font(.system(size: PopoverMetrics.textSM))
-                                    .foregroundStyle(row.similarHint == nil ? palette.muted : palette.warnText)
+                                Text(verbatim: row.metaLine).font(.system(size: PopoverMetrics.textSM)).foregroundStyle(palette.muted)
                                     .fixedSize(horizontal: false, vertical: true)
+                                // 相似名提示单独一行，只有这行用警告色（§17.3）。
+                                if let hint = row.similarHint {
+                                    Text(verbatim: hint).font(.system(size: PopoverMetrics.textSM)).foregroundStyle(palette.warnText)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                             Spacer()
                             SettingsButton("拒绝") { controller.reject(row.id) }.disabled(controller.isBusy(row.id))
@@ -92,8 +96,6 @@ struct SettingsAgentsPage: View {
             SettingsGroup {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .center, spacing: 10) {
-                        Image(systemName: "doc.text").font(.system(size: 14)).foregroundStyle(palette.fg2).frame(width: 28)
-                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: SettingsSkillRow.title).font(.system(size: PopoverMetrics.textMD)).foregroundStyle(palette.fg)
                             Text(verbatim: SettingsSkillRow.subtitle).font(.system(size: PopoverMetrics.textSM)).foregroundStyle(palette.muted)

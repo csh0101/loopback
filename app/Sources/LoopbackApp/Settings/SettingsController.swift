@@ -354,8 +354,8 @@ final class SettingsController {
         return Task { [self] in
             if case .success = await send(.feishuConfigure, params, as: MutationResult.self, key: "feishu.configure", quiet: true) {
                 feishuSecretDraft = ""
+                // 结果只显示在卡片页脚，不再另弹提示条（U14）。
                 feishuResult = SettingsFeishuResult(ok: true, text: "凭据已保存，正在连接飞书")
-                toasts.show("已保存飞书凭据，正在连接")
             } else {
                 feishuCredentialsError = lastError ?? "保存失败"
             }

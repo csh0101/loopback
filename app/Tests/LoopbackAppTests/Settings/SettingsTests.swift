@@ -259,17 +259,19 @@ struct SettingsTests {
         #expect(card.lastEvent == "1 分钟前")
         #expect(card.appID == "cli_app" && card.secretSet)
         #expect(card.scopeDegraded)
-        #expect(card.helpLines.count == 3)
-        #expect(card.helpLines[1].contains("表情回应不会被补齐"))
-        #expect(card.helpLines[2] == "当前权限只能收到 @机器人 的消息。")
-        #expect(card.helpLines[0].contains("接收群聊中的所有消息"))
+        // 权限清单逐项一行，不再拼成一段，也不带「以开放平台为准」的设计说明（U5）。
+        #expect(card.helpLines == ["需要的权限："] + SettingsFeishuCard.requiredPermissions
+                                  + [SettingsFeishuCard.reactionNote + "。", SettingsFeishuCard.degradedText + "。"])
+        #expect(card.helpLines.count == 9)
+        #expect(!card.helpLines.contains { $0.contains("飞书开放平台") })
         #expect(!card.needsReauth && !card.paused)
         #expect(SettingsFeishuCard.unboundText == "还没绑定你的飞书账号")
 
         let plain = SettingsFeishuCard.make(source: Fixture.source(id: "src_feishu", type: .feishu, name: "飞书", letter: "飞", status: .authFailed),
                                             values: SettingsValues(raw: SettingsDefaults.values), testing: false, result: nil, now: Fixture.now.date!, calendar: calendar)
         #expect(plain.pendingOwner == nil)
-        #expect(plain.helpLines.count == 2)
+        #expect(plain.helpLines.count == 1 + SettingsFeishuCard.requiredPermissions.count + 1)
+        #expect(plain.helpLines.last == SettingsFeishuCard.reactionNote + "。")
         #expect(plain.needsReauth)
         #expect(plain.scopeSummary == "群聊 · 私聊 · 仅 @我 · 关键词")
         #expect(SettingsEmoji.title(for: "Fire") == "🔥 火")
@@ -306,7 +308,8 @@ struct SettingsTests {
         #expect(configure.appID == "cli_app" && configure.appSecret == "s3cret")
         #expect(configure.requestID?.isEmpty == false)
         #expect(c.feishuSecretDraft == "")
-        #expect(c.toasts.current?.text == "已保存飞书凭据，正在连接")
+        // 结果只留在卡片页脚，不再另弹一份重复的提示条（U14）。
+        #expect(c.toasts.current == nil)
         #expect(c.feishuResult == SettingsFeishuResult(ok: true, text: "凭据已保存，正在连接飞书"))
 
         // Secret 留空：不修改。
@@ -680,7 +683,7 @@ struct SettingsTests {
         #expect(page.schedule[0].control == .none)
         #expect(page.schedule[0].subtitle == "免打扰期间，事项仍会记录，只是不弹出通知")
         #expect(page.schedule[1].control == .digestFrequency("daily_18"))
-        #expect(page.schedule[2].subtitle == "避免成果被遗忘在「需要你」里")
+        #expect(page.schedule[2].subtitle == nil)
         let on = SettingsNotificationsPage.make(SettingsValues(raw: SettingsDefaults.values))
         #expect(on.schedule[0].control == .dndTimes(from: "22:00", to: "08:00"))
         #expect(on.schedule[1].control == .none)
@@ -1210,7 +1213,8 @@ struct SettingsReviewTests {
         let row = SettingsPendingApproval.make(lookalike, snapshot: snapshot, now: Fixture.now.date!, calendar: calendar)
         #expect(row.name == "c1ndy")
         #expect(row.similarHint == "名字与已接入的 cindy 相似")
-        #expect(row.metaLine == "智能体 · 首次出现 1 小时前 · 名字与已接入的 cindy 相似")
+        // 相似提示不拼进 meta 链，视图里单独一行显示。
+        #expect(row.metaLine == "智能体 · 首次出现 1 小时前")
         var named = Fixture.client(id: "cli_tool", kind: .source, name: "deploy", state: .pending, online: nil, lastSeen: nil)
         named.displayName = "发布工具"
         let namedRow = SettingsPendingApproval.make(named, snapshot: snapshot, now: Fixture.now.date!, calendar: calendar)
