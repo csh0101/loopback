@@ -246,7 +246,7 @@ struct SettingsAgentStrip: Equatable {
 }
 
 /// 「待批准」里的一行（§11.9、§9.6 CLIENT_APPROVAL）：显示名为主，附 `name` 与首次出现时间；
-/// 显示名与其他客户端相似时加一句提示（§17.3）。
+/// 显示名与其他客户端相似时单独一行提示（§17.3）。
 struct SettingsPendingApproval: Equatable, Identifiable {
     let id: String
     let name: String
@@ -256,11 +256,11 @@ struct SettingsPendingApproval: Equatable, Identifiable {
     let kindLabel: String
     /// 首次出现时间。
     let firstSeen: String
-    /// 「名字与已接入的 X 相似」或「名字与等待接入的 X 相似」。
+    /// 「名字与已接入的 X 相似」或「名字与等待接入的 X 相似」，不拼进 `metaLine`，单独一行显示。
     let similarHint: String?
 
     var metaLine: String {
-        ([kindLabel, loginName, firstSeen].compactMap { $0 } + [similarHint].compactMap { $0 }).joined(separator: " · ")
+        [kindLabel, loginName, firstSeen].compactMap { $0 }.joined(separator: " · ")
     }
 
     static func make(_ client: ClientView, snapshot: LoopbackSnapshot? = nil, now: Date, calendar: Calendar = .current) -> SettingsPendingApproval {

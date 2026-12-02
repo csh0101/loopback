@@ -127,7 +127,6 @@ struct SettingsToastView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "checkmark.circle").font(.system(size: 12)).foregroundStyle(palette.toastLink).accessibilityHidden(true)
             Text(verbatim: toast.text).font(.system(size: PopoverMetrics.textSM)).foregroundStyle(.white).lineLimit(2)
             switch toast.action {
             case .none:
@@ -175,7 +174,7 @@ struct SettingsConfirmView: View {
                     SettingsButton(confirmTitle, kind: .danger) { controller.confirmClearOrRemove() }
                 }
             }
-            .padding(18)
+            .padding(16)
             .frame(width: 360, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: PopoverMetrics.radiusMD).fill(palette.sheetBg))
             .overlay(RoundedRectangle(cornerRadius: PopoverMetrics.radiusMD).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))

@@ -54,7 +54,6 @@ struct SettingsNotificationsPage: Equatable {
     static let scheduleTitle = "时间与频率"
     static let dndSubtitle = "免打扰期间，事项仍会记录，只是不弹出通知"
     static let digestSubtitle = "把多个完成通知合并成一条"
-    static let remind24Subtitle = "避免成果被遗忘在「需要你」里"
     static let replySubtitle = "当前版本暂不支持自动检测对方回复"
     static let systemOffTitle = "系统通知已关闭"
     static let systemOffButton = "打开系统设置"
@@ -83,7 +82,7 @@ struct SettingsNotificationsPage: Equatable {
                                                               to: values.string(SettingsKey.notifyDNDTo)) : .none),
                 SettingsSwitchItem(key: SettingsKey.notifyDigest, title: "合并完成摘要", subtitle: digestSubtitle, isOn: digestOn,
                                    control: digestOn ? .digestFrequency(values.string(SettingsKey.notifyDigestFreq)) : .none),
-                SettingsSwitchItem(key: SettingsKey.notifyRemind24, title: "已完成 24 小时但未验收时再次提醒", subtitle: remind24Subtitle,
+                SettingsSwitchItem(key: SettingsKey.notifyRemind24, title: "已完成 24 小时但未验收时再次提醒", subtitle: nil,
                                    isOn: values.bool(SettingsKey.notifyRemind24)),
             ]
         )

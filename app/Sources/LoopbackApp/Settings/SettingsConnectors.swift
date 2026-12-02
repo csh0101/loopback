@@ -310,10 +310,9 @@ struct SettingsFeishuCard: Equatable {
         return names.isEmpty ? "未选择" : names.joined(separator: " · ")
     }
 
-    /// 帮助文字：权限清单（名称以飞书开放平台为准）、表情回应不补齐、O-1 降级提示。
+    /// 帮助文字：权限清单逐项一行、表情回应不补齐、O-1 降级提示。
     var helpLines: [String] {
-        var lines = ["需要的权限：" + Self.requiredPermissions.joined(separator: "；") + "。名称以飞书开放平台当时为准，是否批准以审批结果为准。",
-                     Self.reactionNote + "。"]
+        var lines = ["需要的权限："] + Self.requiredPermissions + [Self.reactionNote + "。"]
         if scopeDegraded { lines.append(Self.degradedText + "。") }
         return lines
     }
