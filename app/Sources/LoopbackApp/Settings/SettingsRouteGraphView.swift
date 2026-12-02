@@ -204,8 +204,8 @@ struct SettingsRouteGraphView: View {
         HStack(spacing: 6) {
             ZStack(alignment: .bottomTrailing) {
                 SettingsLetterIcon(letter: agent.letter, dimmed: !agent.online)
+                // 原型 `.adot` 的描边（box-shadow 用了渐变变量）在浏览器里整条失效，所以这里也不画。
                 Circle().fill(agent.online ? palette.successText : palette.meta).frame(width: 7, height: 7)
-                    .overlay(Circle().stroke(Color(hex: 0x1C1C26), lineWidth: 1.5))
             }
             Text(verbatim: agent.name)
                 .font(.system(size: PopoverMetrics.textMD))

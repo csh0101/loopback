@@ -36,14 +36,11 @@ final class ShellPopoverController: NSObject, NSPopoverDelegate {
 
     init(env: AppEnvironment) {
         self.env = env
+        // 唯一的一层背景：原型 `.pop` 的 `--pop-bg`（蓝/橙/红径向渐变 + 0.66 底色）叠在系统材质上；PopoverRootView 不再画背景。
         let surface = PopoverRootView(env: env)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                LinearGradient(colors: [.blue.opacity(0.05), .orange.opacity(0.03), .red.opacity(0.04)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .background(.ultraThinMaterial)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background { GlassSurfaceBackground(style: .popover) }
+            .clipShape(RoundedRectangle(cornerRadius: PopoverMetrics.radiusLG, style: .continuous))
             .preferredColorScheme(.dark)
         hosting = NSHostingController(rootView: AnyView(surface))
         super.init()

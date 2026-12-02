@@ -22,7 +22,6 @@ struct PopoverPalette {
     var danger = Color(hex: 0xDC2626)
     var toastBg = Color(red: 60 / 255, green: 58 / 255, blue: 84 / 255).opacity(0.95)
     var toastLink = Color(hex: 0x64B5FF)
-    var sheetBg = Color(red: 28 / 255, green: 28 / 255, blue: 40 / 255).opacity(0.96)
 
     static let standard = PopoverPalette()
 

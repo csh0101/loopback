@@ -2,10 +2,12 @@ import SwiftUI
 
 // 设置窗口的共用样式（SPEC §11.10）：沿用 Popover 的深色 token（`PopoverPalette`），优先用系统控件再按 token 调整。
 
-/// 窗口底色（原型 `.win` 的深色）。
+/// 设置窗口的尺寸与底色 token（原型 `.win`）：窗口底是 `GlassSurfaceStyle.popover`（`--pop-bg`），侧栏叠一层 `--win-side`。
 enum SettingsWindowStyle {
     static let minimumSize = CGSize(width: 720, height: 480)
     static let sidebarWidth: CGFloat = 168
+    /// 原型 `--win-side`：rgba(255, 255, 255, 0.04)。
+    static let sidebarTint = Color.white.opacity(0.04)
 }
 
 /// 分区里的小标题（原型 `.sec`），如「已连接」「事件路由」。

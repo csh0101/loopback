@@ -131,12 +131,15 @@ struct PopoverSheetContainer<Content: View>: View {
         }
         .padding(EdgeInsets(top: 14, leading: 16, bottom: 16, trailing: 16))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
+        // 原型 `.sheet` 的 `--sheet-bg`（蓝/红径向渐变 + 0.94 底色），裁到面板的上圆角。
+        .background {
+            GlassSurfaceBackground(style: .sheet)
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: PopoverMetrics.radiusLG, topTrailingRadius: PopoverMetrics.radiusLG))
+        }
+        .overlay {
             UnevenRoundedRectangle(topLeadingRadius: PopoverMetrics.radiusLG, topTrailingRadius: PopoverMetrics.radiusLG)
-                .fill(palette.sheetBg)
-                .overlay(UnevenRoundedRectangle(topLeadingRadius: PopoverMetrics.radiusLG, topTrailingRadius: PopoverMetrics.radiusLG)
-                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
-        )
+                .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
     }
@@ -682,7 +685,8 @@ struct PopoverConfirmView: View {
         }
         .padding(16)
         .frame(width: 320, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: PopoverMetrics.radiusMD).fill(palette.sheetBg))
+        // 原型 `.confirm .box` 的 `--sheet-bg`。
+        .background { GlassSurfaceBackground(style: .sheet).clipShape(RoundedRectangle(cornerRadius: PopoverMetrics.radiusMD)) }
         .overlay(RoundedRectangle(cornerRadius: PopoverMetrics.radiusMD).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.5), radius: 20, y: 8)
         .accessibilityElement(children: .contain)
