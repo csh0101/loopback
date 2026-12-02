@@ -1262,7 +1262,8 @@ func TestAM038DeniedThenGrantedBackfillsFromGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	end := time.Now().Add(3 * time.Second)
-	for time.Now().Before(end) && (a.Status().Status != protocol.SourceOK || historyCalls.Load() < 2) {
+	// ok 与历史回调都发生在第二次 Events.Run 之前；三者都要等，否则会把第一次连接的 runs=1 误判为未重连。
+	for time.Now().Before(end) && (a.Status().Status != protocol.SourceOK || historyCalls.Load() < 2 || events.runs.Load() < 2) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	status := a.Status()
