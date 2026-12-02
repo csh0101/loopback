@@ -45,7 +45,10 @@ struct SettingsRootView: View {
             }
         }
         .frame(minWidth: SettingsWindowStyle.minimumSize.width, minHeight: SettingsWindowStyle.minimumSize.height)
-        .background(Color(hex: 0x1C1C26))
+        // 原型 `.win` 的 `--pop-bg`：与 Popover 同一套底色和蓝/橙/红径向渐变，叠在系统材质上；材质糊的是窗口后面的桌面，
+        // 窗口本身的透明设置在 SettingsWindowController。标题栏透明、内容铺到标题栏下面（fullSizeContentView），
+        // 所以底要 ignoresSafeArea 连标题栏一起盖住，否则那一条会直接露出桌面；内容本身仍避开标题栏安全区。
+        .background { GlassSurfaceBackground(style: .popover).ignoresSafeArea() }
         .overlay {
             if let confirm = controller.confirm {
                 // 断线时确认框里的「移除」/「清除」也不可用（§11.2 整体置灰）。
@@ -113,7 +116,7 @@ struct SettingsSidebar: View {
         }
         .padding(12)
         .frame(width: SettingsWindowStyle.sidebarWidth)
-        .background(Color.white.opacity(0.03))
+        .background(SettingsWindowStyle.sidebarTint)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: SettingsAccessibility.sidebar))
     }
@@ -161,7 +164,8 @@ struct SettingsConfirmView: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.45)
+            // 确认框的幕布连标题栏一起盖住（内容铺到标题栏下面，见 SettingsWindowController）。
+            Color.black.opacity(0.45).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 10) {
                 Text(verbatim: title).font(.system(size: PopoverMetrics.textLG, weight: .semibold)).foregroundStyle(palette.fg)
                     .accessibilityAddTraits(.isHeader)
@@ -176,7 +180,8 @@ struct SettingsConfirmView: View {
             }
             .padding(16)
             .frame(width: 360, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: PopoverMetrics.radiusMD).fill(palette.sheetBg))
+            // 原型 `.confirm .box` 的 `--sheet-bg`。
+            .background { GlassSurfaceBackground(style: .sheet).clipShape(RoundedRectangle(cornerRadius: PopoverMetrics.radiusMD)) }
             .overlay(RoundedRectangle(cornerRadius: PopoverMetrics.radiusMD).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.5), radius: 20, y: 8)
         }
