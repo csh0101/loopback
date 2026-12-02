@@ -15,19 +15,22 @@ private func near(_ a: Double, _ b: Double, _ tolerance: Double = 0.6) -> Bool {
 
 /// 把 `GlassSurfaceBackground` 画到原型桌面色（`--desk-bg` #141b27）上，返回按「y 从上往下」取样的函数。
 /// 直接读像素缓冲，不经 NSColor（`colorAt` 会把纯红读成 G=38，颜色管理在这条路上不可靠）。
+/// `scale` 是渲染倍率（2 模拟 Retina），返回的取样函数按渲染出的像素坐标（左上角为原点）。
 @MainActor
-private func rendered(_ view: some View, size: CGSize) throws -> (Int, Int) -> [Double] {
+private func rendered(_ view: some View, size: CGSize, scale: Int = 1) throws -> (Int, Int) -> [Double] {
     let renderer = ImageRenderer(content: view.frame(width: size.width, height: size.height))
-    renderer.scale = 1
+    renderer.scale = Double(scale)
     let image = try #require(renderer.cgImage)
-    let width = Int(size.width), height = Int(size.height)
+    let width = Int(size.width) * scale, height = Int(size.height) * scale
     let bytesPerRow = width * 4
     let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.setFillColor(CGColor(srgbRed: 20 / 255, green: 27 / 255, blue: 39 / 255, alpha: 1))
     context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: Int(size.width), height: Int(size.height)))
+    context.setBlendMode(.copy)
     // 拷出来：缓冲随 CGContext 释放，闭包里不能只留指针。
     let pixels = Array(UnsafeRawBufferPointer(start: try #require(context.data), count: bytesPerRow * height))
     return { x, y in
@@ -145,6 +148,36 @@ struct PopoverSurfaceTests {
                     for x in 1..<w { compare(pixel(x - 1, y), pixel(x, y), at: "x=\(x) y=\(y)") }
                 }
                 #expect(worst <= 6, "\(size) 最大跳变 \(worst) @ \(worstAt)")
+            }
+        }
+    }
+
+    @Test("画出来：2 倍（Retina）下逐像素平滑，角上取色与 1 倍一致")
+    @MainActor func smoothAt2x() throws {
+        // 这台 Mac mini 是 1 倍屏，真实窗口截不到 Retina；用 ImageRenderer 按 2 倍渲染，沿对角线与四条边逐像素比较。
+        let size = CGSize(width: 372, height: 424)
+        for style in [GlassSurfaceStyle.popover, .sheet] {
+            let hi = try rendered(GlassSurfaceLayers(style: withoutBackdrop(style)), size: size, scale: 2)
+            let w = Int(size.width) * 2, h = Int(size.height) * 2
+            var worst = 0.0
+            var worstAt = ""
+            func compare(_ a: [Double], _ b: [Double], at: String) {
+                let jump = zip(a, b).map { abs($0 - $1) }.max()!
+                if jump > worst { worst = jump; worstAt = at }
+            }
+            // 两条对角线：渐变变化最快的地方。
+            for i in 1..<min(w, h) {
+                compare(hi(i - 1, i - 1), hi(i, i), at: "diag tl (\(i),\(i))")
+                compare(hi(w - i, h - i), hi(w - i - 1, h - i - 1), at: "diag br (\(w - i),\(h - i))")
+            }
+            for x in 1..<w { compare(hi(x - 1, 2), hi(x, 2), at: "top (\(x),2)"); compare(hi(x - 1, h - 3), hi(x, h - 3), at: "bottom (\(x),\(h - 3))") }
+            for y in 1..<h { compare(hi(2, y - 1), hi(2, y), at: "left (2,\(y))"); compare(hi(w - 3, y - 1), hi(w - 3, y), at: "right (\(w - 3),\(y))") }
+            #expect(worst <= 6, "\(style.backdrop) 2 倍下最大跳变 \(worst) @ \(worstAt)")
+            // 同一位置在 1 倍与 2 倍下的取色应当一致（角上、中间）。
+            let lo = try rendered(GlassSurfaceLayers(style: withoutBackdrop(style)), size: size)
+            for (x, y) in [(12, 12), (186, 212), (360, 412)] {
+                let a = lo(x, y), b = hi(x * 2 + 1, y * 2 + 1)
+                #expect(zip(a, b).map { abs($0 - $1) }.max()! <= 3, "1 倍 \(a) 与 2 倍 \(b) 在 (\(x),\(y)) 不一致")
             }
         }
     }

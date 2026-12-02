@@ -56,7 +56,7 @@ struct UISnapshotHarness {
         // Popover：锚点是屏幕右上角、菜单栏下方的一个小窗口，代表菜单栏图标。「固定」让它不会因外部点击而收起。
         env.isPopoverPinned = true
         env.closePopover = {}
-        let anchorWindow = NSWindow(contentRect: NSRect(x: visible.maxX - 60, y: visible.maxY - 24, width: 40, height: 22),
+        let anchorWindow = NSWindow(contentRect: NSRect(x: visible.maxX - 260, y: visible.maxY - 24, width: 40, height: 22),
                                     styleMask: [.borderless], backing: .buffered, defer: false)
         let anchor = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 22))
         anchorWindow.contentView = anchor
@@ -65,6 +65,9 @@ struct UISnapshotHarness {
         controller.rowFadeDuration = .zero
         let shell = ShellPopoverController(env: env, controller: controller)
         shell.show(from: anchor)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        // cua-driver 截带阴影的 Popover 时会把阴影范围一起截再缩到窗口尺寸（内容缩成约 0.95 倍）；要看 1:1 像素时关掉阴影。
+        if environment["LOOPBACK_UI_SNAPSHOT_POPOVER_SHADOW"] == "0" { shell.hostingView.window?.hasShadow = false }
 
         // 设置窗口：不激活本进程，只把窗口摆出来（`show(section:)` 会 NSApp.activate）。
         let settings = SettingsWindowController(env: env, section: .connectors) {}
