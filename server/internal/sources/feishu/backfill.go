@@ -112,13 +112,16 @@ func (a *Adapter) feishuBackfill(ctx context.Context, s *feishuSession, upper ti
 	return count, truncated, nil
 }
 
+// feishuChatDenied 判断历史接口是否因机器人对该群没有权限而被拒：230002（机器人不在群内）、
+// 230073、231203，以及 230027「access denied for this bot operation」（应用没有「获取群组中所有消息」权限，
+// AM-038）。这类失败只记 gap 与活动记录，不断开长连接。鉴权类错误（feishuTokenDenied）不算。
 func feishuChatDenied(err error) bool {
 	var denied *feishuAPIError
 	if !errors.As(err, &denied) || feishuTokenDenied(denied) {
 		return false
 	}
 	switch denied.code {
-	case 230002, 230073, 231203:
+	case 230002, 230073, 231203, 230027:
 		return true
 	default:
 		return false

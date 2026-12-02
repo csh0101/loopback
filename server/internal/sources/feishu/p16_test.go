@@ -1058,3 +1058,98 @@ func TestAM037TenantName(t *testing.T) {
 		t.Fatalf("app id change must clear tenant and bot names: %v", cfg)
 	}
 }
+
+type feishuCountingEventSource struct{ runs atomic.Int32 }
+
+func (s *feishuCountingEventSource) Run(ctx context.Context, _ func(sources.InboundMessage)) error {
+	s.runs.Add(1)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// AM-038（D-P21-3）：已知群的历史接口被拒（230027，应用没有「获取群组中所有消息」权限）时，补齐只记 gap
+// 与活动记录，长连接进入 ok 且不再被反复取消；其他非拒绝类错误仍按原样返回（连接取消、退避重连、不会 ok）。
+// 真机上这条路径在第一条群消息进入索引后的每次重连都会触发。
+func TestAM038HistoryDeniedKeepsConnection(t *testing.T) {
+	var historyCode atomic.Int32
+	historyCode.Store(230027)
+	var historyCalls atomic.Int32
+	a, _, _ := feishuTestFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			fmt.Fprint(w, `{"code":0,"tenant_access_token":"fixture-token","expire":7200}`)
+			return
+		}
+		switch r.URL.Path {
+		case "/open-apis/bot/v3/info":
+			fmt.Fprint(w, `{"code":0,"bot":{"app_name":"MockBot"}}`)
+		case "/open-apis/im/v1/messages":
+			historyCalls.Add(1)
+			fmt.Fprintf(w, `{"code":%d,"msg":"history"}`, historyCode.Load())
+		default:
+			http.Error(w, "unconfigured", 404)
+		}
+	}, nil)
+	ctx := context.Background()
+	session, err := a.feishuCredentials(ctx, "cli_mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 一条实时群消息让群进入已知索引（与真机 12:00 那条消息相同），之后每次连接就绪都要补齐这个群。
+	if err = a.feishuInbound(ctx, session, feishuTestMessage(a, "om_known"), ""); err != nil {
+		t.Fatal(err)
+	}
+	events := &feishuCountingEventSource{}
+	a.opts.Events = events
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	feishuTestWaitStatus(t, a, protocol.SourceOK)
+	time.Sleep(1500 * time.Millisecond) // 修复前 1 秒退避后就会重连并再次补齐
+	if a.Status().Status != protocol.SourceOK || events.runs.Load() != 1 || historyCalls.Load() != 1 {
+		t.Fatalf("denied history must not cancel the connection: status=%+v runs=%d history=%d", a.Status(), events.runs.Load(), historyCalls.Load())
+	}
+	var gap, watermark time.Time
+	var watermarkID string
+	var logs int
+	if err := a.opts.Core.Store.Read(ctx, func(tx store.ReadTx) error {
+		var err error
+		if gap, err = feishuReadGap(tx, "oc_test"); err != nil {
+			return err
+		}
+		chat, err := tx.FeishuChat("oc_test")
+		if err != nil {
+			return err
+		}
+		if chat.WatermarkTime != nil {
+			watermark, watermarkID = *chat.WatermarkTime, chat.WatermarkMessageID
+		}
+		entries, err := tx.EventLog(500)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if e.Text == "飞书有群聊历史暂时无法读取" {
+				logs++
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if gap.IsZero() || !gap.Equal(watermark) || watermarkID != "om_known" || logs != 1 {
+		t.Fatalf("gap=%v watermark=%v/%s logs=%d: gap must sit at the untouched watermark with one activity entry", gap, watermark, watermarkID, logs)
+	}
+	// 其他错误（未知码）不是拒绝：补齐失败取消连接，退避重连，状态不会回到 ok。
+	historyCode.Store(500000)
+	if err := a.Configure(ctx, &protocol.FeishuConfigureParams{AppID: "cli_mock"}); err != nil {
+		t.Fatal(err)
+	}
+	// 失败发生在 onReady（补齐）阶段，早于 Events.Run，所以看补齐次数而不是 Run 次数：退避后会反复重试。
+	end := time.Now().Add(3 * time.Second)
+	for historyCalls.Load() < 2 && time.Now().Before(end) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if calls := historyCalls.Load(); calls < 2 || a.Status().Status == protocol.SourceOK || events.runs.Load() != 1 {
+		t.Fatalf("non-denial history errors must still fail the connection: status=%+v history=%d runs=%d", a.Status(), calls, events.runs.Load())
+	}
+}

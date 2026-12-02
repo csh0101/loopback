@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,6 +40,10 @@ type i2FakeFeishu struct {
 	chatID    string
 	eventText string
 	frame     []byte
+
+	// denyHistory 置位后历史接口返回 230027「access denied for this bot operation」（AM-038：
+	// 应用没有「获取群组中所有消息」权限时的真实应答），用于验证补齐被拒不断开长连接。
+	denyHistory atomic.Bool
 
 	mu            sync.Mutex
 	replies       []i2FakeReply
@@ -128,6 +133,10 @@ func (f *i2FakeFeishu) serve(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.historyCalls++
 		f.mu.Unlock()
+		if f.denyHistory.Load() {
+			fmt.Fprint(w, `{"code":230027,"msg":"access denied for this bot operation"}`)
+			return
+		}
 		fmt.Fprint(w, `{"code":0,"data":{"items":[],"has_more":false}}`)
 	case "/open-apis/im/v1/chats/" + f.chatID:
 		if !f.authorized(w, r) {

@@ -75,6 +75,7 @@
 | §11.9 即将支持的微信 | 描述为「把聊天和群里的消息转成事项」，入口禁用 | P19，AM-033 |
 | §9.4.1 定位登录钥匙串 | 依次执行 `security login-keychain -d user`、`security login-keychain`（无参数）、`security default-keychain -d user`，取第一条成功且为单个合法绝对路径、不含控制字符的输出；三条共用一次 15 秒预算，全部失败才走文件退路。argv 仍不含秘密 | P21 真机 D-P21-1，AM-037 |
 | §11.9 飞书卡片「所属企业」 | `GET /open-apis/tenant/v2/tenant/query` 的 `tenant.name` 写进 `SourceView.config.tenant_name`，需要 `tenant:tenant:readonly`；读不到时保留旧名，`tenant_name_status` 记 `permission_missing`（99991672 / 403）或 `unavailable`，来源状态不变、不产生提醒；首次变为缺权限记一条活动记录『飞书企业名称未显示：应用缺少「获取企业基本信息」权限，或新增权限的版本尚未发布（tenant:tenant:readonly）』；换 App ID 时清掉企业名 | P21 真机 D-P21-2，AM-037 |
+| §9.4.3 历史接口被拒的判定 | 230002（机器人不在群内）、230073、231203 与 230027（应用没有「获取群组中所有消息」权限）按「该群历史暂时不可读」处理：记 gap 与活动记录「飞书有群聊历史暂时无法读取」，水位不动，连接继续进入 ok；鉴权类错误码（10003、10014、99991661 等）与其他错误仍按补齐失败处理 | P21 真机 D-P21-3，AM-038 |
 
 ## 3. 真机联调记录
 
@@ -290,7 +291,21 @@ preflight（`/tmp/loopback-RI5-preflight.log`）：`codex` 在 `/opt/homebrew/bi
 
 验证（2026-12-02，worktree `amazing-jang`）：`LOOPBACK_CHECK_LOG=/tmp/loopback-check-AM037.log scripts/check.sh` 通过（gofmt、vet、`go test -race ./...` 含 e2e、layering、swift build、swift test 107 个测试，末行 `check: all passed`）；`cd server && go test -race -count=3 ./internal/platform ./internal/sources/feishu` 通过（`/tmp/loopback-AM037-race.log`）。
 
-注意：本机运行的 loopbackd 仍是 12-01 23:54 安装的旧构建，本轮按任务要求没有重装、没有重新保存凭据，所以它还在用文件退路里的密钥。升级后的行为：`Get` 先读文件退路，已保存的密钥继续可用；下一次在设置里「保存凭据」（带 Secret）会写进钥匙串并删掉 `secrets/feishu.json` 里的值。
+注意：以上是源码层面的修复。本机实际升级与随之发现的新缺陷见 3.7。
+
+### 3.7 AM-037 升级与 D-P21-3（2026-12-02）
+
+升级（worktree `amazing-jang`，HEAD `814aeaa`）：`scripts/install-dev.sh` 通过（日志 `/tmp/loopback-RI-feishu-AM037-install.log`）：Go 二进制与 Swift release 构建、ad-hoc 签名、安装到 `~/Applications`（CFBundleVersion 203 → 215）、`lsregister`、bootout 旧服务、启动 App；App 重新安装了 `<data_dir>/bin` 的 loopbackd/loopbackctl（12:13），bootstrap 后新 loopbackd 运行，`loopbackctl status` 正常。文件退路里的密钥仍可用（`Get` 先读文件），所以凭据没有丢；钥匙串条目要等在设置里重新保存一次才会写入，这一步因为屏幕锁定还没有做（见下）。
+
+升级后来源回不到 ok（**D-P21-3**）：loopbackd 04:13:33Z 起每次拨号都是「SDK connected → 0.27 秒后 disconnected」，状态 `disconnected` 按 1/2/4/8 秒退避，两分钟后变为「飞书连接已断开超过 2 分钟，正在重连」；`loopbackd.log` 只有 info 级 SDK 日志，没有 warn/error，也没有 `auth_failed`。排查：
+
+- 用同版本 SDK（oapi-sdk-go v3.14.0）、同一密钥（从退路文件读、不打印）写了一个临时探针（不入库），长连接一秒内就绪并保持了 25 秒。凭据、网络、飞书侧都正常，lark-cli 总线也在线。
+- 根因：12:00 那条用户消息让 `feishu_chats` 有了第一个已知群（oc_b554…，水位 12:00:31.056），此后每次连接就绪的补齐都要调历史接口 `GET /open-apis/im/v1/messages?container_id_type=chat&container_id=…`。应用身份实测（`lark-cli api GET ... --as bot`）返回 `code=230027`「access denied for this bot operation」：应用没有「获取群组中所有消息」权限。`feishuChatDenied` 只认 230002/230073/231203，230027 被当成普通错误，`feishuBackfill` 返回 err，`onReady` 调 `cancel()` 取消连接，于是永远到不了 ok。03:27 能 ok 是因为那时已知群为 0、补齐不发请求；旧构建只要重连一次也会同样卡死，所以不是 AM-037 引入的。
+- 修复（AM-038，只改 `sources/feishu/backfill.go`）：`feishuChatDenied` 纳入 230027，走现有的「该群历史暂时不可读」路径：记 gap（等于当前水位）与活动记录「飞书有群聊历史暂时无法读取」，水位不动、不算已完整补齐，连接继续进入 ok。其他错误码仍按补齐失败处理。不需要新权限，不改协议。
+- 回归：`TestAM038HistoryDeniedKeepsConnection`（230027 → ok、只补齐一次、gap 在水位处、活动记录一条；未知码 500000 → 仍取消连接、退避重连、不会 ok）；e2e `TestE2E10FeishuHistoryDeniedKeepsConnection`（真实 loopbackd 对本地假飞书：已知群 + 230027 → 重新配置触发重连后回到 ok，3 秒内不再新建连接、不再补齐，活动记录恰好一条；假飞书新增 `denyHistory` 开关）。变异验证：去掉 230027 后两组测试都复现真机现象（单元：want ok, got disconnected；e2e：等待「历史被拒后重新进入 ok」超时）。
+- 验证（2026-12-02）：`LOOPBACK_CHECK_LOG=/tmp/loopback-check-AM038.log scripts/check.sh` 通过（含 `go test -race ./...` 与 swift test，末行 `check: all passed`）；`cd server && go test -race -count=3 ./internal/sources/feishu > /tmp/loopback-AM038-race.log` 通过；`cd server && go test -race -count=3 ./e2e/ > /tmp/loopback-AM038-e2e.log` 通过。
+
+现场状态（记录时）：本机运行的是含 AM-037、不含 AM-038 的构建 215，loopbackd pid 73948，来源仍 `disconnected`；重新保存凭据（钥匙串迁移）与「测试连接」要等屏幕解锁后在设置里操作。larkbridge 未动，没有发送任何消息。
 
 ## 4. 残余风险
 
