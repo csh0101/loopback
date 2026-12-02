@@ -75,6 +75,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     var currentSection: SettingsSection { sectionModel.section }
 
+    /// 只切换分区（窗口标题跟着变），不激活 App、不改窗口次序：预览 harness 用它翻页截图。
+    func select(_ section: SettingsSection) {
+        sectionModel.section = section
+    }
+
     /// §11.9：打开设置并定位到某个分区；窗口标题随之更新。
     func show(section: SettingsSection) {
         env.isSettingsOpen = true

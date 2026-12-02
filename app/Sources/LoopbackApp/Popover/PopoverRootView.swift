@@ -10,9 +10,10 @@ struct PopoverRootView: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(env: AppEnvironment) {
+    /// `controller` 默认按生产接线新建；预览 harness 可以传入自己持有的一份，用它驱动到详情、面板等状态。
+    init(env: AppEnvironment, controller: PopoverController? = nil) {
         self.env = env
-        _controller = PopoverState(initialValue: PopoverController(env: env))
+        _controller = PopoverState(initialValue: controller ?? PopoverController(env: env))
     }
 
     var body: some View {

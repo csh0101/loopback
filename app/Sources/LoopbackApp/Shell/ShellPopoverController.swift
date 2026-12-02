@@ -34,10 +34,10 @@ final class ShellPopoverController: NSObject, NSPopoverDelegate {
     /// 关闭动画期间又请求了 `show`：接着到来的 `popoverDidClose` 属于上一次关闭，不能拆掉监听。
     private var reopenRequested = false
 
-    init(env: AppEnvironment) {
+    init(env: AppEnvironment, controller: PopoverController? = nil) {
         self.env = env
         // 唯一的一层背景：原型 `.pop` 的 `--pop-bg`（蓝/橙/红径向渐变 + 0.66 底色）叠在系统材质上；PopoverRootView 不再画背景。
-        let surface = PopoverRootView(env: env)
+        let surface = PopoverRootView(env: env, controller: controller)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { GlassSurfaceBackground(style: .popover) }
             .clipShape(RoundedRectangle(cornerRadius: PopoverMetrics.radiusLG, style: .continuous))
