@@ -297,3 +297,58 @@ func TestE2E08Restart(t *testing.T) {
 		t.Fatal(wr.Reason)
 	}
 }
+
+// AM-038（D-P21-3）：已知群的历史接口被拒（230027，应用没有「获取群组中所有消息」权限）时，重连后的补齐
+// 只记 gap 与活动记录，来源回到 ok 且不再反复断开。真机上第一条群消息进入索引后的每次重连都会走到这里。
+func TestE2E10FeishuHistoryDeniedKeepsConnection(t *testing.T) {
+	fake := i2StartFakeFeishu(t)
+	s := i2StartEnv(t, EnvFeishuBaseURL+"="+fake.URL())
+	ui := s.ui()
+	sub := s.subscribe()
+	secret := fake.Secret
+	ui.mustOK("", p.MethodFeishuConfigure, p.FeishuConfigureParams{AppID: fake.AppID, AppSecret: &secret, MutationParams: p.MutationParams{RequestID: "i2-configure"}}, nil)
+	sub.waitFor("飞书来源 ok 且实时群消息建成事项", func() bool {
+		if src, ok := sub.sources["src_feishu"]; !ok || src.Status != p.SourceOK {
+			return false
+		}
+		for _, it := range sub.items {
+			if it.Origin.SourceType == p.SourceTypeFeishu {
+				return true
+			}
+		}
+		return false
+	})
+	fake.denyHistory.Store(true)
+	socketsBefore, _, historyBefore := fake.Counts()
+	// 用同一 App ID 再保存一次（不带 Secret）会唤醒重连：状态短暂 disconnected 后必须回到 ok，补齐恰好一次。
+	ui.mustOK("", p.MethodFeishuConfigure, p.FeishuConfigureParams{AppID: fake.AppID, MutationParams: p.MutationParams{RequestID: "i2-configure-again"}}, nil)
+	sub.waitFor("历史被拒后重新进入 ok", func() bool {
+		src, ok := sub.sources["src_feishu"]
+		_, _, history := fake.Counts()
+		return ok && src.Status == p.SourceOK && history == historyBefore+1
+	})
+	// 之后不再反复断开：3 秒内没有新的长连接、没有新的补齐请求，状态仍是 ok。
+	time.Sleep(3 * time.Second)
+	socketsAfter, _, historyAfter := fake.Counts()
+	sub.mu.Lock()
+	src, ok := sub.sources["src_feishu"]
+	status := src.Status
+	sub.mu.Unlock()
+	if !ok || status != p.SourceOK || historyAfter != historyBefore+1 || socketsAfter != socketsBefore+1 {
+		t.Fatalf("连接应保持：status=%+v sockets=%d→%d history=%d→%d", status, socketsBefore, socketsAfter, historyBefore, historyAfter)
+	}
+	if problems := fake.Problems(); len(problems) != 0 {
+		t.Fatalf("假飞书收到不合规请求：%s", strings.Join(problems, "\n"))
+	}
+	db := filepath.Join(s.d.Data, "loopback.db")
+	if n := strings.TrimSpace(string(i2Query(s, db, "select count(*) from event_log where text='飞书有群聊历史暂时无法读取'"))); n != "1" {
+		t.Fatalf("活动记录应恰好一条，实际 %q", n)
+	}
+	// 水位不动：待补的 gap 正好落在水位处，水位消息仍是那条实时消息，没有因为补齐被拒而前进或倒退。
+	if n := strings.TrimSpace(string(i2Query(s, db, "select (select value from meta where key='feishu.history_gap."+fake.chatID+"') = (select watermark_time from feishu_chats where chat_id='"+fake.chatID+"')"))); n != "1" {
+		t.Fatalf("gap 应等于水位，实际比较结果 %q", n)
+	}
+	if n := strings.TrimSpace(string(i2Query(s, db, "select watermark_message_id from feishu_chats where chat_id='"+fake.chatID+"'"))); n != fake.eventID {
+		t.Fatalf("水位消息应仍是实时那条 %s，实际 %q", fake.eventID, n)
+	}
+}

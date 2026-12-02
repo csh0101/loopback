@@ -112,13 +112,18 @@ func (a *Adapter) feishuBackfill(ctx context.Context, s *feishuSession, upper ti
 	return count, truncated, nil
 }
 
+// feishuChatDenied 判断历史接口（GET /im/v1/messages）是否因机器人对该群没有权限而被拒：230002（机器人不在群内）、
+// 230073（话题对操作者不可见）、231203（群类型不支持，如保密模式），以及 230027（官方描述 Lack of necessary
+// permissions「无权进行本次操作」，HTTP 400；AM-038 真机实测是应用没有「获取群组中所有消息」权限）。这类失败只记 gap
+// 与活动记录，不断开长连接。鉴权类错误（feishuTokenDenied：token 类错误码与 HTTP 401）、限流（99991400 / HTTP 429）、
+// 参数错误（230001）、未启用机器人（230006）、网络与无效响应都不算，仍按补齐失败处理。
 func feishuChatDenied(err error) bool {
 	var denied *feishuAPIError
 	if !errors.As(err, &denied) || feishuTokenDenied(denied) {
 		return false
 	}
 	switch denied.code {
-	case 230002, 230073, 231203:
+	case 230002, 230073, 231203, 230027:
 		return true
 	default:
 		return false
