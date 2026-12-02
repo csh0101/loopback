@@ -116,7 +116,9 @@ struct SettingsRouteGraphView: View {
                         ForEach(agents) { agent in agentNode(agent) }
                     }
                 }
-                .onPreferenceChange(SettingsEndpointCenterKey.self) { centers = $0 }
+                .onPreferenceChange(SettingsEndpointCenterKey.self) { newCenters in
+                    Task { @MainActor in centers = newCenters }
+                }
             }
             .coordinateSpace(name: coordinateSpace)
             .frame(width: geo.size.width, height: max(120, rows * rowHeight + 28), alignment: .top)
