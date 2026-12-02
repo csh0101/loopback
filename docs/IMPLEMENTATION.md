@@ -74,7 +74,7 @@
 | §9.6 命令行来源移除确认 | 复用「只移除这条接入记录，不影响任何任务。」；命令行来源的事项处理由已有来源规则负责 | P19，AM-033 |
 | §11.9 即将支持的微信 | 描述为「把聊天和群里的消息转成事项」，入口禁用 | P19，AM-033 |
 | §9.4.1 定位登录钥匙串 | 依次执行 `security login-keychain -d user`、`security login-keychain`（无参数）、`security default-keychain -d user`，取第一条成功且为单个合法绝对路径、不含控制字符的输出；三条共用一次 15 秒预算，全部失败才走文件退路。argv 仍不含秘密 | P21 真机 D-P21-1，AM-037 |
-| §11.9 飞书卡片「所属企业」 | `GET /open-apis/tenant/v2/tenant/query` 的 `tenant.name` 写进 `SourceView.config.tenant_name`，需要 `tenant:tenant:readonly`；读不到时保留旧名，`tenant_name_status` 记 `permission_missing`（99991672 / 403）或 `unavailable`，来源状态不变、不产生提醒；首次变为缺权限记一条活动记录『飞书企业名称未显示：应用缺少「获取企业基本信息」权限（tenant:tenant:readonly）』；换 App ID 时清掉企业名 | P21 真机 D-P21-2，AM-037 |
+| §11.9 飞书卡片「所属企业」 | `GET /open-apis/tenant/v2/tenant/query` 的 `tenant.name` 写进 `SourceView.config.tenant_name`，需要 `tenant:tenant:readonly`；读不到时保留旧名，`tenant_name_status` 记 `permission_missing`（99991672 / 403）或 `unavailable`，来源状态不变、不产生提醒；首次变为缺权限记一条活动记录『飞书企业名称未显示：应用缺少「获取企业基本信息」权限，或新增权限的版本尚未发布（tenant:tenant:readonly）』；换 App ID 时清掉企业名 | P21 真机 D-P21-2，AM-037 |
 
 ## 3. 真机联调记录
 
@@ -271,7 +271,7 @@ preflight（`/tmp/loopback-RI5-preflight.log`）：`codex` 在 `/opt/homebrew/bi
 缺陷与观察：
 
 - **D-P21-1：loopbackd 在 macOS 27.0.1 上写不进登录钥匙串，一直走 0600 文件退路。** `platform/secrets.go` 用 `security login-keychain -d user` 取登录钥匙串路径，本机这条命令对 `-d user|common|dynamic|system` 一律退出码 1 且无输出（`security login-keychain` 不带参数、`security default-keychain -d user` 都正常返回 `login.keychain-db`）。结果每次保存都记「飞书密钥已保存到受限的本机文件」，密钥实际在 `<data_dir>/secrets/feishu.json`（0600，目录 0700，键 `app_secret`）。退路本身符合 §9.4.1，但 §3.6 和 AM-001 说的「存进登录钥匙串」没有发生。RI-0 的探针没有覆盖这条命令。建议 `p16LoginKeychain` 失败时改用 `security login-keychain`（无参数）或 `security default-keychain -d user`。**AM-037 已修，见 3.6。**
-- **D-P21-2：卡片「所属企业」一直显示「—」。** 界面读 `source.config["tenant_name"]`，服务端没有任何地方写这个键；§11.9 要求卡片显示所属企业。**AM-037 已修，见 3.6；当前真实应用没有 `tenant:tenant:readonly` 权限，修好后卡片仍显示「—」，需要用户在开放平台加权限。**
+- **D-P21-2：卡片「所属企业」一直显示「—」。** 界面读 `source.config["tenant_name"]`，服务端没有任何地方写这个键；§11.9 要求卡片显示所属企业。**AM-037 已修，见 3.6；用户确认机器人已开通权限，但当前线上版本的生效 scope 集合仍不包含该项，存在平台状态矛盾，不再要求用户重复开通。**
 - 观察：旧 P21 Worker 用 AX 值写入填的 App ID 只改了文本框的显示，SwiftUI 的 `feishuAppIDDraft` 仍为空，第一次点「保存凭据」报「请填写 App ID」。重新聚焦该框（System Events 写 `AXFocused`）后用真实按键 ⌘A 再键入 App ID 才生效。这和 3.1 记录的「SwiftUI `TextField` 不响应 `AXSetValue`」是同一件事。
 - 观察：cua-driver 对 SwiftUI `TextField` 的 `click` 返回 -25206，不能用它聚焦文本框；它的 `query` 也不匹配静态文本（例如「请填写 App ID」这类错误文字），读卡片文字要用 System Events 遍历 `entire contents`。
 - 观察：System Events 对菜单栏附属 App 的 `frontmost` 恒为 false（它一直报前台是 ego lite），`lsappinfo front` 和 `NSWorkspace.frontmostApplication` 才正确指出回环在前台。
@@ -285,8 +285,8 @@ preflight（`/tmp/loopback-RI5-preflight.log`）：`codex` 在 `/opt/homebrew/bi
 
 - D-P21-1：`platform/secrets.go` 的 `p16LoginKeychain` 改为依次尝试 `security login-keychain -d user`、`security login-keychain`、`security default-keychain -d user`，取第一条成功且为单个合法绝对路径、不含控制字符的输出；三条共用一次 15 秒预算。密钥仍以 `-X` 十六进制经 `security -i` 的标准输入传入，argv 不含秘密。新增 `platform/secrets_test.go`（假 runner）：首选失败后第二条成功（macOS 27 的真实行为）、只有第三条成功、三类非法输出（相对路径、多行、控制字符、乱码）全部拒绝、第一条非法第二条合法、密钥只出现在 `-i` 标准输入、钥匙串可用时不写文件退路、定位全部失败时写 0700/0600 文件退路且之后钥匙串恢复时删掉文件里的值。
 - 真实只读实测（`LOOPBACK_SECURITY_REAL=1 go test -count=1 -v -run TestP16LoginKeychainRealReadOnly ./internal/platform`，默认跳过；只执行三条定位命令，不写钥匙串）：`login-keychain -d user` → `platform: secret unavailable`；`login-keychain` → `"/Users/d-robotics/Library/Keychains/login.keychain-db"`；`default-keychain -d user` → 同一路径；`p16LoginKeychain` 取到该路径。
-- D-P21-2：`sources/feishu/http.go` 新增 `feishuTenant`（`GET /open-apis/tenant/v2/tenant/query` → `tenant.name`）；`lifecycle.go` 在每次连接就绪（`onReady`）后把名称写进 `src_feishu` 的 `config.tenant_name`，读不到时保留旧名并把 `tenant_name_status` 记为 `permission_missing`（飞书 99991672 或 HTTP 403）或 `unavailable`，来源状态和提醒不受影响；首次变为缺权限时记一条活动记录『飞书企业名称未显示：应用缺少「获取企业基本信息」权限（tenant:tenant:readonly）』，之后不重复；换 App ID 时清掉企业名。「测试连接」不变。新增 `TestAM037TenantName`（假 HTTP）：缺权限 → ok、无提醒、记一次；重连不重复；其他失败只记状态；成功写名并清状态；再次缺权限保留旧名并再记一次；换 App ID 清掉名称与状态。`e2e/i2_feishu_fake_test.go` 的假飞书补上这个接口，否则 `TestE2E09Plaintext` 会把新请求记为不合规。
-- 真实接口只读探测（`lark-cli api GET /open-apis/tenant/v2/tenant/query --as bot`，同一个 App）：返回 99991672、`missing_scopes: ["tenant:tenant:readonly"]`，即当前应用没有这个权限。所以修复后卡片在本机仍会显示「—」，并出现上面那条活动记录；要显示名称，需要在开放平台给应用加「获取企业基本信息」权限并发布。
+- D-P21-2：`sources/feishu/http.go` 新增 `feishuTenant`（`GET /open-apis/tenant/v2/tenant/query` → `tenant.name`）；`lifecycle.go` 在拨长连接前查询企业名，并在连接就绪（`onReady`）后把名称写进 `src_feishu` 的 `config.tenant_name`，读不到时保留旧名并把 `tenant_name_status` 记为 `permission_missing`（飞书 99991672 或 HTTP 403）或 `unavailable`，来源状态和提醒不受影响；首次变为缺权限时记一条活动记录『飞书企业名称未显示：应用缺少「获取企业基本信息」权限，或新增权限的版本尚未发布（tenant:tenant:readonly）』，之后不重复；换 App ID 时清掉企业名。「测试连接」不变。新增 `TestAM037TenantName`（假 HTTP）：缺权限 → ok、无提醒、记一次；重连不重复；其他失败只记状态；成功写名并清状态；再次缺权限保留旧名并再记一次；换 App ID 清掉名称与状态。`e2e/i2_feishu_fake_test.go` 的假飞书补上这个接口，否则 `TestE2E09Plaintext` 会把新请求记为不合规。
+- 真实接口只读探测：用户确认机器人已开通该权限，但 `lark-cli api GET /open-apis/tenant/v2/tenant/query --as bot` 仍返回 99991672、`missing_scopes: ["tenant:tenant:readonly"]`。独立评审进一步核对：当前线上版本为 1.0.0，没有在审版本，线上版本与 scope 列表里均未出现 `tenant:`。接口、身份、BaseURL 与 scope 名都正确；最可能是新增权限尚未随版本发布生效，但无法从本机进一步区分。卡片暂保持「—」，不再要求用户重复开通，也不影响核心收发。
 
 验证（2026-12-02，worktree `amazing-jang`）：`LOOPBACK_CHECK_LOG=/tmp/loopback-check-AM037.log scripts/check.sh` 通过（gofmt、vet、`go test -race ./...` 含 e2e、layering、swift build、swift test 107 个测试，末行 `check: all passed`）；`cd server && go test -race -count=3 ./internal/platform ./internal/sources/feishu` 通过（`/tmp/loopback-AM037-race.log`）。
 
@@ -300,3 +300,4 @@ preflight（`/tmp/loopback-RI5-preflight.log`）：`codex` 在 `/opt/homebrew/bi
 - AM-019：rpc 的订阅 hub 按 Core 全局登记，core 没有注销 CommitListener 的接口。生产进程只创建一个 Core，所以没有影响；测试里反复创建 Core 只占内存。
 - AM-029：飞书历史接口不能单独列出从未观测过、且本次历史结果也未携带根消息的话题回复。P16 只补齐已观测话题及本次返回根消息所带话题；这类更早话题不保证补齐，真机联调时记录实际表现。
 - AM-030：配对码的时间窗使用飞书消息 create_time 与本机时间比较。本机时钟与飞书时间偏差超过 10 分钟时，刚生成的码可能被拒绝；不会误绑，但会影响配对，留待真机联调观察。
+- AM-037 评审：`default-keychain -d user` 将来可能与登录钥匙串不是同一文件；如果定位结果变化，需要重新保存凭据。本机三条定位命令当前指向同一 `login.keychain-db`。

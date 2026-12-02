@@ -409,7 +409,7 @@
 | 问题 | 处理 |
 |---|---|
 | D-P21-1：`platform/secrets.go` 用 `security login-keychain -d user` 定位登录钥匙串，macOS 27.0.1 上这条命令对 `-d user/common/dynamic/system` 一律退出码 1 且无输出，于是永远走 0600 文件退路，SPEC §9.4.1 / AM-001 说的「写进登录钥匙串」没有发生 | 依次尝试 `login-keychain -d user`、`login-keychain`（无参数）、`default-keychain -d user`，取第一条成功且为单个合法绝对路径、不含控制字符的输出；三条共用一次 15 秒预算；全部失败才走文件退路。argv 仍不含秘密（`-X` 十六进制经 `-i` 标准输入）。假 runner 测试覆盖首选失败后回退成功、全部失败、非法输出、密钥只进标准输入、文件退路的权限与恢复；真实只读实测见 IMPLEMENTATION.md §3.5。合入 §9.4.1。 |
-| D-P21-2：卡片「所属企业」一直显示「—」，界面读 `SourceView.config.tenant_name`，服务端从不写 | `/bot/v3/info` 只返回机器人名；企业名来自 `GET /open-apis/tenant/v2/tenant/query` 的 `tenant.name`，需要 `tenant:tenant:readonly`（当前真实应用未申请，飞书返回 99991672）。适配器每次连接就绪后读取：成功写 `tenant_name` 并删 `tenant_name_status`；失败保留旧名，`tenant_name_status` 记 `permission_missing`（99991672 / 403）或 `unavailable`，来源状态不变、不产生提醒；首次变为 `permission_missing` 记一条活动记录『飞书企业名称未显示：应用缺少「获取企业基本信息」权限（tenant:tenant:readonly）』。换 App ID 时清掉企业名。不编造企业名；要让卡片显示名称，用户需在开放平台给应用加「获取企业基本信息」权限并发布。假 HTTP 测试覆盖成功、缺权限、其他失败、恢复与换 App ID。合入 §11.9。 |
+| D-P21-2：卡片「所属企业」一直显示「—」，界面读 `SourceView.config.tenant_name`，服务端从不写 | 企业名来自 `GET /open-apis/tenant/v2/tenant/query` 的 `tenant.name`，scope 为 `tenant:tenant:readonly`。适配器在拨长连接前查询、onReady 后落库；失败保留旧名并记状态，不影响来源状态或提醒。用户确认机器人已开通权限，但当前线上版本 1.0.0 的生效 scope 集合仍没有该项，记为平台状态矛盾，可能新增权限尚未发布生效，不要求用户重复开通。活动记录改为「应用缺少权限，或新增权限的版本尚未发布」。换 App ID 清名；假 HTTP 覆盖成功、失败、恢复与换 App。合入 §11.9。 |
 
 ## 主控记录（AM-035，2026-12-01，RI-1 第二轮：D-RI1-1 未固定 Popover 在 Esc 退层后仍被关闭）
 

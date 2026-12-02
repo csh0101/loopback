@@ -28,7 +28,7 @@ const (
 	feishuConfigTenantStatus      = "tenant_name_status"
 	feishuTenantPermissionMissing = "permission_missing"
 	feishuTenantUnavailable       = "unavailable"
-	feishuTenantPermissionLog     = "飞书企业名称未显示：应用缺少「获取企业基本信息」权限（tenant:tenant:readonly）"
+	feishuTenantPermissionLog     = "飞书企业名称未显示：应用缺少「获取企业基本信息」权限，或新增权限的版本尚未发布（tenant:tenant:readonly）"
 )
 
 // Start binds the adapter to the daemon lifecycle and starts its connection loop.
