@@ -9,10 +9,17 @@
 - Apple Silicon Mac，macOS 14.0 或更高版本。
 - Command Line Tools 即可，不要求安装完整 Xcode。
 - Go 1.23 或更高版本；`server/go.mod` 的最低版本是 1.23。
-- Swift 6.0 或更高版本的编译工具链。
+- Swift 6.4 或兼容更新版本的编译工具链；本次验收使用官方 Swift 6.4.3。旧 Swift 6.0.3 无法构建当前代码。
 - `git`、`curl`、`unzip`、`codesign`、`launchctl` 等 macOS 常用工具。
 
 构建脚本固定 `GOOS=darwin GOARCH=arm64 CGO_ENABLED=0`、`GOTOOLCHAIN=local`，不会自动下载另一套 Go 工具链。Go 模块按 `server/go.mod` 获取；Swift 代码没有第三方 Package 依赖。
+
+如果只从 swift.org 下载并解压官方工具链，不必替换 Xcode，可在构建前执行：
+
+```sh
+export PATH=/path/to/swift-6.4.3/usr/bin:$PATH
+swift --version  # 确认使用 Swift 6.4.x
+```
 
 检查环境：
 
