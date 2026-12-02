@@ -419,6 +419,8 @@
 |---|---|
 | D-P21-3：补齐被拒（230027）取消整条长连接，来源永远 `disconnected` | `feishuChatDenied` 纳入 230027，按「该群历史暂时不可读」走现有路径：记 gap（待补起点等于当前水位）与活动记录「飞书有群聊历史暂时无法读取」，水位不动、不算已完整补齐，连接继续进入 `ok`；其他错误码仍按补齐失败处理（取消连接、退避重连）。补齐上限与水位规则不变，不需要新权限、不改协议。回归：`TestAM038HistoryDeniedKeepsConnection`（230027 → ok、一次补齐、gap 在水位、一条活动记录；未知码 → 仍失败）；e2e `TestE2E10FeishuHistoryDeniedKeepsConnection`（真实 loopbackd 对本地假飞书：已知群 + 230027 → 重连后回到 ok，3 秒内不再新建连接或补齐）。去掉修复时两组测试都复现真机现象。合入 §9.4.3。 |
 
+独立对抗式评审（2026-12-02）：修复成立，不需要改协议或权限。补了三项：`feishuChatDenied` 的边界用 `TestAM038ChatDeniedClassification` 表驱动固定（230027 的 HTTP 400/200 都算拒绝；token 类错误码、HTTP 401/403、限流 99991400/429、参数错误 230001、未启用机器人 230006、网络与无效响应都不算，230027 也不是 auth_failed）；`TestAM038DeniedThenGrantedBackfillsFromGap` 验证 gap 在权限恢复后的下一次连接真的补上（ref_key 去重、不重复计数、水位不倒退、gap 清掉）；e2e 假飞书的 230027 改回 HTTP 400 并用 sqlite 核对 gap 等于水位、水位消息不变。§9.4.3 的措辞按飞书官方错误码表校准（230027 = Lack of necessary permissions，HTTP 400）。评审看到但未改的既有行为（从 gap 补齐时「已补齐 N 条」偏大、每次重连被拒都再记一条同名活动记录且不带群名、被拒时状态文案不提示）记在 IMPLEMENTATION.md §3.7，是否走变更由主控决定。
+
 ## 主控记录（AM-035，2026-12-01，RI-1 第二轮：D-RI1-1 未固定 Popover 在 Esc 退层后仍被关闭）
 
 真机复测（含 AM-034 的构建）：固定时详情 → 列表、面板关闭都正常；未固定时在详情、归档、快速记录面板按 Esc，导航退了一层，Popover 随即也关闭；根列表 Esc 收起正常。本轮在 Mac 上显示真实 Popover 并实际派发事件做了实验，查到三件事：

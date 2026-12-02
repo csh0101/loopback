@@ -75,7 +75,7 @@
 | §11.9 即将支持的微信 | 描述为「把聊天和群里的消息转成事项」，入口禁用 | P19，AM-033 |
 | §9.4.1 定位登录钥匙串 | 依次执行 `security login-keychain -d user`、`security login-keychain`（无参数）、`security default-keychain -d user`，取第一条成功且为单个合法绝对路径、不含控制字符的输出；三条共用一次 15 秒预算，全部失败才走文件退路。argv 仍不含秘密 | P21 真机 D-P21-1，AM-037 |
 | §11.9 飞书卡片「所属企业」 | `GET /open-apis/tenant/v2/tenant/query` 的 `tenant.name` 写进 `SourceView.config.tenant_name`，需要 `tenant:tenant:readonly`；读不到时保留旧名，`tenant_name_status` 记 `permission_missing`（99991672 / 403）或 `unavailable`，来源状态不变、不产生提醒；首次变为缺权限记一条活动记录『飞书企业名称未显示：应用缺少「获取企业基本信息」权限，或新增权限的版本尚未发布（tenant:tenant:readonly）』；换 App ID 时清掉企业名 | P21 真机 D-P21-2，AM-037 |
-| §9.4.3 历史接口被拒的判定 | 230002（机器人不在群内）、230073、231203 与 230027（应用没有「获取群组中所有消息」权限）按「该群历史暂时不可读」处理：记 gap 与活动记录「飞书有群聊历史暂时无法读取」，水位不动，连接继续进入 ok；鉴权类错误码（10003、10014、99991661 等）与其他错误仍按补齐失败处理 | P21 真机 D-P21-3，AM-038 |
+| §9.4.3 历史接口被拒的判定 | 230002（机器人不在群内）、230073（话题对操作者不可见）、231203（群类型不支持）与 230027（官方描述 Lack of necessary permissions「无权进行本次操作」，HTTP 400；真机实测为应用没有「获取群组中所有消息」权限）按「该群历史暂时不可读」处理：记 gap 与活动记录「飞书有群聊历史暂时无法读取」，水位不动，连接继续进入 ok；鉴权类错误码（10003、10014、99991661 等）与 HTTP 401、限流（99991400 / HTTP 429）、参数错误（230001）、未启用机器人（230006）、网络与无效响应仍按补齐失败处理（`TestAM038ChatDeniedClassification` 表驱动固定这条边界） | P21 真机 D-P21-3，AM-038 |
 
 ## 3. 真机联调记录
 
@@ -306,6 +306,14 @@ preflight（`/tmp/loopback-RI5-preflight.log`）：`codex` 在 `/opt/homebrew/bi
 - 验证（2026-12-02）：`LOOPBACK_CHECK_LOG=/tmp/loopback-check-AM038.log scripts/check.sh` 通过（含 `go test -race ./...` 与 swift test，末行 `check: all passed`）；`cd server && go test -race -count=3 ./internal/sources/feishu > /tmp/loopback-AM038-race.log` 通过；`cd server && go test -race -count=3 ./e2e/ > /tmp/loopback-AM038-e2e.log` 通过。
 
 现场状态（记录时）：本机运行的是含 AM-037、不含 AM-038 的构建 215，loopbackd pid 73948，来源仍 `disconnected`；重新保存凭据（钥匙串迁移）与「测试连接」要等屏幕解锁后在设置里操作。larkbridge 未动，没有发送任何消息。
+
+**AM-038 独立对抗式评审（2026-12-02，worktree `amazing-jang`）**：对照 SPEC §9.4.3、§16 F10/F11、X-01/X-02 逐项核对，修复本身成立，补了三类缺口：
+
+- 错误码边界。查飞书官方「获取会话历史消息」文档的错误码表：230027 = Lack of necessary permissions「无权进行本次操作」（HTTP 400），只表示这次操作缺权限；230001 是参数错误、230006 未启用机器人、99991400 限流、10003/10014/9999166x 是 token 类。`feishuChatDenied` 只多认 230027，`feishuTokenDenied` 仍把 token 类错误码与 HTTP 401 排除在外，网络错误与无效响应不是 `feishuAPIError`，都进不了「暂时不可读」分支。新增 `TestAM038ChatDeniedClassification` 把这条边界表驱动固定下来（含 HTTP 400/200/401 三种承载方式与包装错误）。
+- 恢复后仍能补。原回归只验证「被拒 → ok」和「未知码 → 仍失败」，没有验证 gap 在权限恢复后真的被补上。新增 `TestAM038DeniedThenGrantedBackfillsFromGap`：被拒记 gap → 期间来一条实时消息把水位推前 → 权限恢复并重连 → 从 gap 拉到漏掉的两条并建事项，水位处的消息再次出现时靠 ref_key 去重（不重复建事项、不重复计数、水位不倒退），gap 清掉，活动记录仍只有被拒那一条，提示不再是「已补齐 0 条」。
+- e2e 逼真度与水位断言。假飞书的 230027 改为按官方文档回 HTTP 400；`TestE2E10FeishuHistoryDeniedKeepsConnection` 新增用 sqlite 核对 `feishu.history_gap.<chat>` 等于 `feishu_chats.watermark_time`、水位消息仍是那条实时消息。整条用例经真实 loopbackd（`LOOPBACK_FEISHU_BASE_URL` 指向假飞书）与一次由 `feishu.configure` 触发的真实重连，`denyHistory` 是 `atomic.Bool`，`-race -count=3` 无告警。评审复现了变异验证：去掉 230027 后单元测试报 `want ok, got disconnected`，e2e 等待「历史被拒后重新进入 ok」超时。
+
+评审看到但没有改的两点（属既有行为，记为后续候选，不在 AM-038 范围）：一是从 gap 起补齐时，提示里的「已补齐 N 条」是这次交给规则引擎的历史条数，水位处的消息和断线期间已由实时通道处理过的消息也会再次取回并计入，所以 N 会偏大（去重和计数本身是对的，只有提示数字偏大；要精确需要让 `feishuInbound` 回报「这条是不是新的」）；二是每次重连补齐被拒都会再记一条同名活动记录，条数随真实重连次数增长（长连接不再被取消，所以不会刷屏；活动记录文案也不带群名，多个群被拒时分辨不出是哪个群）。另外被拒时状态文案是「飞书连接器已恢复，已补齐 0 条消息」，没有提到有群历史暂时读不到，用户要看活动记录才知道；SPEC 写的是「只记 gap 和一条活动记录」，若要改文案需要走变更。
 
 ## 4. 残余风险
 

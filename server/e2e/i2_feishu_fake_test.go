@@ -134,6 +134,8 @@ func (f *i2FakeFeishu) serve(w http.ResponseWriter, r *http.Request) {
 		f.historyCalls++
 		f.mu.Unlock()
 		if f.denyHistory.Load() {
+			// 官方文档里 230027（Lack of necessary permissions）的 HTTP 状态码是 400，应答体带 code。
+			w.WriteHeader(http.StatusBadRequest)
 			fmt.Fprint(w, `{"code":230027,"msg":"access denied for this bot operation"}`)
 			return
 		}

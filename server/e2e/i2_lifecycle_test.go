@@ -340,7 +340,15 @@ func TestE2E10FeishuHistoryDeniedKeepsConnection(t *testing.T) {
 	if problems := fake.Problems(); len(problems) != 0 {
 		t.Fatalf("假飞书收到不合规请求：%s", strings.Join(problems, "\n"))
 	}
-	if n := strings.TrimSpace(string(i2Query(s, filepath.Join(s.d.Data, "loopback.db"), "select count(*) from event_log where text='飞书有群聊历史暂时无法读取'"))); n != "1" {
+	db := filepath.Join(s.d.Data, "loopback.db")
+	if n := strings.TrimSpace(string(i2Query(s, db, "select count(*) from event_log where text='飞书有群聊历史暂时无法读取'"))); n != "1" {
 		t.Fatalf("活动记录应恰好一条，实际 %q", n)
+	}
+	// 水位不动：待补的 gap 正好落在水位处，水位消息仍是那条实时消息，没有因为补齐被拒而前进或倒退。
+	if n := strings.TrimSpace(string(i2Query(s, db, "select (select value from meta where key='feishu.history_gap."+fake.chatID+"') = (select watermark_time from feishu_chats where chat_id='"+fake.chatID+"')"))); n != "1" {
+		t.Fatalf("gap 应等于水位，实际比较结果 %q", n)
+	}
+	if n := strings.TrimSpace(string(i2Query(s, db, "select watermark_message_id from feishu_chats where chat_id='"+fake.chatID+"'"))); n != fake.eventID {
+		t.Fatalf("水位消息应仍是实时那条 %s，实际 %q", fake.eventID, n)
 	}
 }

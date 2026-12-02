@@ -1153,3 +1153,161 @@ func TestAM038HistoryDeniedKeepsConnection(t *testing.T) {
 		t.Fatalf("non-denial history errors must still fail the connection: status=%+v history=%d runs=%d", a.Status(), calls, events.runs.Load())
 	}
 }
+
+// AM-038 评审补充：feishuChatDenied 只认历史接口的权限/可见性拒绝码。网络、无效响应、鉴权（token 类错误码与 HTTP 401）、
+// 限流（99991400 / HTTP 429）、参数错误（230001）、未启用机器人（230006）都不能被当成「该群暂时不可读」吞掉；
+// 被拒的 230027 也不是鉴权失败，不能把来源置为 auth_failed。
+func TestAM038ChatDeniedClassification(t *testing.T) {
+	denied := func(code, status int) error { return &feishuAPIError{code: code, status: status} }
+	for _, tc := range []struct {
+		name       string
+		err        error
+		chat, auth bool
+	}{
+		{"230027 HTTP 400（官方文档：Lack of necessary permissions）", denied(230027, http.StatusBadRequest), true, false},
+		{"230027 HTTP 200", denied(230027, http.StatusOK), true, false},
+		{"230027 wrapped", fmt.Errorf("history: %w", denied(230027, http.StatusBadRequest)), true, false},
+		{"230002 bot not in group", denied(230002, http.StatusBadRequest), true, false},
+		{"230073 thread invisible", denied(230073, http.StatusBadRequest), true, false},
+		{"231203 chat type unsupported", denied(231203, http.StatusBadRequest), true, false},
+		{"230001 invalid parameter", denied(230001, http.StatusBadRequest), false, false},
+		{"230006 bot ability off", denied(230006, http.StatusBadRequest), false, false},
+		{"230013 user outside availability", denied(230013, http.StatusBadRequest), false, false},
+		{"99991400 frequency limit", denied(99991400, http.StatusBadRequest), false, false},
+		{"HTTP 429", denied(0, http.StatusTooManyRequests), false, false},
+		{"HTTP 401 with 230027 body", denied(230027, http.StatusUnauthorized), false, true},
+		{"HTTP 403", denied(0, http.StatusForbidden), false, true},
+		{"10003 app id invalid", denied(10003, http.StatusOK), false, true},
+		{"10014 app secret invalid", denied(10014, http.StatusOK), false, true},
+		{"99991661 token invalid", denied(99991661, http.StatusOK), false, true},
+		{"99991672 token or permission", denied(99991672, http.StatusOK), false, true},
+		{"network", errors.New("无法连接飞书"), false, false},
+		{"invalid response", feishuInvalidResponse, false, false},
+		{"context canceled", context.Canceled, false, false},
+		{"nil", nil, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := feishuChatDenied(tc.err); got != tc.chat {
+				t.Errorf("feishuChatDenied(%v) = %v, want %v", tc.err, got, tc.chat)
+			}
+			if got := feishuAuthError(tc.err); got != tc.auth {
+				t.Errorf("feishuAuthError(%v) = %v, want %v", tc.err, got, tc.auth)
+			}
+		})
+	}
+}
+
+// AM-038 评审补充：被拒期间记下的 gap 在权限恢复后的下一次连接必须补上。水位处的消息会再次出现在历史里，
+// 要靠 ref_key 去重：不重复建事项、不重复计数、水位不倒退；补齐后 gap 清掉，提示不再是 0 条也不说「未补齐」。
+func TestAM038DeniedThenGrantedBackfillsFromGap(t *testing.T) {
+	var denied atomic.Bool
+	denied.Store(true)
+	var historyCalls atomic.Int32
+	t0 := time.Unix(1700000000, 0)
+	msg := func(id, text string, at time.Time) map[string]any {
+		body, _ := json.Marshal(map[string]string{"text": text})
+		return map[string]any{"message_id": id, "chat_id": "oc_test", "create_time": fmt.Sprint(at.UnixMilli()),
+			"msg_type": "text", "body": map[string]string{"content": string(body)},
+			"sender": map[string]string{"id": "ou_other", "sender_name": "作者", "sender_type": "user"}}
+	}
+	a, _, _ := feishuTestFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost:
+			fmt.Fprint(w, `{"code":0,"tenant_access_token":"fixture-token","expire":7200}`)
+		case r.URL.Path == "/open-apis/bot/v3/info":
+			fmt.Fprint(w, `{"code":0,"bot":{"app_name":"MockBot"}}`)
+		case r.URL.Path == "/open-apis/im/v1/messages":
+			historyCalls.Add(1)
+			if denied.Load() {
+				w.WriteHeader(http.StatusBadRequest) // 官方文档里 230027 的 HTTP 状态码
+				fmt.Fprint(w, `{"code":230027,"msg":"access denied for this bot operation"}`)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]any{"has_more": false, "items": []map[string]any{
+				msg("om_h2", "紧急交付 h2", t0.Add(20*time.Second)), msg("om_h1", "紧急交付 h1", t0.Add(10*time.Second)), msg("om_known", "普通消息", t0.Add(-5*time.Second)),
+			}}})
+		default:
+			http.Error(w, "unconfigured", http.StatusNotFound)
+		}
+	}, nil)
+	ctx := context.Background()
+	session, err := a.feishuCredentials(ctx, "cli_mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := feishuTestMessage(a, "om_known")
+	known.At = t0.Add(-5 * time.Second) // 水位
+	if err = a.feishuInbound(ctx, session, known, ""); err != nil {
+		t.Fatal(err)
+	}
+	events := &feishuCountingEventSource{}
+	a.opts.Events = events
+	if err = a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	feishuTestWaitStatus(t, a, protocol.SourceOK) // 第一次补齐被拒：只记 gap，不补任何消息
+	if calls := historyCalls.Load(); calls != 1 || !strings.Contains(a.Status().Message, "已补齐 0 条消息") {
+		t.Fatalf("denied backfill: history=%d message=%q", calls, a.Status().Message)
+	}
+	// 被拒期间又收到一条实时消息，水位前进；随后权限恢复并重连（同一 App ID 再保存一次会唤醒重连）。
+	a.opts.Core.Clock.(*core.FakeClock).Advance(35 * time.Second)
+	live := feishuTestMessage(a, "om_live")
+	live.At = t0.Add(30 * time.Second)
+	if err = a.feishuInbound(ctx, session, live, ""); err != nil {
+		t.Fatal(err)
+	}
+	denied.Store(false)
+	a.opts.Core.Clock.(*core.FakeClock).Advance(35 * time.Second)
+	if err = a.Configure(ctx, &protocol.FeishuConfigureParams{AppID: "cli_mock"}); err != nil {
+		t.Fatal(err)
+	}
+	end := time.Now().Add(3 * time.Second)
+	for time.Now().Before(end) && (a.Status().Status != protocol.SourceOK || historyCalls.Load() < 2) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	status := a.Status()
+	if status.Status != protocol.SourceOK || historyCalls.Load() != 2 || events.runs.Load() != 2 {
+		t.Fatalf("granted backfill: status=%+v history=%d runs=%d", status, historyCalls.Load(), events.runs.Load())
+	}
+	// 条数是这次交给规则引擎的历史消息数，含从 gap 起再次取回的 om_known（已有行为：水位处的消息去重后仍计入），所以这里只看它不是 0、也没说「未补齐」。
+	if m := status.Message; !strings.Contains(m, "已补齐 ") || strings.Contains(m, "未补齐") || strings.HasSuffix(m, "已补齐 0 条消息") {
+		t.Fatalf("recovery message must report the backfilled messages: %q", m)
+	}
+	var gap, watermark time.Time
+	var watermarkID string
+	var msgCount, logs int
+	if err := a.opts.Core.Store.Read(ctx, func(tx store.ReadTx) error {
+		var err error
+		if gap, err = feishuReadGap(tx, "oc_test"); err != nil {
+			return err
+		}
+		chat, err := tx.FeishuChat("oc_test")
+		if err != nil {
+			return err
+		}
+		if chat.WatermarkTime != nil {
+			watermark, watermarkID = *chat.WatermarkTime, chat.WatermarkMessageID
+		}
+		msgCount = int(chat.MsgCount)
+		entries, err := tx.EventLog(500)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if e.Text == "飞书有群聊历史暂时无法读取" {
+				logs++
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// gap 已清；水位停在实时那条（om_live），没有倒退；两条安静消息（om_known、om_live）各计一次，补齐没有重复计数；活动记录仍只有被拒那一条。
+	if !gap.IsZero() || !watermark.Equal(live.At) || watermarkID != "om_live" || msgCount != 2 || logs != 1 {
+		t.Fatalf("after recovery: gap=%v watermark=%v/%s msg_count=%d logs=%d", gap, watermark, watermarkID, msgCount, logs)
+	}
+	items := feishuTestItems(t, a)
+	if len(items) != 2 || *items[0].Origin.Ref.MessageID != "om_h1" || *items[1].Origin.Ref.MessageID != "om_h2" {
+		t.Fatalf("backfill must create exactly the two missed items: %+v", items)
+	}
+}
