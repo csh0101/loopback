@@ -1,0 +1,12 @@
+{
+  "params": {
+    "kind": "source",
+    "name": "ci-bot"
+  },
+  "result": {
+    "client_id": "cli_01JDQ91BBBBBBBBBBBBBBBBBBB",
+    "state": "approved",
+    "cursor": 130,
+    "credential_gen": 1
+  }
+}

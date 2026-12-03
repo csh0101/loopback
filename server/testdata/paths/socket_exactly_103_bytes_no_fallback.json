@@ -1,0 +1,15 @@
+{
+  "name": "socket_exactly_103_bytes_no_fallback",
+  "env": {
+    "LOOPBACK_DATA_DIR": "/Volumes/Work/edge-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect": {
+    "data_dir": "/Volumes/Work/edge-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "socket": "/Volumes/Work/edge-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/run/loopbackd.sock",
+    "ui_token": "/Volumes/Work/edge-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ui.token",
+    "config_dir": "/Users/alice/.config/loopback",
+    "socket_fallback": false
+  }
+}

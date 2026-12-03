@@ -1,0 +1,31 @@
+{
+  "params": {},
+  "result": {
+    "healthy": true,
+    "mode": "normal",
+    "degraded_reason": null,
+    "server_version": "0.1.0",
+    "uptime_s": 3600,
+    "accepting": true,
+    "socket": "/Users/me/Library/Application Support/Loopback/run/loopbackd.sock",
+    "data_dir": "/Users/me/Library/Application Support/Loopback",
+    "counts": {
+      "need": 3,
+      "pending": 1,
+      "running": 2,
+      "later": 4
+    },
+    "agents": [
+      {
+        "name": "cindy",
+        "online": true
+      }
+    ],
+    "sources": [
+      {
+        "id": "src_feishu",
+        "status": "ok"
+      }
+    ]
+  }
+}

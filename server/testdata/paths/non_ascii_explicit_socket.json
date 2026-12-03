@@ -1,0 +1,15 @@
+{
+  "name": "non_ascii_explicit_socket",
+  "env": {
+    "LOOPBACK_SOCKET": "/Users/张三/运行/回环.sock"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect": {
+    "data_dir": "/Users/alice/Library/Application Support/Loopback",
+    "socket": "/Users/张三/运行/回环.sock",
+    "ui_token": "/Users/alice/Library/Application Support/Loopback/ui.token",
+    "config_dir": "/Users/alice/.config/loopback",
+    "socket_fallback": false
+  }
+}

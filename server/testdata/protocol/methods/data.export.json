@@ -1,0 +1,9 @@
+{
+  "params": {
+    "cursor": "c2"
+  },
+  "result": {
+    "chunk": "{\"format\":\"loopback-export\",\"version\":2,",
+    "next": null
+  }
+}

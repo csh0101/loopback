@@ -1,0 +1,9 @@
+{
+  "name": "missing_home_config_dir_error",
+  "env": {
+    "LOOPBACK_DATA_DIR": "/private/tmp/lb-test/data"
+  },
+  "home": "",
+  "uid": 501,
+  "expect_error": "paths.config_dir"
+}

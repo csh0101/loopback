@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "event": "notify",
+  "seq": 129,
+  "data": {
+    "notify": {
+      "id": "ntf_01JDQ97EEEEEEEEEEEEEEEEEEE",
+      "category": "review",
+      "item_id": "task_007",
+      "title": "Cindy 已提交成果，等待你验收",
+      "body": "整理上线检查清单"
+    }
+  }
+}

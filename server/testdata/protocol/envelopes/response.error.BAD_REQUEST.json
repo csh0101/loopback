@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "id": "c-42",
+  "ok": false,
+  "error": {
+    "code": "BAD_REQUEST",
+    "message": "参数不合法",
+    "retryable": false,
+    "details": {
+      "field": "lease"
+    }
+  }
+}

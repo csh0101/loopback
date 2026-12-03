@@ -1,0 +1,12 @@
+{
+  "source_type": "calendar",
+  "channel_label": "飞书 · 产品群",
+  "sender_label": "王小明",
+  "url": "https://applink.feishu.cn/client/chat/open?openChatId=oc_123",
+  "ref": {
+    "record": {
+      "uid": 9007199254740993
+    }
+  },
+  "trust": "third_party"
+}

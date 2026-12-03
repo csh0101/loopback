@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "event": "source.upserted",
+  "seq": 123,
+  "data": {
+    "source": {
+      "id": "src_feishu",
+      "type": "feishu",
+      "display_name": "飞书",
+      "letter": "飞",
+      "status": "unconfigured",
+      "status_message": "",
+      "last_event_at": null,
+      "routable": false,
+      "config": {},
+      "feishu": {
+        "app_id": null,
+        "secret_set": false,
+        "bot_name": null,
+        "tenant_name": null,
+        "owner_label": null,
+        "pairing_active": true
+      }
+    }
+  }
+}

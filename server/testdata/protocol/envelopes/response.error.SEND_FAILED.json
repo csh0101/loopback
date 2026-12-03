@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "id": "c-42",
+  "ok": false,
+  "error": {
+    "code": "SEND_FAILED",
+    "message": "发送失败",
+    "retryable": false,
+    "details": {
+      "provider_code": 230002
+    }
+  }
+}

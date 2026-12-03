@@ -1,0 +1,9 @@
+{
+  "name": "relative_config_dir_error",
+  "env": {
+    "LOOPBACK_CONFIG_DIR": "~/.config/loopback"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect_error": "paths.config_dir"
+}

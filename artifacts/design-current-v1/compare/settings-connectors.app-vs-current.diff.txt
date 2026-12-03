@@ -1,0 +1,1 @@
+760x520 meanAbsDiff R=18.31 G=5.96 B=5.12  pixelsWithDelta>24=22.76%

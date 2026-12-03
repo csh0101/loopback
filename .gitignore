@@ -1,0 +1,6 @@
+.build/
+.swiftpm/
+/server/bin/
+/dist/
+*.part
+.DS_Store

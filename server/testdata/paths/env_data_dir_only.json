@@ -1,0 +1,15 @@
+{
+  "name": "env_data_dir_only",
+  "env": {
+    "LOOPBACK_DATA_DIR": "/Volumes/Work/loopback-data"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect": {
+    "data_dir": "/Volumes/Work/loopback-data",
+    "socket": "/Volumes/Work/loopback-data/run/loopbackd.sock",
+    "ui_token": "/Volumes/Work/loopback-data/ui.token",
+    "config_dir": "/Users/alice/.config/loopback",
+    "socket_fallback": false
+  }
+}

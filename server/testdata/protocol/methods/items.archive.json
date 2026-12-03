@@ -1,0 +1,84 @@
+{
+  "params": {
+    "before": {
+      "closed_at": "2026-12-01T12:00:00.000Z",
+      "seq": 7
+    },
+    "limit": 1
+  },
+  "result": {
+    "items": [
+      {
+        "id": "task_005",
+        "kind": "task",
+        "state": "done",
+        "group": "done",
+        "title": "整理上线检查清单",
+        "summary": "把群里提到的上线检查项整理成清单",
+        "origin": {
+          "source_id": "src_feishu",
+          "source_type": "feishu",
+          "channel_label": "飞书 · 产品群",
+          "sender_label": "王小明",
+          "url": "https://applink.feishu.cn/client/chat/open?openChatId=oc_123",
+          "ref": {
+            "chat_id": "oc_123",
+            "message_id": "om_456",
+            "root_id": "om_400"
+          },
+          "trust": "third_party",
+          "content_trust": "third_party",
+          "received_at": "2026-12-01T08:00:00.000Z"
+        },
+        "assignee": null,
+        "holder": null,
+        "executor": {
+          "id": "cli_01JDQ90AAAAAAAAAAAAAAAAAAA",
+          "name": "codex",
+          "display_name": "Codex",
+          "letter": "Cx",
+          "removed": true
+        },
+        "round": 1,
+        "plan": [],
+        "progress_text": "",
+        "progress_at": null,
+        "progress_rev": 0,
+        "question": null,
+        "rework_feedback": null,
+        "submissions": [
+          {
+            "round": 1,
+            "summary": "已经在群里确认过，没有遗漏",
+            "artifacts": [],
+            "submitted_at": "2026-12-01T09:12:00.000Z",
+            "by": {
+              "id": "cli_01JDQ90AAAAAAAAAAAAAAAAAAA",
+              "name": "codex",
+              "display_name": "Codex",
+              "letter": "Cx",
+              "removed": true
+            }
+          }
+        ],
+        "resume": null,
+        "snooze": null,
+        "wait_on_label": null,
+        "alert": null,
+        "tracked": false,
+        "eligibility_label": null,
+        "close_reason": "accepted",
+        "created_at": "2026-12-01T08:00:00.000Z",
+        "updated_at": "2026-12-01T11:00:00.000Z",
+        "state_entered_at": "2026-12-01T11:00:00.000Z",
+        "group_entered_at": "2026-12-01T11:00:00.000Z",
+        "closed_at": "2026-12-01T11:00:00.000Z",
+        "version": 4
+      }
+    ],
+    "next": {
+      "closed_at": "2026-12-01T11:00:00.000Z",
+      "seq": 5
+    }
+  }
+}

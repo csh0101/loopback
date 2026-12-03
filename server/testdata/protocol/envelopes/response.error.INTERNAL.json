@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "c-42",
+  "ok": false,
+  "error": {
+    "code": "INTERNAL",
+    "message": "内部错误",
+    "retryable": false
+  }
+}

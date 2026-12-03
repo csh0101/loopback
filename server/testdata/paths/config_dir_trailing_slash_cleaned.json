@@ -1,0 +1,15 @@
+{
+  "name": "config_dir_trailing_slash_cleaned",
+  "env": {
+    "LOOPBACK_CONFIG_DIR": "/Users/alice/cfg/loopback/"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect": {
+    "data_dir": "/Users/alice/Library/Application Support/Loopback",
+    "socket": "/Users/alice/Library/Application Support/Loopback/run/loopbackd.sock",
+    "ui_token": "/Users/alice/Library/Application Support/Loopback/ui.token",
+    "config_dir": "/Users/alice/cfg/loopback",
+    "socket_fallback": false
+  }
+}

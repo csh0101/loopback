@@ -1,0 +1,900 @@
+{
+ "meta": {
+  "spec": "SPEC.md v2（定稿，2026-12-01）",
+  "rules": [
+   "每个包只能改 owns 里列出的文件；需要改别人的文件或冻结接口时，在回报里写变更申请，由主控在两波之间统一处理，并记入 docs/contracts/amendments.md",
+   "depends_on 只能引用更早波次的包；同一波的其他包在测试里不得调用",
+   "完成标准：scripts/check.sh 全部通过（gofmt、go vet、go test -race、分层检查、swift build、swift test、金样例双端校验），且只改了自己名下的文件",
+   "对外函数的注释写明对应的 SPEC 章节号",
+   "Swift 测试只用 swift-testing；Go 测试用 LOOPBACK_DATA_DIR、LOOPBACK_SOCKET、LOOPBACK_CONFIG_DIR 隔离到临时目录",
+   "每个包实现完成后，换一个新 agent 做对抗式评审并直接修复",
+   "测试文件（AM-002）：每个包可以在自己拥有的目录里新建 *_test.go；只拥有某目录下部分文件的包，可以新建与自有文件同名前缀的 <名字>_test.go，以及 testdata/<包ID>/**。Swift 测试放在 app/Tests/LoopbackAppTests/<目录名>/** 或 app/Tests/LoopbackClientTests/**。",
+   "开工前必读 docs/contracts/amendments.md 的 AM-002 裁决表，它对 SPEC 若干条款做了补充；冻结接口以 server/internal/protocol 与各包 api.go 为准。"
+  ],
+  "report_schema": [
+   "worktree",
+   "branch",
+   "commit",
+   "checks_passed",
+   "check_log_tail",
+   "done",
+   "missing",
+   "files_outside_owns",
+   "amendment_requests"
+  ]
+ },
+ "waves": [
+  {
+   "wave": "0a",
+   "mode": "串行，主控执行，需要用户在场点系统弹窗",
+   "packages": [
+    {
+     "id": "P00a",
+     "title": "平台探针",
+     "spec_sections": [
+      "§3.4",
+      "§3.6",
+      "§9.4.1",
+      "§19.12 RI-0",
+      "B.4 O-2 O-5 O-6"
+     ],
+     "owns": [
+      "probe/**",
+      "scripts/probe-platform.sh",
+      "docs/IMPLEMENTATION.md"
+     ],
+     "depends_on": [],
+     "deliverables": [
+      "安装 Go",
+      "只用 Command Line Tools 构建并 ad-hoc 签名的最小 App 与最小后台进程",
+      "逐项结果：通知授权（首次、已允许、已拒绝）、LaunchAgent bootstrap/kickstart/登录项禁用检测/重新登录、后台进程读写钥匙串及重编译后的行为、swift test（swift-testing）、SMAppService.mainApp",
+      "docs/IMPLEMENTATION.md 的“平台结论”一节，关闭或更新 O-2、O-5、O-6"
+     ],
+     "tests": [
+      "RI-0"
+     ]
+    }
+   ]
+  },
+  {
+   "wave": "0b",
+   "mode": "单个 agent 搭骨架；完成后由新 agent 对照规格评审骨架",
+   "packages": [
+    {
+     "id": "P00",
+     "title": "骨架与冻结接口",
+     "spec_sections": [
+      "§3.5",
+      "§4",
+      "§6.4",
+      "§6.5",
+      "§6.6",
+      "§6.8",
+      "§7.3",
+      "§14.1",
+      "附录 E"
+     ],
+     "owns": [
+      "server/go.mod",
+      "server/go.sum",
+      "server/cmd/**",
+      "server/internal/protocol/**",
+      "server/internal/*/doc.go",
+      "server/internal/*/api.go",
+      "server/internal/rpc/dispatch.go",
+      "server/testdata/protocol/**",
+      "app/Package.swift",
+      "app/Sources/LoopbackClient/Protocol/**",
+      "scripts/check.sh",
+      "scripts/build-app.sh",
+      "scripts/install-dev.sh",
+      "scripts/layering.sh",
+      "docs/contracts/amendments.md",
+      "server/internal/slice/**",
+      "server/e2e/**",
+      "app/Sources/LoopbackApp/main.swift",
+      "app/Tests/**/GoldenTests.swift",
+      ".gitignore"
+     ],
+     "depends_on": [
+      "P00a"
+     ],
+     "deliverables": [
+      "internal/protocol：§6.4 全部类型、§6.5 全部方法签名、§6.6 事件、§6.8 错误码，写全并冻结",
+      "金样例：覆盖每个类型的必填字段、可选字段缺省、null，以及每个事件",
+      "各 internal 包的 api.go：接口与空实现，包括 store 单写事务与变更集、event_cursor、core 的租约/幂等/撤销/可见性、可注入的墙钟和单调时钟、成果暂存、来源适配器、密钥存取",
+      "rpc/dispatch.go：方法到 handler 文件的登记表（handler 文件由各包认领）",
+      "错误码到退出码的映射表、凭据文件格式",
+      "Swift 端协议类型（与金样例对齐）",
+      "一条真实 socket 上的最小流程：register → 测试 UI 身份 approve → push → claim → submit → accept",
+      "check.sh 能跑，且全部通过"
+     ],
+     "tests": [
+      "P-10",
+      "P-10S",
+      "CR-6",
+      "最小流程的端到端测试"
+     ],
+     "notes": "server/internal/slice 是为最小流程准备的临时内存实现，只给 server/e2e 使用；第 2 波结束后由主控把 e2e 切换到真实实现，并删除 slice。go.mod 由 P00 一次写全后续包会用到的依赖（modernc.org/sqlite、pelletier/go-toml/v2、oklog/ulid/v2、larksuite/oapi-sdk-go/v3），在对应的桩包里用空导入固定住，后续包新增依赖须提变更申请。"
+    }
+   ]
+  },
+  {
+   "wave": "1",
+   "mode": "并行，每包一个独立 worktree。P03 依赖 P01：P01 合并后再开工（1b），其余 5 个同时开工（1a）",
+   "packages": [
+    {
+     "id": "P01",
+     "title": "存储、迁移与备份",
+     "spec_sections": [
+      "§4",
+      "§13.1",
+      "§13.2",
+      "§16 F8 F9",
+      "§18.1"
+     ],
+     "owns": [
+      "server/internal/store/**"
+     ],
+     "depends_on": [
+      "P00"
+     ],
+     "deliverables": [
+      "全部表与索引",
+      "单写事务实现与 event_cursor",
+      "迁移与 VACUUM INTO 备份",
+      "quick_check 与版本检查"
+     ],
+     "tests": [
+      "D-01",
+      "D-02",
+      "D-06"
+     ]
+    },
+    {
+     "id": "P02",
+     "title": "传输、鉴权与错误优先级（前 5 级）",
+     "spec_sections": [
+      "§6.1",
+      "§6.2",
+      "§6.3（鉴权与权限矩阵部分）",
+      "§5.10 第 1–5 级",
+      "§6.9",
+      "§17.2",
+      "§17.8",
+      "§15（服务日志与脱敏）"
+     ],
+     "owns": [
+      "server/internal/rpc/server.go",
+      "server/internal/rpc/framing.go",
+      "server/internal/rpc/auth.go",
+      "server/internal/rpc/ratelimit.go",
+      "server/internal/rpc/handlers_common.go",
+      "server/internal/platform/peer.go",
+      "server/internal/platform/logging.go"
+     ],
+     "depends_on": [
+      "P00"
+     ],
+     "deliverables": [
+      "NDJSON 帧与上限",
+      "双向 uid 校验",
+      "UI 身份双重校验",
+      "权限矩阵",
+      "限速与连接数",
+      "hello、status",
+      "服务日志：JSON Lines、按大小轮转、敏感字段脱敏、第三方 SDK 日志适配器（AM-002）"
+     ],
+     "tests": [
+      "P-01",
+      "P-02",
+      "P-03（1–5 级）",
+      "P-04",
+      "P-09",
+      "P-13",
+      "P-15",
+      "CR-1"
+     ]
+    },
+    {
+     "id": "P03",
+     "title": "状态机、租约与可见性",
+     "spec_sections": [
+      "§4.3",
+      "§5.1",
+      "§5.2",
+      "§5.3",
+      "§5.9",
+      "§5.10 第 7–14 级",
+      "§5.11",
+      "§18.5",
+      "§18.6"
+     ],
+     "owns": [
+      "server/internal/core/transitions.go",
+      "server/internal/core/leases.go",
+      "server/internal/core/visibility.go",
+      "server/internal/core/timeline.go",
+      "server/internal/core/transitions_test.go"
+     ],
+     "depends_on": [
+      "P00",
+      "P01"
+     ],
+     "deliverables": [
+      "T1–T25（含 T1b、T3b、T6b）",
+      "租约签发、校验、结束原因",
+      "可见性",
+      "时间线与 version/progress_rev"
+     ],
+     "tests": [
+      "S-01..S-42（不含 S-36）",
+      "P-03（7–14 级）"
+     ],
+     "notes": "第 1b 批：P01 合并进 impl/v1 后开工，测试使用真实的 store"
+    },
+    {
+     "id": "P04",
+     "title": "配置、路径与单实例",
+     "spec_sections": [
+      "§14.1",
+      "§14.2（校验部分）",
+      "§16 F7 F8"
+     ],
+     "owns": [
+      "server/internal/config/**",
+      "server/internal/platform/flock.go",
+      "server/testdata/paths/**"
+     ],
+     "depends_on": [
+      "P00"
+     ],
+     "deliverables": [
+      "静态配置加载与校验",
+      "路径解析与回退目录校验",
+      "flock 单实例",
+      "设置的校验函数",
+      "路径金样例"
+     ],
+     "tests": [
+      "P-12",
+      "D-08"
+     ]
+    },
+    {
+     "id": "P05",
+     "title": "CLI 框架",
+     "spec_sections": [
+      "§7.1",
+      "§7.3"
+     ],
+     "owns": [
+      "server/internal/cli/root.go",
+      "server/internal/cli/transport.go",
+      "server/internal/cli/credentials.go",
+      "server/internal/cli/output.go"
+     ],
+     "depends_on": [
+      "P00"
+     ],
+     "deliverables": [
+      "全局参数",
+      "凭据文件（锁、原子替换、按实例存）",
+      "重试与结果未知处理",
+      "--json 与 stderr 首行",
+      "退出码"
+     ],
+     "tests": [
+      "C-01",
+      "C-02",
+      "C-03",
+      "C-04",
+      "C-05",
+      "C-06"
+     ]
+    },
+    {
+     "id": "P06",
+     "title": "Swift 协议客户端",
+     "spec_sections": [
+      "§6.1",
+      "§6.2",
+      "§6.6",
+      "§18.12",
+      "§14.1（路径解析）"
+     ],
+     "owns": [
+      "app/Sources/LoopbackClient/Connection/**",
+      "app/Sources/LoopbackClient/Model/**",
+      "app/Tests/LoopbackClientTests/**"
+     ],
+     "depends_on": [
+      "P00"
+     ],
+     "deliverables": [
+      "连接、uid 校验、NDJSON",
+      "快照分片拼装与增量应用",
+      "路径解析（Swift 版）"
+     ],
+     "tests": [
+      "A-01",
+      "P-10S",
+      "P-12（Swift 金样例）"
+     ],
+     "notes": "Swift 版路径解析先按 §14.1 自测；与 P04 的 server/testdata/paths 金样例的双端对照（P-12 Swift 部分），在 P04 合并后由评审补上"
+    }
+   ]
+  },
+  {
+   "wave": "1i",
+   "mode": "第 1 波收尾的集成包，与 P03 并行",
+   "packages": [
+    {
+     "id": "I1",
+     "title": "loopbackd 接线与第 1 波整合",
+     "spec_sections": [
+      "§3.6",
+      "§6.1",
+      "§14.1",
+      "§15",
+      "§16 F7 F8",
+      "§18.1",
+      "AM-003",
+      "AM-006"
+     ],
+     "owns": [
+      "server/cmd/loopbackd/**",
+      "server/e2e/daemon_*",
+      "server/internal/store/api.go（仅 ErrUnavailable、Artifact.OrphanedAt）",
+      "server/internal/store/migrate.go（迁移 v3）",
+      "server/internal/store/db.go（Open 错误映射）",
+      "server/internal/rpc/server.go（发出行长上限）"
+     ],
+     "depends_on": [
+      "P01",
+      "P02",
+      "P04",
+      "P05"
+     ],
+     "deliverables": [
+      "按 §18.1 的顺序接好 loopbackd：配置 → flock → 打开数据库 → 迁移 → ui.token → 绑定 socket → 服务",
+      "降级与诊断通道（AM-003）",
+      "服务日志与 SDK 日志适配器",
+      "校验已存在的 ui.token：属于本用户、0600、普通文件、不是符号链接",
+      "store.ErrUnavailable 及其降级原因",
+      "Artifact.OrphanedAt 与迁移 v3",
+      "服务端发出的行不超过 1 MiB",
+      "起真实 loopbackd 进程的端到端测试"
+     ],
+     "tests": [
+      "D-08（真实进程）",
+      "F7、F8 的真实进程测试",
+      "AM-003 诊断通道的真实进程测试（含退出码 78）",
+      "日志落盘与脱敏的抽查"
+     ]
+    }
+   ]
+  },
+  {
+   "wave": "2",
+   "mode": "并行",
+   "packages": [
+    {
+     "id": "P07",
+     "title": "资格、领取与等待",
+     "spec_sections": [
+      "§5.8",
+      "§6.5.1",
+      "§6.7",
+      "§18.3",
+      "§18.4"
+     ],
+     "owns": [
+      "server/internal/core/eligibility.go",
+      "server/internal/core/claim.go",
+      "server/internal/core/wait.go",
+      "server/internal/rpc/handlers_tasks.go"
+     ],
+     "depends_on": [
+      "P01",
+      "P02",
+      "P03"
+     ],
+     "deliverables": [
+      "资格与第三方门槛",
+      "领取顺序与 eligibility_label",
+      "原子的 next --wait",
+      "带游标的 wait 与 agent_events"
+     ],
+     "tests": [
+      "E-01..E-09",
+      "W-01..W-04",
+      "W-09"
+     ]
+    },
+    {
+     "id": "P08",
+     "title": "幂等与撤销",
+     "spec_sections": [
+      "§5.6",
+      "§5.7",
+      "§18.2",
+      "§18.9"
+     ],
+     "owns": [
+      "server/internal/core/idempotency.go",
+      "server/internal/core/undo.go"
+     ],
+     "depends_on": [
+      "P01",
+      "P03"
+     ],
+     "deliverables": [
+      "同事务幂等与请求指纹",
+      "快照撤销与 restored 唤醒",
+      "反向操作类撤销"
+     ],
+     "tests": [
+      "U-01..U-06",
+      "W-08"
+     ]
+    },
+    {
+     "id": "P09",
+     "title": "成果文件",
+     "spec_sections": [
+      "§6.5.2",
+      "§13.3",
+      "§17.5"
+     ],
+     "owns": [
+      "server/internal/artifacts/**",
+      "server/internal/rpc/handlers_artifacts.go"
+     ],
+     "depends_on": [
+      "P01",
+      "P03"
+     ],
+     "deliverables": [
+      "分块上传与配额",
+      "两阶段写入与对账",
+      "UTI 策略与 quarantine",
+      "清理"
+     ],
+     "tests": [
+      "W-05",
+      "W-06",
+      "W-07",
+      "W-10",
+      "D-07"
+     ]
+    },
+    {
+     "id": "P10",
+     "title": "计时器",
+     "spec_sections": [
+      "§5.5",
+      "§18.7",
+      "§16 F16",
+      "§13.4（保留期调度）"
+     ],
+     "owns": [
+      "server/internal/timers/**"
+     ],
+     "depends_on": [
+      "P01",
+      "P03"
+     ],
+     "deliverables": [
+      "清醒时间与时间跳变",
+      "搁置到点",
+      "24 小时提醒",
+      "离线判定",
+      "保留期与摘要的持久化调度"
+     ],
+     "tests": [
+      "N-01",
+      "N-02",
+      "N-07",
+      "S-36",
+      "D-03"
+     ]
+    },
+    {
+     "id": "P11",
+     "title": "通知策略",
+     "spec_sections": [
+      "§12",
+      "§18.10"
+     ],
+     "owns": [
+      "server/internal/notify/**",
+      "server/internal/rpc/handlers_notify.go"
+     ],
+     "depends_on": [
+      "P01"
+     ],
+     "deliverables": [
+      "同事务意图与 collapse_key",
+      "免打扰与摘要",
+      "ack 与离线汇总"
+     ],
+     "tests": [
+      "N-03",
+      "N-04",
+      "N-05",
+      "N-06",
+      "N-08",
+      "N-09"
+     ]
+    },
+    {
+     "id": "P12",
+     "title": "客户端注册与审批",
+     "spec_sections": [
+      "§6.3（注册、审批、重新发放凭据、过期）",
+      "§9.6 CLIENT_APPROVAL"
+     ],
+     "owns": [
+      "server/internal/core/clients.go",
+      "server/internal/rpc/handlers_clients.go"
+     ],
+     "depends_on": [
+      "P01",
+      "P02"
+     ],
+     "deliverables": [
+      "注册五种情况",
+      "wait_approval",
+      "approve/reject/remove/reissue",
+      "pending 过期"
+     ],
+     "tests": [
+      "P-05",
+      "P-06",
+      "P-07",
+      "P-08",
+      "P-11"
+     ]
+    },
+    {
+     "id": "P13",
+     "title": "UI 方法、订阅与数据",
+     "spec_sections": [
+      "§6.5.4",
+      "§6.6",
+      "§13.4",
+      "§9.2"
+     ],
+     "owns": [
+      "server/internal/rpc/handlers_items.go",
+      "server/internal/rpc/subscribe.go",
+      "server/internal/core/datalife.go"
+     ],
+     "depends_on": [
+      "P01",
+      "P02",
+      "P03"
+     ],
+     "deliverables": [
+      "items.* UI 方法",
+      "routes、service、settings",
+      "subscribe 快照分片与增量",
+      "导出分片、清除全部数据"
+     ],
+     "tests": [
+      "P-14",
+      "D-04",
+      "D-05"
+     ]
+    },
+    {
+     "id": "P14",
+     "title": "命令行来源与系统提醒",
+     "spec_sections": [
+      "§6.5.3",
+      "§9.3",
+      "§9.6"
+     ],
+     "owns": [
+      "server/internal/core/sources.go",
+      "server/internal/rpc/handlers_sources.go"
+     ],
+     "depends_on": [
+      "P01",
+      "P02",
+      "P03"
+     ],
+     "deliverables": [
+      "items.push 与去重",
+      "sources.report 与提醒",
+      "来源暂停与移除"
+     ],
+     "tests": [
+      "R-06",
+      "R-07"
+     ]
+    },
+    {
+     "id": "P15",
+     "title": "CLI 全部命令与 Skill",
+     "spec_sections": [
+      "§7.2",
+      "§8"
+     ],
+     "owns": [
+      "server/internal/cli/commands/**",
+      "server/internal/skilltext/**",
+      "skill/loopback-tasks/SKILL.md"
+     ],
+     "depends_on": [
+      "P05"
+     ],
+     "deliverables": [
+      "全部命令",
+      "submit 的分块上传",
+      "wait 与 next --wait 的自动重连",
+      "SKILL.md 原文并内嵌"
+     ],
+     "tests": [
+      "C-07",
+      "C-08",
+      "C-09",
+      "C-10",
+      "CR-2"
+     ],
+     "notes": "合入时由主控在 cmd/loopbackctl/main.go 补空导入（AM-002）。"
+    }
+   ]
+  },
+  {
+   "wave": "2i",
+   "mode": "第 2 波收尾的集成包（P11、P14 合并之后）",
+   "packages": [
+    {
+     "id": "I2",
+     "title": "第 2 波整合：真实进程的端到端流程",
+     "spec_sections": [
+      "§3.1",
+      "§5",
+      "§6",
+      "§7",
+      "§8",
+      "§9.3",
+      "§12",
+      "§13.4",
+      "§16",
+      "§19",
+      "§20.1",
+      "AM-022"
+     ],
+     "owns": [
+      "server/e2e/**",
+      "server/internal/slice/**（删除）",
+      "scripts/layering.sh（删除 slice 规则）",
+      "server/internal/rpc/dispatch.go（仅注释）",
+      "server/internal/core/timeline.go（仅 NormalizeText 去掉 Bidi_Control，AM-022）",
+      "联调中发现的缺陷：可修改 server/internal 下相应文件，必须附可复现的 e2e 测试，并逐项列入 files_outside_owns；冻结接口不改"
+     ],
+     "depends_on": [
+      "I1",
+      "P07",
+      "P08",
+      "P09",
+      "P10",
+      "P11",
+      "P12",
+      "P13",
+      "P14",
+      "P15"
+     ],
+     "deliverables": [
+      "删除第 0b 波的 slice，最小流程改用真实 loopbackd",
+      "起真实 loopbackd 与 loopbackctl 进程的端到端流程：注册审批、领取到验收、打回返工、撤销、命令行来源与路由、订阅与通知、导出与清除、重启中的等待与重放",
+      "X-04 全文检索：密钥、token、租约、回答等不出现在数据库、日志、导出里",
+      "AM-022 的 Bidi_Control 正规化"
+     ],
+     "tests": [
+      "E2E-01..E2E-10（I2 自定编号）",
+      "X-04",
+      "C-10（真实进程）"
+     ]
+    }
+   ]
+  },
+  {
+   "wave": "3",
+   "mode": "并行；O-1、O-7 已于 2026-12-01 由用户确认：本租户可批准群聊全量消息；收藏表情为 🔥（emoji_type=Fire）",
+   "packages": [
+    {
+     "id": "P16",
+     "title": "飞书适配器与回复来源",
+     "spec_sections": [
+      "§9.1",
+      "§9.4",
+      "§9.5",
+      "§9.7",
+      "§18.8",
+      "§18.11"
+     ],
+     "owns": [
+      "server/internal/sources/feishu/**",
+      "server/internal/outbound/**",
+      "server/internal/platform/secrets.go",
+      "server/internal/rpc/handlers_feishu.go",
+      "server/go.mod（仅 SDK 必需的间接依赖）",
+      "server/go.sum（仅 SDK 必需的间接依赖）"
+     ],
+     "depends_on": [
+      "P07",
+      "P14"
+     ],
+     "deliverables": [
+      "长连接与状态",
+      "规则引擎",
+      "表情取原消息",
+      "水位与补齐",
+      "配对与 owner 确认",
+      "两阶段回复与转义",
+      "密钥存取（按 P00a 结论）",
+      "SDK 日志脱敏"
+     ],
+     "tests": [
+      "R-01..R-05",
+      "X-01..X-05"
+     ]
+    },
+    {
+     "id": "P17",
+     "title": "App 外壳与安装",
+     "spec_sections": [
+      "§3.6",
+      "§11.1",
+      "§11.2（横幅与状态栏）"
+     ],
+     "owns": [
+      "app/Sources/LoopbackApp/Shell/**",
+      "app/Resources/Info.plist",
+      "scripts/build-app.sh（仅 AM-025 的 VERSION 变量展开修复）"
+     ],
+     "depends_on": [
+      "P06"
+     ],
+     "deliverables": [
+      "菜单栏图标与数字",
+      "单实例",
+      "安装与升级 LaunchAgent",
+      "后台服务被禁用的检测",
+      "未运行、暂停、版本不匹配的横幅"
+     ],
+     "tests": [
+      "A-11"
+     ]
+    },
+    {
+     "id": "P18",
+     "title": "App Popover",
+     "spec_sections": [
+      "§11.2",
+      "§11.3",
+      "§11.4",
+      "§11.5",
+      "§11.6",
+      "§11.7",
+      "§11.8",
+      "§8.3（App 端）"
+     ],
+     "owns": [
+      "app/Sources/LoopbackApp/Popover/**",
+      "app/Tests/LoopbackAppTests/Popover/**"
+     ],
+     "depends_on": [
+      "P06"
+     ],
+     "deliverables": [
+      "分组列表",
+      "详情页",
+      "各个面板",
+      "归档",
+      "键盘",
+      "提示条与撤销",
+      "「回到 X」的 .command 执行"
+     ],
+     "tests": [
+      "A-02..A-09"
+     ]
+    }
+   ]
+  },
+  {
+   "wave": "4",
+   "mode": "并行",
+   "packages": [
+    {
+     "id": "P19",
+     "title": "App 设置窗口与路由图",
+     "spec_sections": [
+      "§11.9",
+      "§10",
+      "§9.5.1"
+     ],
+     "owns": [
+      "app/Sources/LoopbackApp/Settings/**",
+      "app/Tests/LoopbackAppTests/Settings/**"
+     ],
+     "depends_on": [
+      "P17",
+      "P18"
+     ],
+     "deliverables": [
+      "五个分区",
+      "路由图的三种操作方式",
+      "飞书卡片",
+      "导出写文件",
+      "清除确认"
+     ],
+     "tests": [
+      "A-10"
+     ]
+    },
+    {
+     "id": "P20",
+     "title": "App 通知与无障碍收尾",
+     "spec_sections": [
+      "§12.1",
+      "§12.4（App 端）",
+      "§11.11"
+     ],
+     "owns": [
+      "app/Sources/LoopbackApp/Notifications/**",
+      "app/Sources/LoopbackApp/Accessibility/**",
+      "app/Tests/LoopbackAppTests/Notifications/**",
+      "app/Tests/LoopbackAppTests/Accessibility/**"
+     ],
+     "depends_on": [
+      "P17",
+      "P18"
+     ],
+     "deliverables": [
+      "UNUserNotificationCenter 投递与 ack",
+      "锁屏不显示正文",
+      "VoiceOver 标签核对"
+     ],
+     "tests": [
+      "CR-4"
+     ]
+    }
+   ]
+  },
+  {
+   "wave": "5",
+   "mode": "串行，需要用户在场",
+   "packages": [
+    {
+     "id": "P21",
+     "title": "真机联调",
+     "spec_sections": [
+      "§19.12"
+     ],
+     "owns": [
+      "docs/IMPLEMENTATION.md（联调记录一节）",
+      "skill/loopback-tasks/SKILL.md（只补沙箱配置）"
+     ],
+     "depends_on": [
+      "P15",
+      "P16",
+      "P19",
+      "P20"
+     ],
+     "deliverables": [
+      "RI-1..RI-12 的逐项记录",
+      "关闭 O-3、O-4"
+     ],
+     "tests": [
+      "RI-1..RI-12"
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,33 @@
+{
+  "params": {
+    "title": "写文档"
+  },
+  "result": {
+    "task": {
+      "id": "task_015",
+      "state": "in_progress",
+      "round": 1,
+      "title": "写文档",
+      "summary": "",
+      "untrusted_fields": [],
+      "origin": {
+        "source_type": "agent",
+        "channel_label": "Cindy 自登记",
+        "sender_label": null,
+        "url": null,
+        "ref": null,
+        "trust": "agent"
+      },
+      "assignee": null,
+      "held_by_me": true,
+      "plan": [],
+      "progress_text": "",
+      "exchanges": [],
+      "rework_feedback": null,
+      "previous_submission": null,
+      "created_at": "2026-12-01T08:00:00.000Z"
+    },
+    "lease": "q3Zr0b8yNw2Kp1sXv4Ty7Uc6Ld9Hm5Fj0Gk3Ae8Bi2Q",
+    "cursor": 143
+  }
+}

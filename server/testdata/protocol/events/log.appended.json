@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "event": "log.appended",
+  "seq": 127,
+  "data": {
+    "line": {
+      "at": "2026-12-01T08:05:30.250Z",
+      "text": "cindy 领取 task_007"
+    }
+  }
+}

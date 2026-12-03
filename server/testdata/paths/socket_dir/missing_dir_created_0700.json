@@ -1,0 +1,5 @@
+{
+  "name": "missing_dir_created_0700",
+  "setup": "missing",
+  "note": "目录不存在：以 0700 创建后校验通过"
+}

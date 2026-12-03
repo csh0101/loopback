@@ -1,0 +1,9 @@
+{
+  "name": "explicit_socket_non_ascii_too_long_error",
+  "env": {
+    "LOOPBACK_SOCKET": "/Users/alice/回环回环回环回环回环回环回环回环回环回环回环回环回环回环回环回环/s.sock"
+  },
+  "home": "/Users/alice",
+  "uid": 501,
+  "expect_error": "paths.socket"
+}

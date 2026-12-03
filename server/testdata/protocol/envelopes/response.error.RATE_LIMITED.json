@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "id": "c-42",
+  "ok": false,
+  "error": {
+    "code": "RATE_LIMITED",
+    "message": "请求过于频繁",
+    "retryable": true,
+    "details": {
+      "retry_after_ms": 500
+    }
+  }
+}

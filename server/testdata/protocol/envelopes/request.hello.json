@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "id": "1",
+  "method": "hello",
+  "params": {
+    "client": {
+      "kind": "app",
+      "version": "0.1.0"
+    }
+  }
+}

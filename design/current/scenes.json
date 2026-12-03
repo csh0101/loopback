@@ -1,0 +1,702 @@
+{
+  "schema": "loopback.design.scenes/1",
+  "sourceCommit": "09d01b80f07af761d22490224c2311bb1764502c",
+  "productionViewports": {
+    "popover": {
+      "width": 372,
+      "height": 424
+    },
+    "settings": {
+      "width": 760,
+      "height": 520,
+      "sidebarWidth": 168
+    }
+  },
+  "prototypeReference": {
+    "settings": {
+      "width": 720,
+      "height": 520,
+      "sidebarWidth": 188
+    },
+    "note": "Historical index.html comparison only; never substituted for production evidence."
+  },
+  "scenes": [
+    {
+      "id": "popover-list",
+      "required": true,
+      "spec_ref": "SPEC.md §11.2、§11.3",
+      "swiftui_sources": [
+        "app/Sources/LoopbackApp/Popover/PopoverRootView.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverListView.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverRows.swift"
+      ],
+      "fixture": {
+        "file": "states/index.json",
+        "pointer": "/scenes/popover-list"
+      },
+      "viewport": {
+        "id": "popover",
+        "width": 372,
+        "height": 424
+      },
+      "screenshot": {
+        "method": "UISSnapshotHarness + cua-driver get_window_state",
+        "owner": "Worker B",
+        "status": "CAPTURED_PRE_FIX",
+        "capture": "content-area window; record actual pixel dimensions and scaling"
+      },
+      "coverage": {
+        "design": "defined",
+        "evidence": "CAPTURED_PRE_FIX"
+      },
+      "thresholds": {
+        "pixelRatio": null,
+        "sampleDelta": null,
+        "status": "PENDING_FIRST_EVIDENCE"
+      },
+      "samples": [
+        [
+          12,
+          12
+        ],
+        [
+          186,
+          212
+        ],
+        [
+          360,
+          412
+        ]
+      ],
+      "htmlMarkers": [
+        "需要你",
+        "待领取",
+        "进行中",
+        "稍后处理",
+        "入职指南已生成，等待你验收"
+      ],
+      "appFixture": {
+        "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift",
+        "owner": "Worker B",
+        "contentAligned": false,
+        "note": "Independent synthetic fixture. Titles, IDs, sources and counts differ from states/index.json; compare layout and component shape only."
+      }
+    },
+    {
+      "id": "popover-detail-awaiting-review",
+      "required": true,
+      "spec_ref": "SPEC.md §11.4（等待验收）",
+      "swiftui_sources": [
+        "app/Sources/LoopbackApp/Popover/PopoverDetail.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverDetailView.swift"
+      ],
+      "fixture": {
+        "file": "states/index.json",
+        "pointer": "/scenes/popover-detail-awaiting-review"
+      },
+      "viewport": {
+        "id": "popover",
+        "width": 372,
+        "height": 424
+      },
+      "screenshot": {
+        "method": "UISSnapshotHarness + cua-driver get_window_state",
+        "owner": "Worker B",
+        "status": "CAPTURED_PRE_FIX",
+        "capture": "content-area window; must be awaiting_review, not todo"
+      },
+      "coverage": {
+        "design": "defined",
+        "evidence": "CAPTURED_PRE_FIX"
+      },
+      "thresholds": {
+        "pixelRatio": null,
+        "sampleDelta": null,
+        "status": "PENDING_FIRST_EVIDENCE"
+      },
+      "samples": [
+        [
+          12,
+          12
+        ],
+        [
+          186,
+          212
+        ],
+        [
+          360,
+          412
+        ]
+      ],
+      "htmlMarkers": [
+        "等待验收",
+        "打回修改",
+        "标记完成",
+        "onboarding-plan.html",
+        "时间线"
+      ],
+      "appFixture": {
+        "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift",
+        "owner": "Worker B",
+        "contentAligned": false,
+        "note": "Independent synthetic fixture. Titles, IDs, sources and counts differ from states/index.json; compare layout and component shape only."
+      }
+    },
+    {
+      "id": "popover-sheet-snooze",
+      "required": true,
+      "spec_ref": "SPEC.md §5.5、§11.5",
+      "swiftui_sources": [
+        "app/Sources/LoopbackApp/Popover/PopoverSheets.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverSheetViews.swift"
+      ],
+      "fixture": {
+        "file": "states/index.json",
+        "pointer": "/scenes/popover-sheet-snooze"
+      },
+      "viewport": {
+        "id": "popover",
+        "width": 372,
+        "height": 424
+      },
+      "screenshot": {
+        "method": "UISSnapshotHarness + cua-driver get_window_state",
+        "owner": "Worker B",
+        "status": "CAPTURED_PRE_FIX",
+        "capture": "content-area window; fixture clock 22:01, so 今晚 is absent"
+      },
+      "coverage": {
+        "design": "defined",
+        "evidence": "CAPTURED_PRE_FIX"
+      },
+      "thresholds": {
+        "pixelRatio": null,
+        "sampleDelta": null,
+        "status": "PENDING_FIRST_EVIDENCE"
+      },
+      "samples": [
+        [
+          12,
+          12
+        ],
+        [
+          186,
+          212
+        ],
+        [
+          360,
+          412
+        ]
+      ],
+      "htmlMarkers": [
+        "稍后提醒",
+        "10 分钟后",
+        "1 小时后",
+        "明天",
+        "22:11"
+      ],
+      "appFixture": {
+        "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift",
+        "owner": "Worker B",
+        "contentAligned": false,
+        "note": "Independent synthetic fixture. Titles, IDs, sources and counts differ from states/index.json; compare layout and component shape only."
+      }
+    },
+    {
+      "id": "settings-connectors",
+      "required": true,
+      "spec_ref": "SPEC.md §11.9（连接器）",
+      "swiftui_sources": [
+        "app/Sources/LoopbackApp/Settings/SettingsConnectors.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsConnectorsView.swift"
+      ],
+      "fixture": {
+        "file": "states/index.json",
+        "pointer": "/scenes/settings-connectors"
+      },
+      "viewport": {
+        "id": "settings",
+        "width": 760,
+        "height": 520,
+        "sidebarWidth": 168
+      },
+      "screenshot": {
+        "method": "UISSnapshotHarness + cua-driver get_window_state",
+        "owner": "Worker B",
+        "status": "CAPTURED_PRE_FIX",
+        "capture": "production content area 760×520; record titlebar pixels separately"
+      },
+      "coverage": {
+        "design": "defined",
+        "evidence": "CAPTURED_PRE_FIX"
+      },
+      "thresholds": {
+        "pixelRatio": null,
+        "sampleDelta": null,
+        "status": "PENDING_FIRST_EVIDENCE"
+      },
+      "samples": [],
+      "htmlMarkers": [
+        "连接应用",
+        "已连接 3 个",
+        "CI 机器人",
+        "即将支持",
+        "微信"
+      ],
+      "appFixture": {
+        "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift",
+        "owner": "Worker B",
+        "contentAligned": false,
+        "note": "Independent synthetic fixture. Titles, IDs, sources and counts differ from states/index.json; compare layout and component shape only."
+      }
+    },
+    {
+      "id": "settings-agents",
+      "required": true,
+      "spec_ref": "SPEC.md §10、§11.9（智能体接入）",
+      "swiftui_sources": [
+        "app/Sources/LoopbackApp/Settings/SettingsAgentsView.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsRoutes.swift"
+      ],
+      "fixture": {
+        "file": "states/index.json",
+        "pointer": "/scenes/settings-agents"
+      },
+      "viewport": {
+        "id": "settings",
+        "width": 760,
+        "height": 520,
+        "sidebarWidth": 168
+      },
+      "screenshot": {
+        "method": "UISSnapshotHarness + cua-driver get_window_state",
+        "owner": "Worker B",
+        "status": "CAPTURED_PRE_FIX",
+        "capture": "production content area 760×520; includes a pending client"
+      },
+      "coverage": {
+        "design": "defined",
+        "evidence": "CAPTURED_PRE_FIX"
+      },
+      "thresholds": {
+        "pixelRatio": null,
+        "sampleDelta": null,
+        "status": "PENDING_FIRST_EVIDENCE"
+      },
+      "samples": [],
+      "htmlMarkers": [
+        "ci-bot",
+        "待批准",
+        "事件路由",
+        "本地任务服务",
+        "接入 Skill"
+      ],
+      "appFixture": {
+        "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift",
+        "owner": "Worker B",
+        "contentAligned": false,
+        "note": "Independent synthetic fixture. Titles, IDs, sources and counts differ from states/index.json; compare layout and component shape only."
+      }
+    },
+    {
+      "id": "settings-notifications",
+      "required": true,
+      "spec_ref": "SPEC.md §11.9（通知）、§12.1、§12.2",
+      "swiftui_sources": [
+        "app/Sources/LoopbackApp/Settings/SettingsPagesView.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsPages.swift"
+      ],
+      "fixture": {
+        "file": "states/index.json",
+        "pointer": "/scenes/settings-notifications"
+      },
+      "viewport": {
+        "id": "settings",
+        "width": 760,
+        "height": 520,
+        "sidebarWidth": 168
+      },
+      "screenshot": {
+        "method": "UISSnapshotHarness + cua-driver get_window_state",
+        "owner": "Worker B",
+        "status": "CAPTURED_PRE_FIX",
+        "capture": "production content area 760×520; authorized baseline, no error banner"
+      },
+      "coverage": {
+        "design": "defined",
+        "evidence": "CAPTURED_PRE_FIX"
+      },
+      "thresholds": {
+        "pixelRatio": null,
+        "sampleDelta": null,
+        "status": "PENDING_FIRST_EVIDENCE"
+      },
+      "samples": [],
+      "htmlMarkers": [
+        "事件提醒",
+        "时间与频率",
+        "等待的人回复时通知",
+        "免打扰时间",
+        "已完成 24 小时但未验收时再次提醒"
+      ],
+      "appFixture": {
+        "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift",
+        "owner": "Worker B",
+        "contentAligned": false,
+        "note": "Independent synthetic fixture. Titles, IDs, sources and counts differ from states/index.json; compare layout and component shape only."
+      }
+    },
+    {
+      "id": "popover-list-executor-offline",
+      "required": true,
+      "spec_ref": "SPEC.md §11.3、F1、I-4",
+      "swiftui_sources": [
+        "app/Sources/LoopbackApp/Popover/PopoverRows.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverListView.swift"
+      ],
+      "fixture": {
+        "file": "states/index.json",
+        "pointer": "/scenes/popover-list-executor-offline"
+      },
+      "viewport": {
+        "id": "popover",
+        "width": 372,
+        "height": 424
+      },
+      "screenshot": {
+        "method": "UISSnapshotHarness + cua-driver get_window_state",
+        "owner": "Worker B",
+        "status": "CAPTURED_PRE_FIX",
+        "capture": "content-area window; holder.online=false and task retained"
+      },
+      "coverage": {
+        "design": "defined",
+        "evidence": "CAPTURED_PRE_FIX"
+      },
+      "thresholds": {
+        "pixelRatio": null,
+        "sampleDelta": null,
+        "status": "PENDING_FIRST_EVIDENCE"
+      },
+      "samples": [
+        [
+          12,
+          12
+        ],
+        [
+          186,
+          212
+        ],
+        [
+          360,
+          412
+        ]
+      ],
+      "htmlMarkers": [
+        "执行者离线 · 任务已保留",
+        "核对负责人",
+        "输出清单"
+      ],
+      "appFixture": {
+        "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift",
+        "owner": "Worker B",
+        "contentAligned": false,
+        "note": "Independent synthetic fixture. Titles, IDs, sources and counts differ from states/index.json; compare layout and component shape only."
+      }
+    },
+    {
+      "id": "popover-detail-rework",
+      "required": true,
+      "spec_ref": "SPEC.md §11.4、T16",
+      "swiftui_sources": [
+        "app/Sources/LoopbackApp/Popover/PopoverDetail.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverDetailView.swift"
+      ],
+      "fixture": {
+        "file": "states/index.json",
+        "pointer": "/scenes/popover-detail-rework"
+      },
+      "viewport": {
+        "id": "popover",
+        "width": 372,
+        "height": 424
+      },
+      "screenshot": {
+        "method": "UISSnapshotHarness + cua-driver get_window_state",
+        "owner": "Worker B",
+        "status": "CAPTURED_PRE_FIX",
+        "capture": "content-area window; pending round 2 with rework feedback"
+      },
+      "coverage": {
+        "design": "defined",
+        "evidence": "CAPTURED_PRE_FIX"
+      },
+      "thresholds": {
+        "pixelRatio": null,
+        "sampleDelta": null,
+        "status": "PENDING_FIRST_EVIDENCE"
+      },
+      "samples": [
+        [
+          12,
+          12
+        ],
+        [
+          186,
+          212
+        ],
+        [
+          360,
+          412
+        ]
+      ],
+      "htmlMarkers": [
+        "第 2 轮",
+        "打回意见",
+        "补上回滚步骤",
+        "等待 Cindy 返工",
+        "指派给…"
+      ],
+      "appFixture": {
+        "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift",
+        "owner": "Worker B",
+        "contentAligned": false,
+        "note": "Independent synthetic fixture. Titles, IDs, sources and counts differ from states/index.json; compare layout and component shape only."
+      },
+      "htmlScroll": "bottom"
+    },
+    {
+      "id": "popover-detail-third-party-unassigned",
+      "required": true,
+      "spec_ref": "SPEC.md §5.8、I-11、D-38、§11.4",
+      "swiftui_sources": [
+        "app/Sources/LoopbackApp/Popover/PopoverDetail.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverRows.swift"
+      ],
+      "fixture": {
+        "file": "states/index.json",
+        "pointer": "/scenes/popover-detail-third-party-unassigned"
+      },
+      "viewport": {
+        "id": "popover",
+        "width": 372,
+        "height": 424
+      },
+      "screenshot": {
+        "method": "UISSnapshotHarness + cua-driver get_window_state",
+        "owner": "Worker B",
+        "status": "CAPTURED_PRE_FIX",
+        "capture": "content-area window; third_party, no assignee and no source route"
+      },
+      "coverage": {
+        "design": "defined",
+        "evidence": "CAPTURED_PRE_FIX"
+      },
+      "thresholds": {
+        "pixelRatio": null,
+        "sampleDelta": null,
+        "status": "PENDING_FIRST_EVIDENCE"
+      },
+      "samples": [
+        [
+          12,
+          12
+        ],
+        [
+          186,
+          212
+        ],
+        [
+          360,
+          412
+        ]
+      ],
+      "htmlMarkers": [
+        "等待你指派",
+        "需要你指派后才会交给智能体",
+        "尚未指派",
+        "指派给…"
+      ],
+      "appFixture": {
+        "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift",
+        "owner": "Worker B",
+        "contentAligned": false,
+        "note": "Independent synthetic fixture. Titles, IDs, sources and counts differ from states/index.json; compare layout and component shape only."
+      },
+      "htmlScroll": "bottom",
+      "notes": "Scroll to the same bottom position as the App evidence so the claim rule and assign action are visible. The title/statusText remains in the DOM above the scroll position."
+    },
+    {
+      "id": "popover-detail-artifact-missing",
+      "required": true,
+      "spec_ref": "SPEC.md §11.4（成果文件缺失）、§17.5",
+      "swiftui_sources": [
+        "app/Sources/LoopbackApp/Popover/PopoverDetail.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverDetailView.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverSystem.swift"
+      ],
+      "fixture": {
+        "file": "states/index.json",
+        "pointer": "/scenes/popover-detail-artifact-missing"
+      },
+      "viewport": {
+        "id": "popover",
+        "width": 372,
+        "height": 424
+      },
+      "screenshot": {
+        "method": "UISSnapshotHarness + cua-driver get_window_state",
+        "owner": "Worker B",
+        "status": "CAPTURED_PRE_FIX",
+        "capture": "content-area window; missing artifact and disabled open action"
+      },
+      "coverage": {
+        "design": "defined",
+        "evidence": "CAPTURED_PRE_FIX"
+      },
+      "thresholds": {
+        "pixelRatio": null,
+        "sampleDelta": null,
+        "status": "PENDING_FIRST_EVIDENCE"
+      },
+      "samples": [
+        [
+          12,
+          12
+        ],
+        [
+          186,
+          212
+        ],
+        [
+          360,
+          412
+        ]
+      ],
+      "htmlMarkers": [
+        "成果文件缺失，无法打开",
+        "checklist.md",
+        "disabled",
+        "等待验收"
+      ],
+      "appFixture": {
+        "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift",
+        "owner": "Worker B",
+        "contentAligned": false,
+        "note": "Independent synthetic fixture. Titles, IDs, sources and counts differ from states/index.json; compare layout and component shape only."
+      }
+    },
+    {
+      "id": "popover-list-connection-not-running",
+      "required": true,
+      "spec_ref": "SPEC.md §11.2（未运行横幅）、§16 F6",
+      "swiftui_sources": [
+        "app/Sources/LoopbackApp/Shell/ShellBanner.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverRootView.swift",
+        "app/Sources/LoopbackClient/Model/ConnectionState.swift"
+      ],
+      "fixture": {
+        "file": "states/index.json",
+        "pointer": "/scenes/popover-list-connection-not-running"
+      },
+      "viewport": {
+        "id": "popover",
+        "width": 372,
+        "height": 424
+      },
+      "screenshot": {
+        "method": "UISSnapshotHarness + cua-driver get_window_state",
+        "owner": "Worker B",
+        "status": "CAPTURED_PRE_FIX",
+        "capture": "content-area window; notRunning banner over retained list",
+        "feasibility": "VERIFIED"
+      },
+      "coverage": {
+        "design": "defined",
+        "evidence": "CAPTURED_PRE_FIX"
+      },
+      "thresholds": {
+        "pixelRatio": null,
+        "sampleDelta": null,
+        "status": "PENDING_FIRST_EVIDENCE"
+      },
+      "samples": [
+        [
+          12,
+          12
+        ],
+        [
+          186,
+          212
+        ],
+        [
+          360,
+          412
+        ]
+      ],
+      "htmlMarkers": [
+        "本地任务服务未运行",
+        "启动服务",
+        "入职指南已生成，等待你验收"
+      ],
+      "notes": "Worker B captured notRunning banner and the retained gray list in one window. HTML evidence was captured before the required fixes and must be recaptured.",
+      "appFixture": {
+        "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift",
+        "owner": "Worker B",
+        "contentAligned": false,
+        "note": "Independent synthetic fixture. Titles, IDs, sources and counts differ from states/index.json; compare layout and component shape only."
+      }
+    },
+    {
+      "id": "settings-agents-routing",
+      "required": true,
+      "spec_ref": "SPEC.md §10（路由图）",
+      "swiftui_sources": [
+        "app/Sources/LoopbackApp/Settings/SettingsRouteGraphView.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsRoutes.swift"
+      ],
+      "fixture": {
+        "file": "states/index.json",
+        "pointer": "/scenes/settings-agents-routing"
+      },
+      "viewport": {
+        "id": "settings",
+        "width": 760,
+        "height": 520,
+        "sidebarWidth": 168
+      },
+      "screenshot": {
+        "method": "UISSnapshotHarness + cua-driver get_window_state",
+        "owner": "Worker B",
+        "status": "CAPTURED_PRE_FIX",
+        "capture": "production content area 760×520; visible wires and selected port"
+      },
+      "coverage": {
+        "design": "defined",
+        "evidence": "CAPTURED_PRE_FIX_SUBSTATE_NOT_RUN",
+        "substate": "NOT_RUN: agentSelected=false; process-internal AX tree was empty."
+      },
+      "thresholds": {
+        "pixelRatio": null,
+        "sampleDelta": null,
+        "status": "PENDING_FIRST_EVIDENCE"
+      },
+      "samples": [],
+      "htmlMarkers": [
+        "事件路由",
+        "发一条测试事项",
+        "src_feishu",
+        "cli_cindy",
+        "aria-pressed=\"true\"",
+        "route-wire highlighted"
+      ],
+      "notes": "The HTML port buttons update selection locally. Worker B should capture selected and unselected states without changing production routing.",
+      "appFixture": {
+        "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift",
+        "owner": "Worker B",
+        "contentAligned": false,
+        "note": "Independent synthetic fixture. Titles, IDs, sources and counts differ from states/index.json; compare layout and component shape only."
+      }
+    }
+  ]
+}

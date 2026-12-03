@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Loopback 当前客户端的可编辑设计快照；使用合成状态，不连接服务。">
+  <title>Loopback 当前设计快照</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
+  <style>
+    body { margin: 0; min-height: 100vh; background: var(--design-color-backdrop); }
+    .scene-controls { display: flex; align-items: center; gap: 8px; padding: 12px; color: var(--design-color-fg); font: var(--design-text-sm) -apple-system, "SF Pro Text", "PingFang SC", sans-serif; }
+    .scene-controls label { color: var(--design-color-muted); }
+    .scene-controls select { height: 26px; padding: 0 8px; border: 0.5px solid rgba(255, 255, 255, var(--design-opacity-sep-strong)); border-radius: var(--design-radius-sm); background: rgba(255, 255, 255, var(--design-opacity-group-bg)); color: var(--design-color-fg); }
+    .scene-controls a { color: var(--design-color-accent-text); }
+    .capture .scene-controls { display: none; }
+    .scene-note { padding: 0 12px 12px; color: var(--design-color-muted); font: var(--design-text-sm) -apple-system, "SF Pro Text", "PingFang SC", sans-serif; }
+    .capture .scene-note { display: none; }
+  </style>
+  <script defer src="states/index.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <header class="scene-controls">
+    <label for="scene-picker">设计场景</label>
+    <select id="scene-picker" aria-label="设计场景"></select>
+    <a href="manifest.json">manifest</a>
+    <a href="scenes.json">scenes</a>
+    <span>生产 Popover 372×424 · 设置 760×520</span>
+  </header>
+  <p class="scene-note">这是设计快照，不是产品客户端。所有内容均为合成 fixture；按钮只用于展示状态，不发送命令。</p>
+  <main id="scene-root" class="scene-content popover" aria-label="Loopback 当前设计场景"></main>
+  <noscript>此设计快照需要 JavaScript 来选择和渲染场景。</noscript>
+</body>
+</html>

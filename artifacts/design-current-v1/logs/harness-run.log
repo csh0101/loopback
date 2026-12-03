@@ -1,0 +1,8 @@
+◇ Test run started.
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "UI 预览 harness" started.
+◇ Test "按场景显示 Popover 与设置窗口供截图" started.
+✔ Test "按场景显示 Popover 与设置窗口供截图" passed after 21.890 seconds.
+✔ Suite "UI 预览 harness" passed after 21.890 seconds.
+✔ Test run with 1 test in 1 suite passed after 21.890 seconds.

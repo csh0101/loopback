@@ -1,0 +1,11 @@
+{
+  "params": {
+    "request_id": "ui-a3",
+    "item_id": "task_007",
+    "expected_version": 9
+  },
+  "result": {
+    "undo_token": "undo_01JDQ9AJJJJJJJJJJJJJJJJJJJ",
+    "cursor": 153
+  }
+}

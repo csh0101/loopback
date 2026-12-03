@@ -1,0 +1,14 @@
+{
+  "id": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0",
+  "kind": "agent",
+  "name": "cindy",
+  "display_name": "Cindy",
+  "letter": "C",
+  "state": "approved",
+  "online": true,
+  "last_seen_at": "2026-12-01T09:12:00.000Z",
+  "held_count": 2,
+  "tracked_open_count": 1,
+  "created_at": "2026-12-01T08:00:00.000Z",
+  "approved_at": "2026-12-01T08:05:30.250Z"
+}
