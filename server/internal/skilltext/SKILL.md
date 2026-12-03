@@ -1,6 +1,6 @@
 ---
 name: loopback-tasks
-description: 通过 loopbackctl 领取、汇报并提交回环任务；提交后只会进入等待验收，只有用户可以闭环。
+description: 通过 loopbackctl 领取、汇报并提交回环任务；提交后只会进入等待验收，只有用户可以闭环；提交后可以继续领取下一件，不必等验收。
 ---
 
 # 回环任务（loopback-tasks）
@@ -48,8 +48,8 @@ loopbackctl tasks next --wait 300 --resume-template <模板> --session-id <会�
 
 - 有可领的事项时立即领到；没有就最多等 300 秒（加上重连，最长约 310 多秒）。等待期间断线时，命令会自己重连并继续等。
 - 同一 Agent 的多个独立会话/Worker 可以分别执行 `tasks next --wait`，同时持有不同事项；同一事项仍最多一个有效租约，不得重复执行。
-- 记下输出末尾依次出现的 `CURSOR=`、`TASK=` 和 `LEASE=`。每件事项独立保存自己的 `TASK=`、`LEASE=`、`CURSOR=`，后续命令显式带对应 `--lease=<租约>`。多事项不要共享或覆盖一个 `LOOPBACK_LEASE`，不要把同一租约复制给多个会话。一定用带等号的写法：租约可能以 `-` 开头，写成两个参数时会被当成别的参数。租约只出现这一次；丢失或结果未知时先核对本任务自己的领取记录，不要直接 takeover。
-- `tasks list --scope mine` 和输出中的 `held_by_me` 都是 `client_id` 级，不代表当前会话。不得仅凭 `mine` 列表 takeover 其他会话的事项；不确定就不要抢。
+- 记下输出末尾依次出现的 `CURSOR=`、`TASK=` 和 `LEASE=`。每件事项独立保存自己的 `TASK=`、`LEASE=`、`CURSOR=`，后续命令显式带对应 `--lease=<租约>`。多事项不要共享或覆盖一个 `LOOPBACK_LEASE`，不要把同一租约复制给多个会话。一定用带等号的写法：租约可能以 `-` 开头，写成两个参数时会被当成别的参数。租约只出现这一次；丢失或结果未知时按下面的保守规则恢复。
+- `tasks list --scope mine` 和输出中的 `held_by_me` 都是 `client_id` 级。`tasks list --scope mine` 不能证明事项属于当前会话。结果未知时，只能根据自己保存的领取记录、任务编号和会话信息恢复；不能仅凭 `mine` 列表直接 `takeover`。无法确定就不要接管，交由用户释放或明确处理。
 - 某件事项在等回答或验收，不阻塞其他独立会话/Worker；它们可以继续 `tasks next --wait`。
 - 用户让你处理某个指定编号时，用 `loopbackctl tasks claim <编号> [--resume-template T --session-id ID [--cwd D]]`。
 - **尽量带上恢复会话的信息**，用户就能在回环里点「回到 X」回到你的会话：
@@ -59,7 +59,7 @@ loopbackctl tasks next --wait 300 --resume-template <模板> --session-id <会�
 
   会话 ID 只能包含字母、数字和 `._:-`，最长 128 个字符。Claude Code / Codex 的会话 ID 还不能以 `-` 开头，否则服务会拒绝（`BAD_REQUEST`，field=`resume`）；这种情况省略 `resume`。拿不到自己的会话 ID 时，同样省略这三个参数，不要编造。
 - 退出码 7：暂时没有可领的事项（见第 7 节）。
-- 领到之后先用 `loopbackctl tasks get <编号>` 读完整内容（计划、问答、返工意见、上一轮提交）。注意 `untrusted_fields`（第 8 节）。
+- 领取后不要先 `tasks wait`；先用 `loopbackctl tasks get <编号>` 读完整内容（计划、问答、返工意见、上一轮提交），再按第 3 节报计划并实际工作。领取时输出的 `CURSOR=` 是这件事项的事件位置，之后确需 `tasks wait --task` 时带上它。注意 `untrusted_fields`（第 8 节）。
 
 ## 3. 领取后先报计划，再按步骤汇报进度
 
@@ -88,10 +88,10 @@ loopbackctl tasks next --wait 300 --resume-template <模板> --session-id <会�
 2. 记下输出最后一行 `CURSOR=<cursor>` 的数字，然后等回答：
 
    ```sh
-   loopbackctl tasks wait --task <编号> --lease=<租约> --after <cursor> --timeout 300
+   loopbackctl tasks wait --task <编号> --lease=<租约> --after <cursor> --timeout 30
    ```
 
-3. `reason=answered`：输出里最后一个 `question #N` 下面的 `answer:` 就是用户对这次提问的回答，照着做（需要结构化结果时加 `--json`，读 `task.exchanges` 的最后一项）。`reason=timeout`：用同一个 `--after <cursor>` 再等。其他 `reason` 见第 7 节。
+3. `reason=answered`：输出里最后一个 `question #N` 下面的 `answer:` 就是用户对这次提问的回答，照着做（需要结构化结果时加 `--json`，读 `task.exchanges` 的最后一项）。`reason=timeout`：用户还没回答。不要停在这里反复等：先去做别的事，或者按第 2 节再领一件，稍后用同一个 `--after <cursor>` 再问一次（有新回答会立刻返回，不会漏）。等回答期间每 5 分钟一次的进度文字照常发。其他 `reason` 见第 7 节。
 
 ## 5. 完成后提交
 
@@ -103,9 +103,17 @@ loopbackctl tasks submit <编号> --lease=<租约> --summary "改了什么、怎
 - 文件类型会影响用户怎么查看：纯文本、Markdown、JSON、图片、PDF、音视频可以在回环里直接预览；脚本、SVG、HTML、压缩包以及带执行权限的文件只能「在访达中显示」，回环不会打开或执行它们。希望用户直接看的内容，优先附可预览的格式（例如把报告导出成 PDF 或 Markdown），或者把要点写进 `--summary`。
 - 上传时如果服务端校验文件失败（大小或 sha256 对不上），命令会自动重新读取文件、从头再传一次；仍然失败才以 `error: ARTIFACT_INVALID` 退出。提交过程中不要改动要附上的文件。
 - 提交后告诉用户：「**已提交到回环，等你验收**」。**MUST NOT 说“已完成”**——验收和闭环只有用户能做，你没有任何办法闭环事项。
-- 提交后事项进入 `awaiting_review`，Agent 仍不能说已完成，但不必等用户验收/闭环。**提交后无需等待验收即可领取下一件**；单个前台工作循环提交后应返回第 2 节领取，而不是空等闭环。
-- `tasks wait --task` 等验收是可选项，不是领取下一件的前置条件。确需验收结果时，可以用同一个租约：取提交输出最后一行的 `CURSOR=<cursor>`，执行 `loopbackctl tasks wait --task <编号> --lease=<租约> --after <cursor> --timeout 300`。`reason=accepted` 表示用户已验收；`reason=rejected` 表示被打回（第 6 节）。
+- 提交后事项进入 `awaiting_review`，Agent 仍不能说已完成，但不必等用户验收/闭环。**提交后无需等待验收即可领取下一件**，可以直接再执行 `tasks next`；单个前台工作循环提交后应返回第 2 节领取，而不是空等闭环。
+- `tasks wait --task` 等验收是可选项，不是领取下一件的前置条件。提交后这件事项的租约只剩一个用途：`tasks wait --task` 看验收结果，不能再拿它改事项。确需验收结果时，取提交输出最后一行的 `CURSOR=<cursor>`，用同一个租约短超时轮询：`loopbackctl tasks wait --task <编号> --lease=<租约> --after <cursor> --timeout 30`。超时就去领下一件或做别的，稍后用同一个 `--after <cursor>` 再查。`reason=accepted` 表示用户已验收；`reason=rejected` 表示被打回（第 6 节）。
 - 决定不做了：`loopbackctl tasks release <编号> --lease=<租约> --reason "原因（200 字以内）"`，事项回到待领取。
+
+### 5.1 手上有多件事项时
+
+- 每件事项一组状态：编号、租约、最近的 `CURSOR=`。领到时记下；提交后只保留观察验收所需记录，不能再改事项；释放或被打回后执行记录作废，返工要重新领取。
+- 等回答、等验收都是“问一下有没有新消息”，不是“站在这里等”。用 `tasks wait --task <编号> --lease=<租约> --after <cursor> --timeout 30`；有新事件会立即返回，超时就换到另一件，下次仍用同一个 `--after <cursor>`，中间的事件不会丢。
+- 换到另一件之前，对仍在进行或等回答的当前事项先用 `tasks progress --text` 写一句进度，让用户能在回环里看到最近状态。
+- 同一件事项同一时间只有一个有效租约。另一个会话或同名 Worker 领走的就是它的，不要用 `--takeover` 去抢；需要转移时交由用户明确处理。
+- 一次专注做一件，等待期间切换。切换本身不是放弃：手上的事项都还在；`tasks list --scope mine` 只能看到同一 `client_id` 的全部事项，归属判断仍按第 2 节的保守规则。
 
 ## 6. 返工
 
@@ -121,7 +129,7 @@ loopbackctl tasks submit <编号> --lease=<租约> --summary "改了什么、怎
 |---|---|
 | 退出码 2 且 `CLI_UNAVAILABLE`（回环服务未运行） | 等 5 秒重试，最多 5 次；仍不行就告诉用户「回环服务未运行」 |
 | 退出码 2 且 `CLI_SOCKET_DENIED`（带沙箱提示） | 按第 10 节放行 socket，不要反复重试 |
-| 退出码 2 且 `CLI_OUTCOME_UNKNOWN`（提示「结果未知」） | 注册时若出现此码，请用户重新发放凭据，再执行第 1 节带 `--code` 的命令。事项操作出现此码时，请求可能已经执行了。**不要直接重试**，先用 `tasks get <编号>` 确认状态；确认没生效再重做。领取类命令（`next`、`claim`、`track`）结果未知时，先核对本任务自己的领取记录，再用 `tasks list --scope mine` 和 `tasks get <编号>` 辅助确认；`mine` 是 `client_id` 级，不得据此 takeover 其他会话的事项，不确定就不要抢 |
+| 退出码 2 且 `CLI_OUTCOME_UNKNOWN`（提示「结果未知」） | 注册时若出现此码，请用户重新发放凭据，再执行第 1 节带 `--code` 的命令。事项操作出现此码时，请求可能已经执行了。**不要直接重试**，先用 `tasks get <编号>` 确认状态；确认没生效再重做。领取类命令（`next`、`claim`、`track`）结果未知时，只对照当前会话自己保存的 `TASK=`、`LEASE=`、`CURSOR=` 和会话记录恢复；不得用 `mine` 或 `held_by_me` 推断归属。无法确定就不要 `takeover`，交由用户释放或明确处理 |
 | 退出码 2 且 `CLI_SERVICE_DEGRADED` | 回环服务处于降级模式，把提示里的原因告诉用户，等用户处理 |
 | 退出码 2 且 `CLI_SERVER_IDENTITY` | 回环服务身份异常，停止并告诉用户，不要重试 |
 | 退出码 1（`BAD_REQUEST`、本地文件问题） | 参数或文件有误，按提示改正后再执行；不要原样重试 |
@@ -153,7 +161,7 @@ loopbackctl tasks submit <编号> --lease=<租约> --summary "改了什么、怎
 | `reason=taken_over` | 只停止对应事项，不再提交；原租约已失效，不影响其他事项 |
 | `reason=client_removed` | 身份已移除，停止该身份的操作并告知用户 |
 | `reason=claimable`、`rework` | （不带 `--task` 的等待）有可领的事项了，去 `tasks next` 领取 |
-| `reason=timeout` | 没有新消息，按需要再等 |
+| `reason=timeout` | 没有新消息；稍后用同一个 `--after <cursor>` 短超时再查，或先切换到其他事项，不要空等 |
 
 ## 8. 信任规则
 
@@ -195,7 +203,7 @@ socket 的默认位置是 `~/Library/Application Support/Loopback/run/loopbackd.
 |---|---|
 | `register --agent NAME --wait 300 [--code C]` | 首次接入 |
 | `tasks next --wait 300 [--resume-template T --session-id ID [--cwd D]]` | 等待并领取下一个事项 |
-| `tasks claim ID [--takeover] [--resume-template T --session-id ID [--cwd D]]` | 领取指定事项；`--takeover` 仅在明确要把同一 client 的另一会话事项转交当前会话时使用 |
+| `tasks claim ID [--takeover] [--resume-template T --session-id ID [--cwd D]]` | 领取指定事项；`--takeover` 只在用户明确处理并确认目标事项时使用，不得用于猜测恢复 |
 | `tasks list [--scope claimable\|mine\|all]` | 列出事项 |
 | `tasks get ID` | 查看事项详情 |
 | `tasks plan ID --lease L --step S…` | 报计划（1–20 步，编号从 0 开始） |

@@ -967,7 +967,7 @@ type Notify = { id: string; category: string; item_id: Id | null; title: string;
 
 - Skill 原文在 `skill/loopback-tasks/SKILL.md`，编译时内嵌进 `loopbackctl`（`skill print`）。
 - 设置页「复制 Skill」复制完整原文。
-- frontmatter：`name: loopback-tasks`，`description` 写明“通过 loopbackctl 领取、汇报并提交回环任务；提交后只会进入等待验收，只有用户可以闭环”。
+- frontmatter：`name: loopback-tasks`，`description` 写明“通过 loopbackctl 领取、汇报并提交回环任务；提交后只会进入等待验收，只有用户可以闭环；提交后可以继续领取下一件，不必等验收”。
 
 ### 8.2 Required Content
 
@@ -979,6 +979,10 @@ Skill 正文 MUST 包含以下内容，评审时逐条核对（CR-2）：
    - `CLIENT_REJECTED`：停止，告诉用户已被拒绝。
    - 退出码 8：按 §8.5 放行凭据目录。
 2. **领取**：`tasks next --wait 300`。拿到 `TASK=` 和 `LEASE=` 后记住租约，之后对这个任务的每条命令都带 `--lease`。领取时尽量带上恢复会话的信息（§8.3）。
+2b. **提交之后与多事项**（AM-040）：提交后可以直接再 `tasks next`，不必等用户验收上一件。领取后不要先 `tasks wait`，先做计划和实际工作。
+   - 同一 Agent 的多个独立会话/Worker 可以分别 `tasks next --wait` 处理不同事项；同一事项仍只有一个有效租约（§5.9），不得重复执行或擅自接管同名其他会话正在做的事项。
+   - 手上有多件时，每件独立保存 `TASK=`、`LEASE=`、`CURSOR=`，命令显式带对应 `--lease`；多事项不要共享或覆盖一个 `LOOPBACK_LEASE`。等回答、等验收用短超时（例如 `--timeout 30`）的 `tasks wait --task` 轮询，超时后切换工作，之后沿用同一 `--after` 继续查询，不阻塞其他事项。
+   - `tasks list --scope mine` 不能证明事项属于当前会话。结果未知时，只能根据自己保存的领取记录、任务编号和会话信息恢复；不能仅凭 `mine` 列表直接 `takeover`。无法确定就不要接管，交由用户释放或明确处理。
 3. **领取后先报计划**：用 `tasks plan` 报 1–20 个步骤，每完成一步执行 `tasks progress --step N`，全部完成用 `--done`。长时间没有新步骤时，至少每 5 分钟发一次 `tasks progress --text`。
 4. **需要用户决定时**：`tasks ask` 提问（最多 4 个选项），记下打印出的 cursor，再执行 `tasks wait --task ID --lease L --after <cursor>` 等回答。不要猜着往下做。
 5. **完成后提交**：用 `tasks submit` 写清成果说明，附上成果文件；没有文件时，说明本身就是成果。提交后告诉用户「已提交到回环，等你验收」，MUST NOT 说“已完成”。智能体没有任何办法闭环事项。提交后可以用同一个租约 `tasks wait --task` 等待验收结果。
