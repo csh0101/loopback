@@ -40,6 +40,46 @@ func TestCR2_SkillRequiredContent(t *testing.T) {
 	}
 }
 
+// TestSkillIndependentSessionsAndSubmitFlow 固定多会话、独立租约和提交后继续领取的默认行为。
+func TestSkillIndependentSessionsAndSubmitFlow(t *testing.T) {
+	md := string(skilltext.Markdown())
+	required := []string{
+		"同一 Agent 的多个独立会话/Worker 可以分别执行 `tasks next --wait`",
+		"同时持有不同事项",
+		"同一事项仍最多一个有效租约，不得重复执行",
+		"每件事项独立保存自己的 `TASK=`、`LEASE=`、`CURSOR=`",
+		"后续命令显式带对应 `--lease=<租约>`",
+		"多事项不要共享或覆盖一个 `LOOPBACK_LEASE`",
+		"不要把同一租约复制给多个会话",
+		"提交后无需等待验收即可领取下一件",
+		"提交后事项进入 `awaiting_review`",
+		"不必等用户验收/闭环",
+		"`tasks wait --task` 等验收是可选项，不是领取下一件的前置条件",
+		"单个前台工作循环提交后应返回第 2 节领取，而不是空等闭环",
+		"某件事项在等回答或验收，不阻塞其他独立会话/Worker",
+		"`tasks list --scope mine` 和输出中的 `held_by_me` 都是 `client_id` 级，不代表当前会话",
+		"不得仅凭 `mine` 列表 takeover 其他会话的事项",
+		"先核对本任务自己的领取记录",
+		"不确定就不要抢",
+		"只停止对应事项，不影响其他事项",
+	}
+	for _, phrase := range required {
+		if !strings.Contains(md, phrase) {
+			t.Errorf("SKILL.md 缺少多会话/提交后领取规则 %q", phrase)
+		}
+	}
+	forbidden := []string{
+		"（或设置 `LOOPBACK_LEASE`）",
+		"丢了就只能用 `tasks claim <编号> --takeover` 接手",
+		"有、但你没拿到租约，就 `tasks claim <编号> --takeover` 接手拿新租约",
+	}
+	for _, phrase := range forbidden {
+		if strings.Contains(md, phrase) {
+			t.Errorf("SKILL.md 仍包含旧租约指引 %q", phrase)
+		}
+	}
+}
+
 // TestSkillCommandsExist 保证 Skill 里出现的每条 `loopbackctl …` / 速查表命令都已登记（§7.2 与 §8 一致）。
 func TestSkillCommandsExist(t *testing.T) {
 	known := map[string]bool{}
