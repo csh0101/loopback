@@ -74,8 +74,7 @@ def source_contains(source):
 def validate_tokens(head):
     tokens = load_json(DESIGN / "tokens.json")
     record("tokens schema", tokens.get("schema") == "loopback.design.tokens/1")
-    record("tokens source commit", tokens.get("sourceCommit") == EXPECTED_COMMIT and head == EXPECTED_COMMIT,
-           f"manifest/source HEAD {head}")
+    record("tokens source commit", tokens.get("sourceCommit") == EXPECTED_COMMIT)
     record("tokens production viewports", tokens.get("productionViewports") == VIEWPORTS)
     entries = tokens.get("tokens", {})
     record("token count", len(entries) >= 70, f"{len(entries)} tokens")
@@ -388,9 +387,13 @@ def main():
     args = parser.parse_args()
     try:
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+        # The design snapshot is recorded against the baseline commit; once it is committed, HEAD only
+        # needs to contain that baseline (merge-base --is-ancestor), not equal it.
+        contains = subprocess.run(["git", "merge-base", "--is-ancestor", EXPECTED_COMMIT, "HEAD"], cwd=ROOT).returncode == 0
     except Exception:
         head = ""
-    record("worktree HEAD matches design snapshot", head == EXPECTED_COMMIT, head)
+        contains = False
+    record("worktree HEAD contains design snapshot baseline", contains, head)
     validate_tokens(head)
     validate_states_and_scenes()
     validate_html_and_node()

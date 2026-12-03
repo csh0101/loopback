@@ -99,8 +99,8 @@ python3 scripts/validate-design-current.py
 
 ## 7. 当前证据与未覆盖项
 
-第一批证据已经生成，入口是 `dist/design-current-v1/README.md`、`evidence/09d01b8/manifest.json` 和 `coverage.md`。12/12 App、cua 与 HTML current 截图在修复前已经取得；但联合复核判定视觉对齐 FAIL，因此这些图不能当作当前 HTML 已通过的证明，Worker B 需要在本轮修复后重截并逐张复核。
+第一批证据已经生成，入口是 `dist/design-current-v1/README.md`、`evidence/09d01b8/manifest.json` 和 `coverage.md`，精简副本（12 张对照图、manifest、coverage、人工观察记录与关键日志）随 `artifacts/design-current-v1/` 入库。联合复核对第一轮 HTML 判定视觉对齐 FAIL 后，Worker A 做了两轮修复，Worker B 完整重截（`design/current` 内容哈希 `721344c75240a1fd`），Worker B 与独立复核分别逐张看图：布局/可读性 FIXED 9、OK 3、FAIL 0；截图覆盖 App 自截、cua 互证与 HTML current 各 12/12，尺寸等于生产视口。像素级对齐没有阈值，仍是 NOT_JUDGED；这些结论不是「12/12 视觉通过」。
 
-`settings-agents-routing` 的 Agent 选中子状态仍为 NOT_RUN（进程内 AX 树为空），旧原型另有 5 个状态 NOT_RUN。系统材质、字体光栅、标题栏、Quick Look、系统权限和真实外部链接仍需真实环境复核。第二批场景（其余表单、全部系统提醒、连接禁用/版本不匹配、归档、快速记录、回复来源等）尚未纳入这 12 个场景。像素阈值未凭空设定，`scenes.json` 中保留为 null，等待第一轮修复后的证据再人工确定。
+`settings-agents-routing` 的 Agent 选中子状态仍为 NOT_RUN（进程内 AX 树为空），旧原型另有 5 个状态 NOT_RUN。系统材质、字体光栅、标题栏、Quick Look、系统权限和真实外部链接仍需真实环境复核。第二批场景（其余表单、全部系统提醒、连接禁用/版本不匹配、归档、快速记录、回复来源等）尚未纳入这 12 个场景。像素阈值未凭空设定，`scenes.json` 中保留为 null，等待设计侧根据现有像素差数据人工确定。App 与 HTML 的合成 fixture 是两套独立数据，对照图只比布局与组件形态，不作为内容一致性证据。
 
 完整 Swift 构建和共享检查已由联合独立复核运行并通过，不属于 Worker A 的静态校验入口。

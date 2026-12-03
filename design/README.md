@@ -26,7 +26,7 @@ python3 design/current/tools/build_tokens.py
 python3 scripts/validate-design-current.py
 ```
 
-校验不运行 GUI、截图或完整 Swift 构建。真实截图、像素尺寸和阻塞记录由 Worker B 写入 `dist/design-current-v1/`，不混入本目录。第一批证据已在该目录生成，但视觉对齐仍需在本轮修复后重截复核，不能用旧图冒充通过。
+校验不运行 GUI、截图或完整 Swift 构建。真实截图、像素尺寸和阻塞记录由 Worker B 写入 `dist/design-current-v1/`，不混入本目录。第一批证据已在两轮修复后完整重截（`design/current` 内容哈希 `721344c75240a1fd`）：截图覆盖 12/12，布局/可读性逐张人工看图 FIXED 9、OK 3、FAIL 0；像素级对齐仍 NOT_JUDGED（无阈值），旧原型 5 个状态与 App 侧路由选中态仍 NOT_RUN。精简副本随 `artifacts/design-current-v1/` 入库。
 
 ## OpenDesign
 
