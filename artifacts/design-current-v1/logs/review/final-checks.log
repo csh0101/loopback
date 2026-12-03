@@ -1,0 +1,241 @@
+# final-checks.log — design/current 第一批最终复核（A 二次修复、B 完整重截后）— 2026-12-03T16:11:38Z
+# worktree=/Users/d-robotics/Projects/loopback/.cindy-worktrees/design-current-v1 branch=cindy/design-current-v1 HEAD=09d01b80f07af761d22490224c2311bb1764502c base=09d01b80f07af761d22490224c2311bb1764502c
+# reviewer: Orca worker hvlkp56io7opbbvl7lzzqmu5 session 7004088f-e732-4a7f-b6a5-66aa506c112d
+
+## [0] 并发构建检查
+(none)
+
+## [1] 变更范围
+ M app/Tests/LoopbackAppTests/Shell/UISnapshotHarness.swift
+?? app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift
+?? design/README.md
+?? design/current/changes/README.md
+?? design/current/components.css
+?? design/current/index.html
+?? design/current/js/app.js
+?? design/current/manifest.json
+?? design/current/scenes.json
+?? design/current/states/index.js
+?? design/current/states/index.json
+?? design/current/tokens.css
+?? design/current/tokens.json
+?? design/current/tools/build_tokens.py
+?? docs/DESIGN_CURRENT.md
+?? scripts/prototype-shots.sh
+?? scripts/ui-evidence.sh
+?? scripts/validate-design-current.py
+RESULT[1]: PASS — index.html / app/Sources / server / SPEC / Skill / docs/contracts / app/Resources 均未改动
+  本 worktree 以外的副本是否被动：动态验收副本与 MBP worktree 不在本次操作范围（未 cd、未写）
+
+## [2] git diff --check / 空白 / bash -n
+RESULT[2a]: PASS tracked
+  git --check 报告: app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift: 
+  git --check 报告: design/README.md: 
+  git --check 报告: design/current/changes/README.md: 
+  git --check 报告: design/current/components.css: 
+  git --check 报告: design/current/index.html: 
+  git --check 报告: design/current/js/app.js: 
+  git --check 报告: design/current/manifest.json: 
+  git --check 报告: design/current/scenes.json: 
+  git --check 报告: design/current/states/index.js: 
+  git --check 报告: design/current/states/index.json: 
+  git --check 报告: design/current/tokens.css: 
+  git --check 报告: design/current/tokens.json: 
+  git --check 报告: design/current/tools/build_tokens.py: 
+  git --check 报告: docs/DESIGN_CURRENT.md: 
+  git --check 报告: scripts/prototype-shots.sh: 
+  git --check 报告: scripts/ui-evidence.sh: 
+  git --check 报告: scripts/validate-design-current.py: 
+RESULT[2b]: FAIL
+  PASS bash -n scripts/ui-evidence.sh
+  PASS bash -n scripts/prototype-shots.sh
+  PASS bash -n scripts/check.sh
+  PASS bash -n scripts/layering.sh
+  PASS bash -n scripts/build-app.sh
+  PASS py_compile validate-design-current.py build_tokens.py
+  PASS node --check app.js states/index.js
+  更正：上面 git diff --no-index 对 /dev/null 比较时只要存在差异就返回 1，不是空白错误；下面只看 --check 真正报出的 whitespace 问题行：
+  grep 行尾空白复核：0 处（上一轮 ui-evidence.sh:236 的那处）
+RESULT[2b-corrected]: PASS 新文件无 git --check 空白问题
+
+## [3] Worker A 静态校验（重跑）
+$ python3 scripts/validate-design-current.py
+[PASS] worktree HEAD matches design snapshot | 09d01b80f07af761d22490224c2311bb1764502c
+[PASS] tokens schema
+[PASS] tokens source commit | manifest/source HEAD 09d01b80f07af761d22490224c2311bb1764502c
+[PASS] tokens production viewports
+[PASS] token count | 79 tokens
+[PASS] token source literals
+[PASS] tokens JSON/CSS values
+[PASS] tokens CSS has no undeclared values
+[PASS] components.css token references
+[PASS] components.css has no raw colors
+[PASS] states schema
+[PASS] states source commit
+[PASS] scene IDs exact and ordered
+[PASS] all 12 scenes required
+[PASS] scenes production viewports
+[PASS] states contain exact scene set
+[PASS] states JS matches JSON
+[PASS] scene definitions and sources
+[PASS] awaiting review fixture
+[PASS] snooze current options
+[PASS] connectors fixture
+[PASS] pending approval fixture
+[PASS] notifications fixture
+[PASS] executor offline fixture
+[PASS] rework fixture
+[PASS] third-party unassigned fixture
+[PASS] missing artifact fixture
+[PASS] not running fixture
+[PASS] routing fixture
+[PASS] manifest schema
+[PASS] manifest source commit
+[PASS] manifest scenes exact
+[PASS] manifest production viewports
+[PASS] manifest evidence separation
+[PASS] manifest components and scene mappings
+[PASS] manifest fixture boundary
+[PASS] docs point to current evidence entry
+[PASS] no generated evidence in design source
+[PASS] HTML doctype and language
+[PASS] HTML required nodes
+[PASS] HTML unique IDs | scene-picker,scene-root
+[PASS] HTML no inline event handlers
+[PASS] HTML local and offline resources
+[PASS] HTML no secret material
+[PASS] app.js offline and no dynamic code
+[PASS] content/sidebar classes do not collide
+[PASS] icon-only text stays out of visible layout
+[PASS] stale list has explicit opacity rule
+[PASS] sheet is blurred and close is icon-only
+[PASS] detail body scrolls below fixed actions
+[PASS] route wires use legal coordinates
+[PASS] node syntax states/index.js
+[PASS] node syntax js/app.js
+[PASS] Node renders all 12 scenes and markers | rendered 12 scenes
+[PASS] real change packages | 0 package(s); 
+[PASS] change package format self-test
+[NOT_RUN] GUI and screenshots | Worker A is not permitted to run them; evidence belongs to Worker B
+[NOT_RUN] full Swift build and shared check.sh | deferred to the independent joint review
+SUMMARY pass=56 fail=0 not_run=2
+RESULT=PASS
+validator exit=0
+
+$ python3 scripts/validate-design-current.py --bundle "/Users/d-robotics/Library/Application Support/Cindy/owners/29bbe89a59a780fb0ff2/bots/bot_mobile_f5469d432a0c4266fad09846986fe2c2a872235d/workspace/.cindy/receipts/loopback-design-current-v1/review/opendesign-current.html"
+validator(--bundle) exit=0
+[NOT_RUN] GUI and screenshots | Worker A is not permitted to run them; evidence belongs to Worker B
+[NOT_RUN] full Swift build and shared check.sh | deferred to the independent joint review
+SUMMARY pass=58 fail=0 not_run=2
+RESULT=PASS
+-rw-r--r--  1 d-robotics  staff  81186 Dec  4 00:12 /Users/d-robotics/Library/Application Support/Cindy/owners/29bbe89a59a780fb0ff2/bots/bot_mobile_f5469d432a0c4266fad09846986fe2c2a872235d/workspace/.cindy/receipts/loopback-design-current-v1/review/opendesign-current.html
+f888f23516d29b1ac8f483e4fbe19a187ecfb3781c1b026c2bec4ee75fe1c58b  /Users/d-robotics/Library/Application Support/Cindy/owners/29bbe89a59a780fb0ff2/bots/bot_mobile_f5469d432a0c4266fad09846986fe2c2a872235d/workspace/.cindy/receipts/loopback-design-current-v1/review/opendesign-current.html
+bundle 外部引用（src/href 指向 http(s)// 或本地文件）: 0（应为 0）
+
+## [3b] tokens 重新生成确定性
+wrote 79 tokens to /Users/d-robotics/Projects/loopback/.cindy-worktrees/design-current-v1/design/current
+build_tokens exit=0
+RESULT[3b]: PASS tokens.json/tokens.css 重新生成后字节一致 (4471abc6b69e9196a954058f76deaa288726ef5b16476e86ada097dc768bb292 f13d980fa0ae6b34180592d584649c5effb8af72c0a0ddaaa455e9739bae5826 )
+token 数量: 79
+
+## [4] designCurrentHash 三处一致 + 与当前 design/current 一致
+  当前 design/current=721344c75240a1fd | html-scenes.json=721344c75240a1fd | manifest=721344c75240a1fd | README=721344c75240a1fd | visual-observations=721344c75240a1fd
+RESULT[4]: PASS 当前设计源与 HTML 证据、人工观察记录指向同一内容（721344c75240a1fd 预期）
+check.sh launched pid=6636 at 2026-12-03T16:12:13Z log=/Users/d-robotics/Library/Application Support/Cindy/owners/29bbe89a59a780fb0ff2/bots/bot_mobile_f5469d432a0c4266fad09846986fe2c2a872235d/workspace/.cindy/receipts/loopback-design-current-v1/review/final/check-sh.log
+
+## [5] 最终 12 张 compare/*.png 逐张图像查看（本轮全部重新查看）
+    popover-list                          OK   工具栏仅图标、底栏仅托盘图标；四组可读；行内按钮形态差异保留
+    popover-detail-awaiting-review        OK   「打回修改/标记完成」固定在视口内可见；来源值与链接有间距；工具栏/底栏仅图标
+    popover-sheet-snooze                  OK   sheet 不透底、× 关闭、三项；底栏被 sheet 覆盖不露半截
+    settings-connectors                   OK   布局一致无重叠（与上轮相同）
+    settings-agents                       OK   五个区块纵向排列不重叠；路由 2 条线落在端口；开关蓝色胶囊
+    settings-notifications                OK   两张卡分开；8 个胶囊开关（开蓝/关灰/禁用更暗）
+    popover-list-executor-offline         OK   离线保留 + 展开步骤 + 进度条；工具栏/底栏仅图标
+    popover-detail-rework                 OK   滚到底：打回意见、上一轮成果、时间线、「我自己处理/指派给…」可见
+    popover-detail-third-party-unassigned OK   滚到底：领取规则两行完整、「指派给…」可见
+    popover-detail-artifact-missing       OK   缺失红字 + 无法打开提示；固定操作栏可见
+    popover-list-connection-not-running   OK   横幅 + 列表已置灰；工具栏/底栏仅图标
+    settings-agents-routing               OK   3 条连线起于来源端口、止于智能体端口，无越界；飞书端口选中态可见
+RESULT[5]: 布局/可读性 12/12 无重叠、无溢出/裁切、无连线消失（与 Worker B 的 FIXED 9 / OK 3 / FAIL 0 一致）；像素级对齐仍 NOT_JUDGED（无阈值）。
+  观察（产品侧，不在本批范围）：App 自截的 popover-detail-third-party-unassigned 标题下状态行显示「等待外部智能体领取」，与 SPEC §5.8/I-11 的「等待你指派」不一致——这是生产 SwiftUI 对 pending+无指派 的状态文案（app/Sources 未改），HTML 侧 states 的 statusText 本轮已改为「等待你指派」。建议另开变更包处理，不阻塞本批。
+
+## [6] 最终 manifest / coverage / 哈希核对
+top-level keys: ['schema', 'generatedAt', 'commit', 'commitShort', 'host', 'macos', 'display', 'viewports', 'designCurrentHash', 'sources', 'captureCoverage', 'visualAlignment', 'layoutReadability', 'fixtureDivergence', 'notRun', 'limitations', 'scenes']
+commit=09d01b80f07af761d22490224c2311bb1764502c short=09d01b8 designCurrentHash=721344c75240a1fd generatedAt=2026-12-03T16:09:00+00:00
+  captureCoverage: {"totals": {"app.PASS": 12, "app.FAIL": 0, "app.NOT_RUN": 0, "appCua.PASS": 12, "appCua.FAIL": 0, "appCua.NOT_RUN": 0, "htmlCurrent.PASS": 12, "htmlCurrent.FAIL": 0, "htmlCurrent.NOT_RUN": 0, "htmlPrototype.PASS": 7, "htmlPrototype.FAIL": 0, "htmlPrototype.NOT_RUN": 5}, "dimensionMismatches": 0, "sc
+  visualAlignment: {"status": "NOT_JUDGED", "totals": {"NOT_JUDGED": 12}, "reason": "像素差没有阈值；截图覆盖 PASS 不代表视觉对齐。本 manifest 只登记像素差数据，像素级对齐不由脚本判定。", "scenes": {"popover-list": {"status": "NOT_JUDGED", "reason": "没有像素差阈值；compare/*.diff.txt 与像素差只是数据，像素级对齐不由脚本判定", "diff": "372x424 meanAbsDiff R=21.05 G=2.90 B=4.32  pixelsWi
+  fixtureDivergence: {"note": "App（UISnapshotFixtures.swift）与 HTML（design/current/states/index.json）是两套独立合成数据；scenes.json 的 fixture.pointer 只指向 HTML 一侧。", "scenes": {"popover-list": {"app": {"items": ["task_010", "task_011", "task_012", "task_013", "task_014", "task_015", "task_016"], "detail": null, "clients": ["cindy"
+  notRun: [{"item": "settings-agents-routing 选中态（App 侧）", "reason": "harness 进程不是 bundle App，进程内无障碍树为空，按不到智能体头像；不改生产代码", "axTree": {"agentSelected": false, "file": "ax-tree.txt", "lines": 1, "note": "没找到可按的头像；这是进程内 AX 树的全部内容", "written": true}}, {"item": "旧原型 5 个状态", "reason": "executor-offline / rework / thi
+  limitations: ["截图覆盖 ≠ 视觉对齐：覆盖只证明三类来源都截到且尺寸正确；视觉对齐要看 compare/*.png，由人判定，没有阈值前不写 PASS/FAIL。", "App 与 HTML fixture 不同（见 fixtureDivergence），对照图不能当内容一致性证据；第二批前应收敛成一份（例如 harness 直接读 states/index.json）。", "cua-driver 对 NSPopover 的取景与自截不同（箭头在框内、内容下移约 17pt、边角透明）；设置窗口两种方法逐像素相同。Popover 以自截为准。", "旧原型 720×520 只作历史对照，不能替代生产 7
+  popover-list                             visual={"status": "NOT_JUDGED", "reason": "没有像素差阈值；compare/*.diff.t | fixtureDiv=yes
+  popover-detail-awaiting-review           visual={"status": "NOT_JUDGED", "reason": "没有像素差阈值；compare/*.diff.t | fixtureDiv=yes
+  popover-sheet-snooze                     visual={"status": "NOT_JUDGED", "reason": "没有像素差阈值；compare/*.diff.t | fixtureDiv=yes
+  settings-connectors                      visual={"status": "NOT_JUDGED", "reason": "没有像素差阈值；compare/*.diff.t | fixtureDiv=yes
+  settings-agents                          visual={"status": "NOT_JUDGED", "reason": "没有像素差阈值；compare/*.diff.t | fixtureDiv=yes
+  settings-notifications                   visual={"status": "NOT_JUDGED", "reason": "没有像素差阈值；compare/*.diff.t | fixtureDiv=yes
+  popover-list-executor-offline            visual={"status": "NOT_JUDGED", "reason": "没有像素差阈值；compare/*.diff.t | fixtureDiv=yes
+  popover-detail-rework                    visual={"status": "NOT_JUDGED", "reason": "没有像素差阈值；compare/*.diff.t | fixtureDiv=yes
+  popover-detail-third-party-unassigned    visual={"status": "NOT_JUDGED", "reason": "没有像素差阈值；compare/*.diff.t | fixtureDiv=yes
+  popover-detail-artifact-missing          visual={"status": "NOT_JUDGED", "reason": "没有像素差阈值；compare/*.diff.t | fixtureDiv=yes
+  popover-list-connection-not-running      visual={"status": "NOT_JUDGED", "reason": "没有像素差阈值；compare/*.diff.t | fixtureDiv=yes
+  settings-agents-routing                  visual={"status": "NOT_JUDGED", "reason": "没有像素差阈值；compare/*.diff.t | fixtureDiv=yes
+PASS entries checked=0 mismatches=0
+RESULT[6a]: PASS — 43 条 PASS 记录文件存在、px 与视口一致、sha256 与实际一致
+totals: {}
+  ax-tree.txt 现在是: -rw-r--r-- 11 内容:  AXGroup | 
+  harness-scenes.json axTree: [{'agentSelected': False, 'file': 'ax-tree.txt', 'lines': 1, 'note': '没找到可按的头像；这是进程内 AX 树的全部内容', 'written': True}]
+  compare/ 目录：13 张场景图 + 2 张自截vs cua 对照 + 12 份 diff
+  coverage.md 节数: 4；标题行: ## 1. 截图覆盖（三类来源是否截到、像素尺寸是否正确） ## 2. 视觉对齐（App 自截 vs HTML current）— 脚本不判定 ## 2b. 布局与可读性（人工逐张看 compare 图的结论，不是像素级） ## 3. 已知限制 
+  （上一段 PASS entries checked=0 是我按旧 schema 取 r['app']；新 manifest 把各来源放在 r['capture'] 下，下面按新 schema 重算）
+  popover-list                             app=PASS cua=PASS html=PASS proto=PASS    layout=FIXED   pixel=NOT_JUDGED designCurrentHash=721344c75240a1fd
+  popover-detail-awaiting-review           app=PASS cua=PASS html=PASS proto=PASS    layout=FIXED   pixel=NOT_JUDGED designCurrentHash=721344c75240a1fd
+  popover-sheet-snooze                     app=PASS cua=PASS html=PASS proto=PASS    layout=FIXED   pixel=NOT_JUDGED designCurrentHash=721344c75240a1fd
+  settings-connectors                      app=PASS cua=PASS html=PASS proto=PASS    layout=OK      pixel=NOT_JUDGED designCurrentHash=721344c75240a1fd
+  settings-agents                          app=PASS cua=PASS html=PASS proto=PASS    layout=FIXED   pixel=NOT_JUDGED designCurrentHash=721344c75240a1fd
+  settings-notifications                   app=PASS cua=PASS html=PASS proto=PASS    layout=FIXED   pixel=NOT_JUDGED designCurrentHash=721344c75240a1fd
+  popover-list-executor-offline            htmlPrototype NOT_RUN  旧原型没有这个状态（演示数据/渲染分支不存在），只作历史对照，不伪造
+  popover-list-executor-offline            app=PASS cua=PASS html=PASS proto=NOT_RUN layout=OK      pixel=NOT_JUDGED designCurrentHash=721344c75240a1fd
+  popover-detail-rework                    htmlPrototype NOT_RUN  旧原型没有这个状态（演示数据/渲染分支不存在），只作历史对照，不伪造
+  popover-detail-rework                    app=PASS cua=PASS html=PASS proto=NOT_RUN layout=FIXED   pixel=NOT_JUDGED designCurrentHash=721344c75240a1fd
+  popover-detail-third-party-unassigned    htmlPrototype NOT_RUN  旧原型没有这个状态（演示数据/渲染分支不存在），只作历史对照，不伪造
+  popover-detail-third-party-unassigned    app=PASS cua=PASS html=PASS proto=NOT_RUN layout=FIXED   pixel=NOT_JUDGED designCurrentHash=721344c75240a1fd
+  popover-detail-artifact-missing          htmlPrototype NOT_RUN  旧原型没有这个状态（演示数据/渲染分支不存在），只作历史对照，不伪造
+  popover-detail-artifact-missing          app=PASS cua=PASS html=PASS proto=NOT_RUN layout=OK      pixel=NOT_JUDGED designCurrentHash=721344c75240a1fd
+  popover-list-connection-not-running      htmlPrototype NOT_RUN  旧原型没有这个状态（演示数据/渲染分支不存在），只作历史对照，不伪造
+  popover-list-connection-not-running      app=PASS cua=PASS html=PASS proto=NOT_RUN layout=FIXED   pixel=NOT_JUDGED designCurrentHash=721344c75240a1fd
+  settings-agents-routing                  app=PASS cua=PASS html=PASS proto=PASS    layout=FIXED   pixel=NOT_JUDGED designCurrentHash=721344c75240a1fd
+PASS entries checked=43 mismatches=0
+RESULT[6a-corrected]: PASS — 43 条 PASS 记录文件存在、px 与视口一致、sha256 与实际一致；htmlCurrent 的 designCurrentHash 全部 721344c75240a1fd
+layoutReadability totals: {'FIXED': 9, 'OK': 3, 'PARTIAL': 0, 'FAIL': 0, 'NOT_REVIEWED': 0} | visualAlignment: {'NOT_JUDGED': 12} | captureCoverage: {'app.PASS': 12, 'app.FAIL': 0, 'app.NOT_RUN': 0, 'appCua.PASS': 12, 'appCua.FAIL': 0, 'appCua.NOT_RUN': 0, 'htmlCurrent.PASS': 12, 'htmlCurrent.FAIL': 0, 'htmlCurrent.NOT_RUN': 0, 'htmlPrototype.PASS': 7, 'htmlPrototype.FAIL': 0, 'htmlPrototype.NOT_RUN': 5}
+
+## [7] 完整 scripts/check.sh 第二次实际运行（后台，caffeinate -d，无并发构建）
+  日志：/Users/d-robotics/Library/Application Support/Cindy/owners/29bbe89a59a780fb0ff2/bots/bot_mobile_f5469d432a0c4266fad09846986fe2c2a872235d/workspace/.cindy/receipts/loopback-design-current-v1/review/final/check-sh.log（681 行）；launch 2026-12-03T16:12:13Z；exit=0 end 2026-12-03T16:14:40Z
+  ==> gofmt -l
+  ok: gofmt -l
+  ==> go vet ./...
+  ok: go vet ./...
+  ==> go test -race ./...（不含 TestFull_）
+  ok: go test -race ./...（不含 TestFull_）
+  ==> scripts/layering.sh
+  ok: scripts/layering.sh
+  ==> swift build
+  ok: swift build
+  ==> swift build --build-tests
+  ok: swift build --build-tests
+  ==> swift test
+  ok: swift test
+  check: all passed
+  TestingMacros 缺陷出现次数：0
+  go test：16 个包 ok，0 个 FAIL
+  swift test：Test run with 122 tests in 13 suites passed after 24.877 seconds.
+  失败/错误行：0
+RESULT[7]: PASS — check.sh exit=0
+
+## [8] 文档一致性（只读核对，不改 Worker 文件）
+  docs/DESIGN_CURRENT.md §7 与 design/README.md 末段仍写「联合复核判定视觉对齐 FAIL…需要在本轮修复后重截复核」——这是重截前的措辞，已过时（本轮重截哈希 721344c75240a1fd，布局/可读性 FIXED 9 / OK 3 / FAIL 0）。按文件所有权没有改 Worker A 的文档；在本 commit 的 artifacts/design-current-v1/README.md、PR 描述和报告里写明最终状态。建议合并前由 Worker A 更新这两句。
+
+## [9] 入库 artifacts 的秘密扫描与大小
+  files=40 text=28 png=12 total=5.19 MiB; >2MiB files: none
+  pattern hits: none; exact secret leaks (vs 6 real values): 0
+RESULT[9]: PASS
+  不含：.build/、app/、app-cua/、html/*.png、tools/、private、数据库、token/lease（已核对目录清单）

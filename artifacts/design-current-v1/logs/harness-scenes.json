@@ -1,0 +1,1548 @@
+{
+  "autoAdvance" : true,
+  "commit" : "09d01b80f07af761d22490224c2311bb1764502c",
+  "finishedAt" : "2026-12-03T15:59:14Z",
+  "harness" : "UISnapshotHarness",
+  "popoverSize" : {
+    "height" : 424,
+    "width" : 372
+  },
+  "scale" : 1,
+  "scenes" : [
+    {
+      "action" : "list",
+      "appFixture" : {
+        "clients" : [
+          {
+            "kind" : "agent",
+            "name" : "cindy",
+            "state" : "approved"
+          },
+          {
+            "kind" : "agent",
+            "name" : "codex",
+            "state" : "approved"
+          },
+          {
+            "kind" : "source",
+            "name" : "ci-bot",
+            "state" : "pending"
+          }
+        ],
+        "connection" : "connected",
+        "items" : [
+          {
+            "id" : "task_010",
+            "state" : "awaiting_review",
+            "title" : "入职指南已生成，等待你验收"
+          },
+          {
+            "id" : "task_011",
+            "state" : "waiting_input",
+            "title" : "登录流程修复需要确认方案"
+          },
+          {
+            "id" : "task_012",
+            "state" : "pending",
+            "title" : "整理供应商报价确认"
+          },
+          {
+            "id" : "task_013",
+            "state" : "pending",
+            "title" : "上线检查清单需要补回滚步骤"
+          },
+          {
+            "id" : "task_014",
+            "state" : "in_progress",
+            "title" : "汇总飞书产品群的新消息"
+          },
+          {
+            "id" : "task_015",
+            "state" : "snoozed",
+            "title" : "周报草稿"
+          },
+          {
+            "id" : "task_016",
+            "state" : "todo",
+            "title" : "确认下周评审议程"
+          }
+        ],
+        "routes" : 3,
+        "sources" : 3
+      },
+      "commit" : "09d01b80f07af761d22490224c2311bb1764502c",
+      "contentCapture" : {
+        "file" : "popover-list.popover.png",
+        "height" : 424,
+        "rect" : {
+          "height" : 424,
+          "width" : 372,
+          "x" : 13,
+          "y" : 13
+        },
+        "scale" : 1,
+        "width" : 372
+      },
+      "fixture" : "base",
+      "pid" : 93729,
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "popover_window" : {
+        "height" : 450,
+        "title" : "",
+        "width" : 398,
+        "windowNumber" : 4704,
+        "x" : 1481,
+        "y" : 54
+      },
+      "scale" : 1,
+      "scene" : "popover-list",
+      "screen" : {
+        "height" : 1080,
+        "width" : 1920
+      },
+      "selfCapture" : {
+        "file" : "app-raw\/popover-list.popover.png",
+        "height" : 450,
+        "method" : "CGWindowListCreateImage(.optionIncludingWindow, .boundsIgnoreFraming)",
+        "width" : 398,
+        "windowNumber" : 4704
+      },
+      "settings_content" : {
+        "height" : 552,
+        "width" : 760,
+        "x" : 0,
+        "y" : 0
+      },
+      "settings_layout" : {
+        "height" : 520,
+        "width" : 760,
+        "x" : 0,
+        "y" : 32
+      },
+      "settings_window" : {
+        "height" : 552,
+        "title" : "连接器",
+        "width" : 760,
+        "windowNumber" : 4705,
+        "x" : 60,
+        "y" : 368
+      },
+      "source" : "app",
+      "spec" : "SPEC §11.2–11.3",
+      "target" : "popover"
+    },
+    {
+      "action" : "detail task_010",
+      "appFixture" : {
+        "clients" : [
+          {
+            "kind" : "agent",
+            "name" : "cindy",
+            "state" : "approved"
+          },
+          {
+            "kind" : "agent",
+            "name" : "codex",
+            "state" : "approved"
+          },
+          {
+            "kind" : "source",
+            "name" : "ci-bot",
+            "state" : "pending"
+          }
+        ],
+        "connection" : "connected",
+        "detail" : "task_010",
+        "items" : [
+          {
+            "id" : "task_010",
+            "state" : "awaiting_review",
+            "title" : "入职指南已生成，等待你验收"
+          },
+          {
+            "id" : "task_011",
+            "state" : "waiting_input",
+            "title" : "登录流程修复需要确认方案"
+          },
+          {
+            "id" : "task_012",
+            "state" : "pending",
+            "title" : "整理供应商报价确认"
+          },
+          {
+            "id" : "task_013",
+            "state" : "pending",
+            "title" : "上线检查清单需要补回滚步骤"
+          },
+          {
+            "id" : "task_014",
+            "state" : "in_progress",
+            "title" : "汇总飞书产品群的新消息"
+          },
+          {
+            "id" : "task_015",
+            "state" : "snoozed",
+            "title" : "周报草稿"
+          },
+          {
+            "id" : "task_016",
+            "state" : "todo",
+            "title" : "确认下周评审议程"
+          }
+        ],
+        "routes" : 3,
+        "sources" : 3
+      },
+      "commit" : "09d01b80f07af761d22490224c2311bb1764502c",
+      "contentCapture" : {
+        "file" : "popover-detail-awaiting-review.popover.png",
+        "height" : 424,
+        "rect" : {
+          "height" : 424,
+          "width" : 372,
+          "x" : 13,
+          "y" : 13
+        },
+        "scale" : 1,
+        "width" : 372
+      },
+      "fixture" : "base",
+      "pid" : 93729,
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "popover_window" : {
+        "height" : 450,
+        "title" : "",
+        "width" : 398,
+        "windowNumber" : 4704,
+        "x" : 1481,
+        "y" : 54
+      },
+      "scale" : 1,
+      "scene" : "popover-detail-awaiting-review",
+      "screen" : {
+        "height" : 1080,
+        "width" : 1920
+      },
+      "selfCapture" : {
+        "file" : "app-raw\/popover-detail-awaiting-review.popover.png",
+        "height" : 450,
+        "method" : "CGWindowListCreateImage(.optionIncludingWindow, .boundsIgnoreFraming)",
+        "width" : 398,
+        "windowNumber" : 4704
+      },
+      "settings_content" : {
+        "height" : 552,
+        "width" : 760,
+        "x" : 0,
+        "y" : 0
+      },
+      "settings_layout" : {
+        "height" : 520,
+        "width" : 760,
+        "x" : 0,
+        "y" : 32
+      },
+      "settings_window" : {
+        "height" : 552,
+        "title" : "连接器",
+        "width" : 760,
+        "windowNumber" : 4705,
+        "x" : 60,
+        "y" : 368
+      },
+      "source" : "app",
+      "spec" : "SPEC §11.4 awaiting_review 行",
+      "target" : "popover"
+    },
+    {
+      "action" : "detail task_010 + perform(.snooze)",
+      "appFixture" : {
+        "clients" : [
+          {
+            "kind" : "agent",
+            "name" : "cindy",
+            "state" : "approved"
+          },
+          {
+            "kind" : "agent",
+            "name" : "codex",
+            "state" : "approved"
+          },
+          {
+            "kind" : "source",
+            "name" : "ci-bot",
+            "state" : "pending"
+          }
+        ],
+        "connection" : "connected",
+        "detail" : "task_010",
+        "items" : [
+          {
+            "id" : "task_010",
+            "state" : "awaiting_review",
+            "title" : "入职指南已生成，等待你验收"
+          },
+          {
+            "id" : "task_011",
+            "state" : "waiting_input",
+            "title" : "登录流程修复需要确认方案"
+          },
+          {
+            "id" : "task_012",
+            "state" : "pending",
+            "title" : "整理供应商报价确认"
+          },
+          {
+            "id" : "task_013",
+            "state" : "pending",
+            "title" : "上线检查清单需要补回滚步骤"
+          },
+          {
+            "id" : "task_014",
+            "state" : "in_progress",
+            "title" : "汇总飞书产品群的新消息"
+          },
+          {
+            "id" : "task_015",
+            "state" : "snoozed",
+            "title" : "周报草稿"
+          },
+          {
+            "id" : "task_016",
+            "state" : "todo",
+            "title" : "确认下周评审议程"
+          }
+        ],
+        "routes" : 3,
+        "sources" : 3
+      },
+      "commit" : "09d01b80f07af761d22490224c2311bb1764502c",
+      "contentCapture" : {
+        "file" : "popover-sheet-snooze.popover.png",
+        "height" : 424,
+        "rect" : {
+          "height" : 424,
+          "width" : 372,
+          "x" : 13,
+          "y" : 13
+        },
+        "scale" : 1,
+        "width" : 372
+      },
+      "fixture" : "base",
+      "pid" : 93729,
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "popover_window" : {
+        "height" : 450,
+        "title" : "",
+        "width" : 398,
+        "windowNumber" : 4704,
+        "x" : 1481,
+        "y" : 54
+      },
+      "scale" : 1,
+      "scene" : "popover-sheet-snooze",
+      "screen" : {
+        "height" : 1080,
+        "width" : 1920
+      },
+      "selfCapture" : {
+        "file" : "app-raw\/popover-sheet-snooze.popover.png",
+        "height" : 450,
+        "method" : "CGWindowListCreateImage(.optionIncludingWindow, .boundsIgnoreFraming)",
+        "width" : 398,
+        "windowNumber" : 4704
+      },
+      "settings_content" : {
+        "height" : 552,
+        "width" : 760,
+        "x" : 0,
+        "y" : 0
+      },
+      "settings_layout" : {
+        "height" : 520,
+        "width" : 760,
+        "x" : 0,
+        "y" : 32
+      },
+      "settings_window" : {
+        "height" : 552,
+        "title" : "连接器",
+        "width" : 760,
+        "windowNumber" : 4705,
+        "x" : 60,
+        "y" : 368
+      },
+      "source" : "app",
+      "spec" : "SPEC §11.5「稍后提醒」、§5.5",
+      "target" : "popover"
+    },
+    {
+      "action" : "settings.select(.connectors)",
+      "appFixture" : {
+        "clients" : [
+          {
+            "kind" : "agent",
+            "name" : "cindy",
+            "state" : "approved"
+          },
+          {
+            "kind" : "agent",
+            "name" : "codex",
+            "state" : "approved"
+          },
+          {
+            "kind" : "source",
+            "name" : "ci-bot",
+            "state" : "pending"
+          }
+        ],
+        "connection" : "connected",
+        "items" : [
+          {
+            "id" : "task_010",
+            "state" : "awaiting_review",
+            "title" : "入职指南已生成，等待你验收"
+          },
+          {
+            "id" : "task_011",
+            "state" : "waiting_input",
+            "title" : "登录流程修复需要确认方案"
+          },
+          {
+            "id" : "task_012",
+            "state" : "pending",
+            "title" : "整理供应商报价确认"
+          },
+          {
+            "id" : "task_013",
+            "state" : "pending",
+            "title" : "上线检查清单需要补回滚步骤"
+          },
+          {
+            "id" : "task_014",
+            "state" : "in_progress",
+            "title" : "汇总飞书产品群的新消息"
+          },
+          {
+            "id" : "task_015",
+            "state" : "snoozed",
+            "title" : "周报草稿"
+          },
+          {
+            "id" : "task_016",
+            "state" : "todo",
+            "title" : "确认下周评审议程"
+          }
+        ],
+        "routes" : 3,
+        "sources" : 3
+      },
+      "commit" : "09d01b80f07af761d22490224c2311bb1764502c",
+      "contentCapture" : {
+        "file" : "settings-connectors.settings.png",
+        "height" : 520,
+        "rect" : {
+          "height" : 520,
+          "width" : 760,
+          "x" : 0,
+          "y" : 32
+        },
+        "scale" : 1,
+        "width" : 760
+      },
+      "fixture" : "base",
+      "pid" : 93729,
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "popover_window" : {
+        "height" : 450,
+        "title" : "",
+        "width" : 398,
+        "windowNumber" : 4704,
+        "x" : 1481,
+        "y" : 54
+      },
+      "scale" : 1,
+      "scene" : "settings-connectors",
+      "screen" : {
+        "height" : 1080,
+        "width" : 1920
+      },
+      "selfCapture" : {
+        "file" : "app-raw\/settings-connectors.settings.png",
+        "height" : 552,
+        "method" : "CGWindowListCreateImage(.optionIncludingWindow, .boundsIgnoreFraming)",
+        "width" : 760,
+        "windowNumber" : 4705
+      },
+      "settings_content" : {
+        "height" : 552,
+        "width" : 760,
+        "x" : 0,
+        "y" : 0
+      },
+      "settings_layout" : {
+        "height" : 520,
+        "width" : 760,
+        "x" : 0,
+        "y" : 32
+      },
+      "settings_window" : {
+        "height" : 552,
+        "title" : "连接器",
+        "width" : 760,
+        "windowNumber" : 4705,
+        "x" : 60,
+        "y" : 368
+      },
+      "source" : "app",
+      "spec" : "SPEC §11.9 连接器",
+      "target" : "settings"
+    },
+    {
+      "action" : "settings.select(.agents)",
+      "appFixture" : {
+        "clients" : [
+          {
+            "kind" : "agent",
+            "name" : "cindy",
+            "state" : "approved"
+          },
+          {
+            "kind" : "agent",
+            "name" : "codex",
+            "state" : "approved"
+          },
+          {
+            "kind" : "source",
+            "name" : "ci-bot",
+            "state" : "pending"
+          }
+        ],
+        "connection" : "connected",
+        "items" : [
+          {
+            "id" : "task_010",
+            "state" : "awaiting_review",
+            "title" : "入职指南已生成，等待你验收"
+          },
+          {
+            "id" : "task_011",
+            "state" : "waiting_input",
+            "title" : "登录流程修复需要确认方案"
+          },
+          {
+            "id" : "task_012",
+            "state" : "pending",
+            "title" : "整理供应商报价确认"
+          },
+          {
+            "id" : "task_013",
+            "state" : "pending",
+            "title" : "上线检查清单需要补回滚步骤"
+          },
+          {
+            "id" : "task_014",
+            "state" : "in_progress",
+            "title" : "汇总飞书产品群的新消息"
+          },
+          {
+            "id" : "task_015",
+            "state" : "snoozed",
+            "title" : "周报草稿"
+          },
+          {
+            "id" : "task_016",
+            "state" : "todo",
+            "title" : "确认下周评审议程"
+          }
+        ],
+        "routes" : 3,
+        "sources" : 3
+      },
+      "commit" : "09d01b80f07af761d22490224c2311bb1764502c",
+      "contentCapture" : {
+        "file" : "settings-agents.settings.png",
+        "height" : 520,
+        "rect" : {
+          "height" : 520,
+          "width" : 760,
+          "x" : 0,
+          "y" : 32
+        },
+        "scale" : 1,
+        "width" : 760
+      },
+      "fixture" : "base",
+      "pid" : 93729,
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "popover_window" : {
+        "height" : 450,
+        "title" : "",
+        "width" : 398,
+        "windowNumber" : 4704,
+        "x" : 1481,
+        "y" : 54
+      },
+      "scale" : 1,
+      "scene" : "settings-agents",
+      "screen" : {
+        "height" : 1080,
+        "width" : 1920
+      },
+      "selfCapture" : {
+        "file" : "app-raw\/settings-agents.settings.png",
+        "height" : 552,
+        "method" : "CGWindowListCreateImage(.optionIncludingWindow, .boundsIgnoreFraming)",
+        "width" : 760,
+        "windowNumber" : 4705
+      },
+      "settings_content" : {
+        "height" : 552,
+        "width" : 760,
+        "x" : 0,
+        "y" : 0
+      },
+      "settings_layout" : {
+        "height" : 520,
+        "width" : 760,
+        "x" : 0,
+        "y" : 32
+      },
+      "settings_window" : {
+        "height" : 552,
+        "title" : "智能体接入",
+        "width" : 760,
+        "windowNumber" : 4705,
+        "x" : 60,
+        "y" : 368
+      },
+      "source" : "app",
+      "spec" : "SPEC §11.9 智能体接入、§6.3 待批准",
+      "target" : "settings"
+    },
+    {
+      "action" : "settings.select(.notifications)",
+      "appFixture" : {
+        "clients" : [
+          {
+            "kind" : "agent",
+            "name" : "cindy",
+            "state" : "approved"
+          },
+          {
+            "kind" : "agent",
+            "name" : "codex",
+            "state" : "approved"
+          },
+          {
+            "kind" : "source",
+            "name" : "ci-bot",
+            "state" : "pending"
+          }
+        ],
+        "connection" : "connected",
+        "items" : [
+          {
+            "id" : "task_010",
+            "state" : "awaiting_review",
+            "title" : "入职指南已生成，等待你验收"
+          },
+          {
+            "id" : "task_011",
+            "state" : "waiting_input",
+            "title" : "登录流程修复需要确认方案"
+          },
+          {
+            "id" : "task_012",
+            "state" : "pending",
+            "title" : "整理供应商报价确认"
+          },
+          {
+            "id" : "task_013",
+            "state" : "pending",
+            "title" : "上线检查清单需要补回滚步骤"
+          },
+          {
+            "id" : "task_014",
+            "state" : "in_progress",
+            "title" : "汇总飞书产品群的新消息"
+          },
+          {
+            "id" : "task_015",
+            "state" : "snoozed",
+            "title" : "周报草稿"
+          },
+          {
+            "id" : "task_016",
+            "state" : "todo",
+            "title" : "确认下周评审议程"
+          }
+        ],
+        "routes" : 3,
+        "sources" : 3
+      },
+      "commit" : "09d01b80f07af761d22490224c2311bb1764502c",
+      "contentCapture" : {
+        "file" : "settings-notifications.settings.png",
+        "height" : 520,
+        "rect" : {
+          "height" : 520,
+          "width" : 760,
+          "x" : 0,
+          "y" : 32
+        },
+        "scale" : 1,
+        "width" : 760
+      },
+      "fixture" : "base",
+      "pid" : 93729,
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "popover_window" : {
+        "height" : 450,
+        "title" : "",
+        "width" : 398,
+        "windowNumber" : 4704,
+        "x" : 1481,
+        "y" : 54
+      },
+      "scale" : 1,
+      "scene" : "settings-notifications",
+      "screen" : {
+        "height" : 1080,
+        "width" : 1920
+      },
+      "selfCapture" : {
+        "file" : "app-raw\/settings-notifications.settings.png",
+        "height" : 552,
+        "method" : "CGWindowListCreateImage(.optionIncludingWindow, .boundsIgnoreFraming)",
+        "width" : 760,
+        "windowNumber" : 4705
+      },
+      "settings_content" : {
+        "height" : 552,
+        "width" : 760,
+        "x" : 0,
+        "y" : 0
+      },
+      "settings_layout" : {
+        "height" : 520,
+        "width" : 760,
+        "x" : 0,
+        "y" : 32
+      },
+      "settings_window" : {
+        "height" : 552,
+        "title" : "通知",
+        "width" : 760,
+        "windowNumber" : 4705,
+        "x" : 60,
+        "y" : 368
+      },
+      "source" : "app",
+      "spec" : "SPEC §11.9 通知、§12",
+      "target" : "settings"
+    },
+    {
+      "action" : "list",
+      "appFixture" : {
+        "clients" : [
+          {
+            "kind" : "agent",
+            "name" : "cindy",
+            "state" : "approved"
+          },
+          {
+            "kind" : "agent",
+            "name" : "codex",
+            "state" : "approved"
+          },
+          {
+            "kind" : "source",
+            "name" : "ci-bot",
+            "state" : "pending"
+          }
+        ],
+        "connection" : "connected",
+        "items" : [
+          {
+            "id" : "task_010",
+            "state" : "awaiting_review",
+            "title" : "入职指南已生成，等待你验收"
+          },
+          {
+            "id" : "task_014",
+            "state" : "in_progress",
+            "title" : "汇总飞书产品群的新消息"
+          }
+        ],
+        "routes" : 3,
+        "sources" : 3
+      },
+      "commit" : "09d01b80f07af761d22490224c2311bb1764502c",
+      "contentCapture" : {
+        "file" : "popover-list-executor-offline.popover.png",
+        "height" : 424,
+        "rect" : {
+          "height" : 424,
+          "width" : 372,
+          "x" : 13,
+          "y" : 13
+        },
+        "scale" : 1,
+        "width" : 372
+      },
+      "expanded" : [
+        "task_014"
+      ],
+      "fixture" : "executorOffline",
+      "pid" : 93729,
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "popover_window" : {
+        "height" : 450,
+        "title" : "",
+        "width" : 398,
+        "windowNumber" : 4704,
+        "x" : 1481,
+        "y" : 54
+      },
+      "scale" : 1,
+      "scene" : "popover-list-executor-offline",
+      "screen" : {
+        "height" : 1080,
+        "width" : 1920
+      },
+      "selfCapture" : {
+        "file" : "app-raw\/popover-list-executor-offline.popover.png",
+        "height" : 450,
+        "method" : "CGWindowListCreateImage(.optionIncludingWindow, .boundsIgnoreFraming)",
+        "width" : 398,
+        "windowNumber" : 4704
+      },
+      "settings_content" : {
+        "height" : 552,
+        "width" : 760,
+        "x" : 0,
+        "y" : 0
+      },
+      "settings_layout" : {
+        "height" : 520,
+        "width" : 760,
+        "x" : 0,
+        "y" : 32
+      },
+      "settings_window" : {
+        "height" : 552,
+        "title" : "通知",
+        "width" : 760,
+        "windowNumber" : 4705,
+        "x" : 60,
+        "y" : 368
+      },
+      "source" : "app",
+      "spec" : "SPEC §11.3 进行中行、F1、I-4",
+      "target" : "popover"
+    },
+    {
+      "action" : "detail task_013",
+      "appFixture" : {
+        "clients" : [
+          {
+            "kind" : "agent",
+            "name" : "cindy",
+            "state" : "approved"
+          },
+          {
+            "kind" : "agent",
+            "name" : "codex",
+            "state" : "approved"
+          },
+          {
+            "kind" : "source",
+            "name" : "ci-bot",
+            "state" : "pending"
+          }
+        ],
+        "connection" : "connected",
+        "detail" : "task_013",
+        "items" : [
+          {
+            "id" : "task_010",
+            "state" : "awaiting_review",
+            "title" : "入职指南已生成，等待你验收"
+          },
+          {
+            "id" : "task_011",
+            "state" : "waiting_input",
+            "title" : "登录流程修复需要确认方案"
+          },
+          {
+            "id" : "task_012",
+            "state" : "pending",
+            "title" : "整理供应商报价确认"
+          },
+          {
+            "id" : "task_013",
+            "state" : "pending",
+            "title" : "上线检查清单需要补回滚步骤"
+          },
+          {
+            "id" : "task_014",
+            "state" : "in_progress",
+            "title" : "汇总飞书产品群的新消息"
+          },
+          {
+            "id" : "task_015",
+            "state" : "snoozed",
+            "title" : "周报草稿"
+          },
+          {
+            "id" : "task_016",
+            "state" : "todo",
+            "title" : "确认下周评审议程"
+          }
+        ],
+        "routes" : 3,
+        "sources" : 3
+      },
+      "commit" : "09d01b80f07af761d22490224c2311bb1764502c",
+      "contentCapture" : {
+        "file" : "popover-detail-rework.popover.png",
+        "height" : 424,
+        "rect" : {
+          "height" : 424,
+          "width" : 372,
+          "x" : 13,
+          "y" : 13
+        },
+        "scale" : 1,
+        "width" : 372
+      },
+      "fixture" : "rework",
+      "pid" : 93729,
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "popover_window" : {
+        "height" : 450,
+        "title" : "",
+        "width" : 398,
+        "windowNumber" : 4704,
+        "x" : 1481,
+        "y" : 54
+      },
+      "scale" : 1,
+      "scene" : "popover-detail-rework",
+      "screen" : {
+        "height" : 1080,
+        "width" : 1920
+      },
+      "scrolledToBottom" : true,
+      "selfCapture" : {
+        "file" : "app-raw\/popover-detail-rework.popover.png",
+        "height" : 450,
+        "method" : "CGWindowListCreateImage(.optionIncludingWindow, .boundsIgnoreFraming)",
+        "width" : 398,
+        "windowNumber" : 4704
+      },
+      "settings_content" : {
+        "height" : 552,
+        "width" : 760,
+        "x" : 0,
+        "y" : 0
+      },
+      "settings_layout" : {
+        "height" : 520,
+        "width" : 760,
+        "x" : 0,
+        "y" : 32
+      },
+      "settings_window" : {
+        "height" : 552,
+        "title" : "通知",
+        "width" : 760,
+        "windowNumber" : 4705,
+        "x" : 60,
+        "y" : 368
+      },
+      "source" : "app",
+      "spec" : "SPEC §11.4 pending 行（round>1、打回意见）、T16",
+      "target" : "popover"
+    },
+    {
+      "action" : "detail task_012",
+      "appFixture" : {
+        "clients" : [
+          {
+            "kind" : "agent",
+            "name" : "cindy",
+            "state" : "approved"
+          },
+          {
+            "kind" : "agent",
+            "name" : "codex",
+            "state" : "approved"
+          },
+          {
+            "kind" : "source",
+            "name" : "ci-bot",
+            "state" : "pending"
+          }
+        ],
+        "connection" : "connected",
+        "detail" : "task_012",
+        "items" : [
+          {
+            "id" : "task_010",
+            "state" : "awaiting_review",
+            "title" : "入职指南已生成，等待你验收"
+          },
+          {
+            "id" : "task_011",
+            "state" : "waiting_input",
+            "title" : "登录流程修复需要确认方案"
+          },
+          {
+            "id" : "task_012",
+            "state" : "pending",
+            "title" : "整理供应商报价确认"
+          },
+          {
+            "id" : "task_013",
+            "state" : "pending",
+            "title" : "上线检查清单需要补回滚步骤"
+          },
+          {
+            "id" : "task_014",
+            "state" : "in_progress",
+            "title" : "汇总飞书产品群的新消息"
+          },
+          {
+            "id" : "task_015",
+            "state" : "snoozed",
+            "title" : "周报草稿"
+          },
+          {
+            "id" : "task_016",
+            "state" : "todo",
+            "title" : "确认下周评审议程"
+          }
+        ],
+        "routes" : 3,
+        "sources" : 3
+      },
+      "commit" : "09d01b80f07af761d22490224c2311bb1764502c",
+      "contentCapture" : {
+        "file" : "popover-detail-third-party-unassigned.popover.png",
+        "height" : 424,
+        "rect" : {
+          "height" : 424,
+          "width" : 372,
+          "x" : 13,
+          "y" : 13
+        },
+        "scale" : 1,
+        "width" : 372
+      },
+      "fixture" : "thirdParty",
+      "pid" : 93729,
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "popover_window" : {
+        "height" : 450,
+        "title" : "",
+        "width" : 398,
+        "windowNumber" : 4704,
+        "x" : 1481,
+        "y" : 54
+      },
+      "scale" : 1,
+      "scene" : "popover-detail-third-party-unassigned",
+      "screen" : {
+        "height" : 1080,
+        "width" : 1920
+      },
+      "scrolledToTop" : true,
+      "selfCapture" : {
+        "file" : "app-raw\/popover-detail-third-party-unassigned.popover.png",
+        "height" : 450,
+        "method" : "CGWindowListCreateImage(.optionIncludingWindow, .boundsIgnoreFraming)",
+        "width" : 398,
+        "windowNumber" : 4704
+      },
+      "settings_content" : {
+        "height" : 552,
+        "width" : 760,
+        "x" : 0,
+        "y" : 0
+      },
+      "settings_layout" : {
+        "height" : 520,
+        "width" : 760,
+        "x" : 0,
+        "y" : 32
+      },
+      "settings_window" : {
+        "height" : 552,
+        "title" : "通知",
+        "width" : 760,
+        "windowNumber" : 4705,
+        "x" : 60,
+        "y" : 368
+      },
+      "source" : "app",
+      "spec" : "SPEC §11.4 pending 行（领取规则）、I-11、D-38",
+      "target" : "popover"
+    },
+    {
+      "action" : "detail task_017",
+      "appFixture" : {
+        "clients" : [
+          {
+            "kind" : "agent",
+            "name" : "cindy",
+            "state" : "approved"
+          },
+          {
+            "kind" : "agent",
+            "name" : "codex",
+            "state" : "approved"
+          },
+          {
+            "kind" : "source",
+            "name" : "ci-bot",
+            "state" : "pending"
+          }
+        ],
+        "connection" : "connected",
+        "detail" : "task_017",
+        "items" : [
+          {
+            "id" : "task_010",
+            "state" : "awaiting_review",
+            "title" : "入职指南已生成，等待你验收"
+          },
+          {
+            "id" : "task_011",
+            "state" : "waiting_input",
+            "title" : "登录流程修复需要确认方案"
+          },
+          {
+            "id" : "task_012",
+            "state" : "pending",
+            "title" : "整理供应商报价确认"
+          },
+          {
+            "id" : "task_013",
+            "state" : "pending",
+            "title" : "上线检查清单需要补回滚步骤"
+          },
+          {
+            "id" : "task_014",
+            "state" : "in_progress",
+            "title" : "汇总飞书产品群的新消息"
+          },
+          {
+            "id" : "task_015",
+            "state" : "snoozed",
+            "title" : "周报草稿"
+          },
+          {
+            "id" : "task_016",
+            "state" : "todo",
+            "title" : "确认下周评审议程"
+          },
+          {
+            "id" : "task_017",
+            "state" : "awaiting_review",
+            "title" : "入职指南已生成，等待你验收"
+          }
+        ],
+        "routes" : 3,
+        "sources" : 3
+      },
+      "commit" : "09d01b80f07af761d22490224c2311bb1764502c",
+      "contentCapture" : {
+        "file" : "popover-detail-artifact-missing.popover.png",
+        "height" : 424,
+        "rect" : {
+          "height" : 424,
+          "width" : 372,
+          "x" : 13,
+          "y" : 13
+        },
+        "scale" : 1,
+        "width" : 372
+      },
+      "fixture" : "artifactMissing",
+      "pid" : 93729,
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "popover_window" : {
+        "height" : 450,
+        "title" : "",
+        "width" : 398,
+        "windowNumber" : 4704,
+        "x" : 1481,
+        "y" : 54
+      },
+      "scale" : 1,
+      "scene" : "popover-detail-artifact-missing",
+      "screen" : {
+        "height" : 1080,
+        "width" : 1920
+      },
+      "scrolledToTop" : true,
+      "selfCapture" : {
+        "file" : "app-raw\/popover-detail-artifact-missing.popover.png",
+        "height" : 450,
+        "method" : "CGWindowListCreateImage(.optionIncludingWindow, .boundsIgnoreFraming)",
+        "width" : 398,
+        "windowNumber" : 4704
+      },
+      "settings_content" : {
+        "height" : 552,
+        "width" : 760,
+        "x" : 0,
+        "y" : 0
+      },
+      "settings_layout" : {
+        "height" : 520,
+        "width" : 760,
+        "x" : 0,
+        "y" : 32
+      },
+      "settings_window" : {
+        "height" : 552,
+        "title" : "通知",
+        "width" : 760,
+        "windowNumber" : 4705,
+        "x" : 60,
+        "y" : 368
+      },
+      "source" : "app",
+      "spec" : "SPEC §11.4 成果、F14",
+      "target" : "popover"
+    },
+    {
+      "action" : "list",
+      "appFixture" : {
+        "clients" : [
+          {
+            "kind" : "agent",
+            "name" : "cindy",
+            "state" : "approved"
+          },
+          {
+            "kind" : "agent",
+            "name" : "codex",
+            "state" : "approved"
+          },
+          {
+            "kind" : "source",
+            "name" : "ci-bot",
+            "state" : "pending"
+          }
+        ],
+        "connection" : "notRunning",
+        "items" : [
+          {
+            "id" : "task_010",
+            "state" : "awaiting_review",
+            "title" : "入职指南已生成，等待你验收"
+          },
+          {
+            "id" : "task_011",
+            "state" : "waiting_input",
+            "title" : "登录流程修复需要确认方案"
+          },
+          {
+            "id" : "task_012",
+            "state" : "pending",
+            "title" : "整理供应商报价确认"
+          },
+          {
+            "id" : "task_013",
+            "state" : "pending",
+            "title" : "上线检查清单需要补回滚步骤"
+          },
+          {
+            "id" : "task_014",
+            "state" : "in_progress",
+            "title" : "汇总飞书产品群的新消息"
+          },
+          {
+            "id" : "task_015",
+            "state" : "snoozed",
+            "title" : "周报草稿"
+          },
+          {
+            "id" : "task_016",
+            "state" : "todo",
+            "title" : "确认下周评审议程"
+          }
+        ],
+        "routes" : 3,
+        "sources" : 3
+      },
+      "commit" : "09d01b80f07af761d22490224c2311bb1764502c",
+      "contentCapture" : {
+        "file" : "popover-list-connection-not-running.popover.png",
+        "height" : 424,
+        "rect" : {
+          "height" : 424,
+          "width" : 372,
+          "x" : 13,
+          "y" : 13
+        },
+        "scale" : 1,
+        "width" : 372
+      },
+      "fixture" : "base",
+      "pid" : 93729,
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "popover_window" : {
+        "height" : 450,
+        "title" : "",
+        "width" : 398,
+        "windowNumber" : 4704,
+        "x" : 1481,
+        "y" : 54
+      },
+      "scale" : 1,
+      "scene" : "popover-list-connection-not-running",
+      "screen" : {
+        "height" : 1080,
+        "width" : 1920
+      },
+      "selfCapture" : {
+        "file" : "app-raw\/popover-list-connection-not-running.popover.png",
+        "height" : 450,
+        "method" : "CGWindowListCreateImage(.optionIncludingWindow, .boundsIgnoreFraming)",
+        "width" : 398,
+        "windowNumber" : 4704
+      },
+      "settings_content" : {
+        "height" : 552,
+        "width" : 760,
+        "x" : 0,
+        "y" : 0
+      },
+      "settings_layout" : {
+        "height" : 520,
+        "width" : 760,
+        "x" : 0,
+        "y" : 32
+      },
+      "settings_window" : {
+        "height" : 552,
+        "title" : "通知",
+        "width" : 760,
+        "windowNumber" : 4705,
+        "x" : 60,
+        "y" : 368
+      },
+      "source" : "app",
+      "spec" : "SPEC §11.2「连不上服务时」",
+      "target" : "popover"
+    },
+    {
+      "action" : "settings.select(.agents) + selectAgent(cindy)",
+      "agentSelected" : false,
+      "appFixture" : {
+        "clients" : [
+          {
+            "kind" : "agent",
+            "name" : "cindy",
+            "state" : "approved"
+          },
+          {
+            "kind" : "agent",
+            "name" : "codex",
+            "state" : "approved"
+          },
+          {
+            "kind" : "source",
+            "name" : "ci-bot",
+            "state" : "pending"
+          }
+        ],
+        "connection" : "connected",
+        "items" : [
+          {
+            "id" : "task_010",
+            "state" : "awaiting_review",
+            "title" : "入职指南已生成，等待你验收"
+          },
+          {
+            "id" : "task_011",
+            "state" : "waiting_input",
+            "title" : "登录流程修复需要确认方案"
+          },
+          {
+            "id" : "task_012",
+            "state" : "pending",
+            "title" : "整理供应商报价确认"
+          },
+          {
+            "id" : "task_013",
+            "state" : "pending",
+            "title" : "上线检查清单需要补回滚步骤"
+          },
+          {
+            "id" : "task_014",
+            "state" : "in_progress",
+            "title" : "汇总飞书产品群的新消息"
+          },
+          {
+            "id" : "task_015",
+            "state" : "snoozed",
+            "title" : "周报草稿"
+          },
+          {
+            "id" : "task_016",
+            "state" : "todo",
+            "title" : "确认下周评审议程"
+          }
+        ],
+        "routes" : 3,
+        "sources" : 3
+      },
+      "axTree" : {
+        "agentSelected" : false,
+        "file" : "ax-tree.txt",
+        "lines" : 1,
+        "note" : "没找到可按的头像；这是进程内 AX 树的全部内容",
+        "written" : true
+      },
+      "commit" : "09d01b80f07af761d22490224c2311bb1764502c",
+      "contentCapture" : {
+        "file" : "settings-agents-routing.settings.png",
+        "height" : 520,
+        "rect" : {
+          "height" : 520,
+          "width" : 760,
+          "x" : 0,
+          "y" : 32
+        },
+        "scale" : 1,
+        "width" : 760
+      },
+      "fixture" : "base",
+      "pid" : 93729,
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "popover_window" : {
+        "height" : 450,
+        "title" : "",
+        "width" : 398,
+        "windowNumber" : 4704,
+        "x" : 1481,
+        "y" : 54
+      },
+      "scale" : 1,
+      "scene" : "settings-agents-routing",
+      "screen" : {
+        "height" : 1080,
+        "width" : 1920
+      },
+      "selectionStatus" : "NOT_RUN",
+      "selfCapture" : {
+        "file" : "app-raw\/settings-agents-routing.settings.png",
+        "height" : 552,
+        "method" : "CGWindowListCreateImage(.optionIncludingWindow, .boundsIgnoreFraming)",
+        "width" : 760,
+        "windowNumber" : 4705
+      },
+      "settings_content" : {
+        "height" : 552,
+        "width" : 760,
+        "x" : 0,
+        "y" : 0
+      },
+      "settings_layout" : {
+        "height" : 520,
+        "width" : 760,
+        "x" : 0,
+        "y" : 32
+      },
+      "settings_window" : {
+        "height" : 552,
+        "title" : "智能体接入",
+        "width" : 760,
+        "windowNumber" : 4705,
+        "x" : 60,
+        "y" : 368
+      },
+      "source" : "app",
+      "spec" : "SPEC §10 路由图、§11.9",
+      "target" : "settings"
+    }
+  ],
+  "schema" : "loopback-ui-harness\/scenes\/1",
+  "screen" : {
+    "height" : 1080,
+    "width" : 1920
+  },
+  "selfCapture" : true,
+  "settingsSize" : {
+    "height" : 520,
+    "width" : 760
+  },
+  "source" : "app"
+}

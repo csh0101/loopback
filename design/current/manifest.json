@@ -1,0 +1,236 @@
+{
+  "schema": "loopback.design.manifest/1",
+  "sourceCommit": "09d01b80f07af761d22490224c2311bb1764502c",
+  "sourceBranch": "cindy/design-current-v1",
+  "prototypeReference": {
+    "path": "index.html",
+    "role": "historical-visual-and-interaction-reference-only",
+    "viewports": {
+      "popover": {
+        "width": 372,
+        "height": 424
+      },
+      "settings": {
+        "width": 720,
+        "height": 520,
+        "sidebarWidth": 188
+      }
+    }
+  },
+  "productionViewports": {
+    "popover": {
+      "width": 372,
+      "height": 424
+    },
+    "settings": {
+      "width": 760,
+      "height": 520,
+      "sidebarWidth": 168
+    }
+  },
+  "scenes": [
+    "popover-list",
+    "popover-detail-awaiting-review",
+    "popover-sheet-snooze",
+    "settings-connectors",
+    "settings-agents",
+    "settings-notifications",
+    "popover-list-executor-offline",
+    "popover-detail-rework",
+    "popover-detail-third-party-unassigned",
+    "popover-detail-artifact-missing",
+    "popover-list-connection-not-running",
+    "settings-agents-routing"
+  ],
+  "components": [
+    {
+      "id": "popover-shell",
+      "html": "index.html",
+      "javascript": "js/app.js",
+      "sources": [
+        "app/Sources/LoopbackApp/Popover/PopoverRootView.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverListView.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverDetail.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverSheetViews.swift",
+        "app/Sources/LoopbackApp/Popover/PopoverTheme.swift"
+      ],
+      "scenes": [
+        "popover-list",
+        "popover-detail-awaiting-review",
+        "popover-sheet-snooze",
+        "popover-list-executor-offline",
+        "popover-detail-rework",
+        "popover-detail-third-party-unassigned",
+        "popover-detail-artifact-missing",
+        "popover-list-connection-not-running"
+      ]
+    },
+    {
+      "id": "settings-shell",
+      "html": "index.html",
+      "javascript": "js/app.js",
+      "sources": [
+        "app/Sources/LoopbackApp/Shell/SettingsWindowController.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsRootView.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsTheme.swift"
+      ],
+      "scenes": [
+        "settings-connectors",
+        "settings-agents",
+        "settings-notifications",
+        "settings-agents-routing"
+      ]
+    },
+    {
+      "id": "settings-connectors",
+      "sources": [
+        "app/Sources/LoopbackApp/Settings/SettingsConnectors.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsConnectorsView.swift"
+      ],
+      "scenes": [
+        "settings-connectors"
+      ]
+    },
+    {
+      "id": "settings-agents",
+      "sources": [
+        "app/Sources/LoopbackApp/Settings/SettingsAgentsView.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsRoutes.swift"
+      ],
+      "scenes": [
+        "settings-agents"
+      ]
+    },
+    {
+      "id": "settings-notifications",
+      "sources": [
+        "app/Sources/LoopbackApp/Settings/SettingsPages.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsPagesView.swift"
+      ],
+      "scenes": [
+        "settings-notifications"
+      ]
+    },
+    {
+      "id": "settings-agents-routing",
+      "sources": [
+        "app/Sources/LoopbackApp/Settings/SettingsRouteGraphView.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsRoutes.swift"
+      ],
+      "scenes": [
+        "settings-agents-routing"
+      ]
+    }
+  ],
+  "tokens": {
+    "json": "tokens.json",
+    "css": "tokens.css",
+    "buildCommand": "python3 design/current/tools/build_tokens.py",
+    "source": "SwiftUI palette, metrics, glass surfaces and literal hard-coded values; index.html is reference only",
+    "validation": "scripts/validate-design-current.py checks source lines, JSON/CSS values and component var() references"
+  },
+  "states": {
+    "json": "states/index.json",
+    "browserModule": "states/index.js",
+    "fixturePolicy": "synthetic only; no real credentials, leases, user content or running-service state"
+  },
+  "validation": {
+    "entry": "scripts/validate-design-current.py",
+    "scope": [
+      "token-drift",
+      "scene-and-manifest",
+      "fixture-semantics",
+      "html-structure",
+      "node-render",
+      "change-package-format"
+    ],
+    "doesNotRun": [
+      "GUI",
+      "screenshots",
+      "full Swift build",
+      "shared scripts/check.sh"
+    ]
+  },
+  "evidence": {
+    "status": "AVAILABLE_PRE_FIX",
+    "owner": "Worker B",
+    "outputRoot": "dist/design-current-v1",
+    "manifest": "dist/design-current-v1/evidence/09d01b8/manifest.json",
+    "coverage": "dist/design-current-v1/evidence/09d01b8/coverage.md",
+    "visualAlignment": "FAIL",
+    "notes": "12/12 App, cua and HTML current captures exist before the required HTML fixes. Visual alignment failed; Worker B must recapture after these changes. No PNG or metrics are stored under design/current."
+  },
+  "coverage": {
+    "requiredScenes": 12,
+    "definedScenes": 12,
+    "evidenceScenes": 12,
+    "status": "EVIDENCE_AVAILABLE_VISUAL_FIXES_PENDING",
+    "visualAlignment": "FAIL"
+  },
+  "changePackages": {
+    "directory": "design/current/changes",
+    "format": "design/current/changes/README.md",
+    "requiredSections": [
+      "改了什么",
+      "token 变更",
+      "交互或文案变更",
+      "验收标准"
+    ],
+    "patchTarget": "design/current/tokens.json",
+    "reference": "docs/contracts/amendments.md"
+  },
+  "knownDifferences": [
+    {
+      "id": "sidebar-selection",
+      "status": "open",
+      "note": "App uses palette.selection (18% accent); old prototype uses solid accent. Decide before alignment; do not silently copy either side."
+    },
+    {
+      "id": "material",
+      "status": "open",
+      "note": "SwiftUI ultraThinMaterial and Chromium backdrop-filter do not produce identical composite pixels."
+    },
+    {
+      "id": "titlebar",
+      "status": "open",
+      "note": "App uses the system titlebar; prototype draws a custom titlebar and traffic lights."
+    },
+    {
+      "id": "font-rasterization",
+      "status": "open",
+      "note": "AppKit and Chromium font rasterization differ."
+    },
+    {
+      "id": "settings-width",
+      "status": "intentional",
+      "note": "Production content is 760×520 with a 168px sidebar; the historical comparison uses 720×520 and 188px."
+    },
+    {
+      "id": "quick-record",
+      "status": "intentional",
+      "note": "Current design allows 120 characters, approved agents and chips above four targets; the prototype uses 40 characters and fixed options."
+    },
+    {
+      "id": "claim-to-assign",
+      "status": "intentional",
+      "note": "Pending quick action is assign, not the prototype's claim action."
+    },
+    {
+      "id": "test-item",
+      "status": "intentional",
+      "note": "Routing test computes eligibility only and does not create an item."
+    }
+  ],
+  "fixtureBoundary": {
+    "app": {
+      "owner": "Worker B",
+      "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift"
+    },
+    "html": {
+      "owner": "Worker A",
+      "file": "states/index.json"
+    },
+    "contentAligned": false,
+    "consequence": "App and HTML use independent synthetic fixtures. Comparisons cover layout and component shape only, not titles, IDs, sources or counts."
+  }
+}

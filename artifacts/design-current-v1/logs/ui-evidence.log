@@ -1,0 +1,41 @@
+# ui-evidence 2026-12-03T15:58:51Z commit=09d01b80f07af761d22490224c2311bb1764502c out=/Users/d-robotics/Projects/loopback/.cindy-worktrees/design-current-v1/dist/design-current-v1/evidence/09d01b8 host=d-roboticsdeMac-Mini-3.local macos=27.0.1
+# display: Resolution: 1920 x 1080 (1080p FHD - Full High Definition)
+==> swift build --build-tests (build-path=/Users/d-robotics/Projects/loopback/.cindy-worktrees/design-current-v1/dist/design-current-v1/.build; -load-plugin-library TestingMacros)
+ok: build 2s
+==> UISnapshotHarness self-capture (scenes=popover-list,popover-detail-awaiting-review,popover-sheet-snooze,settings-connectors,settings-agents,settings-notifications,popover-list-executor-offline,popover-detail-rework,popover-detail-third-party-unassigned,popover-detail-artifact-missing,popover-list-connection-not-running,settings-agents-routing)
+ok: harness 22s  ✔ Test run with 1 test in 1 suite passed after 21.890 seconds.
+ok: content pngs 12
+==> cua-driver cross-capture (session=lb-design-v1-fix3-em5, scenes=popover-list,popover-detail-awaiting-review,popover-sheet-snooze,settings-connectors,settings-agents,settings-notifications,popover-list-executor-offline,popover-detail-rework,popover-detail-third-party-unassigned,popover-detail-artifact-missing,popover-list-connection-not-running,settings-agents-routing)
+ok: cua session ended
+ok: cua-capture 12 png
+==> prototype-shots.sh (current + prototype)
+
+==> compare (App | HTML current | 旧原型) + pixel diff
+ok: compare 13 张，diff 12 份
+==> validate + manifest + coverage
+coverage: App 12/12 PASS；HTML current 12/12；旧原型 7 PASS + 5 NOT_RUN；尺寸不符 0；视觉对齐未判定 12
+# done 2026-12-03T16:05:28Z
+# ui-evidence 2026-12-03T16:08:20Z commit=09d01b80f07af761d22490224c2311bb1764502c out=/Users/d-robotics/Projects/loopback/.cindy-worktrees/design-current-v1/dist/design-current-v1/evidence/09d01b8 host=d-roboticsdeMac-Mini-3.local macos=27.0.1
+# display: Resolution: 1920 x 1080 (1080p FHD - Full High Definition)
+==> compare-only：跳过 build / harness / cua / html，只做对照图和 manifest
+==> compare (App | HTML current | 旧原型) + pixel diff
+ok: compare 13 张，diff 12 份
+==> validate + manifest + coverage
+coverage: App 12/12 PASS；HTML current 12/12；旧原型 7 PASS + 5 NOT_RUN；尺寸不符 0；视觉对齐未判定 12
+# done 2026-12-03T16:08:22Z
+# ui-evidence 2026-12-03T16:08:47Z commit=09d01b80f07af761d22490224c2311bb1764502c out=/Users/d-robotics/Projects/loopback/.cindy-worktrees/design-current-v1/dist/design-current-v1/evidence/09d01b8 host=d-roboticsdeMac-Mini-3.local macos=27.0.1
+# display: Resolution: 1920 x 1080 (1080p FHD - Full High Definition)
+==> compare-only：跳过 build / harness / cua / html，只做对照图和 manifest
+==> compare (App | HTML current | 旧原型) + pixel diff
+ok: compare 13 张，diff 12 份
+==> validate + manifest + coverage
+coverage: App 12/12 PASS；HTML current 12/12；旧原型 7 PASS + 5 NOT_RUN；尺寸不符 0；视觉对齐未判定 12
+# done 2026-12-03T16:08:49Z
+# ui-evidence 2026-12-03T16:08:58Z commit=09d01b80f07af761d22490224c2311bb1764502c out=/Users/d-robotics/Projects/loopback/.cindy-worktrees/design-current-v1/dist/design-current-v1/evidence/09d01b8 host=d-roboticsdeMac-Mini-3.local macos=27.0.1
+# display: Resolution: 1920 x 1080 (1080p FHD - Full High Definition)
+==> compare-only：跳过 build / harness / cua / html，只做对照图和 manifest
+==> compare (App | HTML current | 旧原型) + pixel diff
+ok: compare 13 张，diff 12 份
+==> validate + manifest + coverage
+coverage: App 12/12 PASS；HTML current 12/12；旧原型 7 PASS + 5 NOT_RUN；尺寸不符 0；视觉对齐未判定 12
+# done 2026-12-03T16:09:00Z

@@ -1,0 +1,1 @@
+372x424 meanAbsDiff R=21.05 G=2.90 B=4.32  pixelsWithDelta>24=14.00%

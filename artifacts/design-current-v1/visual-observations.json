@@ -1,0 +1,46 @@
+{
+  "schema": "loopback-design-current/visual-observations/1",
+  "reviewer": "Worker B (em5lthmmecbnclbzlweevcke)",
+  "method": "逐张用图像查看 compare/<scene>.png（自截 | HTML current | 旧原型），只判断布局与可读性；routing/notifications 另用 ego-browser 读 DOM 几何与 computed style 实测。不做像素级判定。",
+  "viewedAt": "2026-12-03T16:06–16:14Z",
+  "designCurrentHash": "721344c75240a1fd",
+  "commit": "09d01b8",
+  "round": "A 二次修复后重截（路由数值 fallback + getBoundingClientRect 重算；开关胶囊；third-party 滚到底）",
+  "measurements": {
+    "settings-agents-routing": {
+      "method": "ego-browser 打开 design/current/index.html?scene=settings-agents-routing，等 700ms，读 .route-wires svg 的 viewBox、每条 path 的 getBBox/getTotalLength/getPointAtLength，与端口元素中心换算到 user units 比较",
+      "viewBox": "0 0 544 160", "geometry": "dom-rect-pixels", "pathCount": 3,
+      "paths": [
+        {"d": "M 217 60 C 257 60, 287 60, 327 60", "bbox": [110, 0], "totalLength": 110, "start": [217, 60], "end": [327, 60], "class": "route-wire", "startNearestPort": "从 手动记录 拉线，到智能体（distance 0.0）", "endNearestPort": "从来源拉线到 Cindy（distance 0.0）"},
+        {"d": "M 217 100 C 257 100, 287 60, 327 60", "bbox": [110, 40], "totalLength": 118.5, "start": [217, 100], "end": [327, 60], "class": "route-wire highlighted", "startNearestPort": "从 飞书 拉线，到智能体（distance 0.0）", "endNearestPort": "从来源拉线到 Cindy（distance 0.0）"},
+        {"d": "M 217 140 C 257 140, 287 100, 327 100", "bbox": [110, 40], "totalLength": 118.5, "start": [217, 140], "end": [327, 100], "class": "route-wire", "startNearestPort": "从 CI 机器人 拉线，到智能体（distance 0.0）", "endNearestPort": "从来源拉线到 Codex（distance 0.0）"}
+      ],
+      "allEndpointsOnPortCentres": true, "allInsideViewBox": true, "visibleInImage": true, "outOfBounds": false
+    },
+    "settings-notifications": {
+      "method": "ego-browser 读每个 .switch 的 input.checked/disabled、.switch-track/.switch-thumb 尺寸、computed background/transform/opacity",
+      "switchCount": 8, "allPillTrackAndThumb": true, "trackSize": [38, 22], "thumbSize": [18, 18], "borderRadius": "11px",
+      "on": {"count": 6, "trackBg": "rgb(0, 113, 227)", "thumbTransform": "translateX(16px)", "thumbLeftInSwitch": 18},
+      "off": {"rows": ["合并完成摘要"], "trackBg": "rgba(255, 255, 255, 0.2)", "thumbTransform": "none", "thumbLeftInSwitch": 2, "disabled": false},
+      "disabled": {"rows": ["等待的人回复时通知"], "trackBg": "rgba(255, 255, 255, 0.2)", "thumbTransform": "none", "thumbLeftInSwitch": 2, "disabled": true, "note": "图里整条开关比普通关态更暗；.switch 自身 opacity 为 1，变暗来自别处（行级样式），与 App 的禁用态观感一致"}
+    }
+  },
+  "scenes": {
+    "popover-list": {"layoutReadability": "FIXED", "observed": "工具栏只剩图标，三按钮文字不叠；底栏只剩归档图标，不裁切。四组列表可读，无重叠。与上一轮一致，本轮复核无回归。", "remaining": "fixture 不同（HTML 每组 1 件 vs App 3/2/1/1）；行内直接显示「完成 稍后」「指派」而 App 悬停才出现（形态差异）；右下红光晕比 App 更饱和。"},
+    "popover-detail-awaiting-review": {"layoutReadability": "FIXED", "observed": "「飞书 · 产品群」与「查看原始消息」有间距；「打回修改 / 标记完成」在 424px 视口内可见；底栏不裁切。无回归。", "remaining": "fixture 不同（onboarding-plan.html vs checklist.md）；HTML 多一层「‹ 回环 事项详情」导航行（形态差异）。"},
+    "popover-sheet-snooze": {"layoutReadability": "FIXED", "observed": "面板不透出背后文字；× 关闭；三项（10 分钟后 / 1 小时后 / 明天）与 App 一致；底栏不露半截。无回归。", "remaining": "选项时间是 fixture 静态值（22:11），App 是真实计算（00:08）；HTML 面板背后没有 App 那层遮罩变暗（材质差异）。"},
+    "settings-connectors": {"layoutReadability": "OK", "observed": "布局一致、无重叠；搜索框、筛选 chips、已连接/即将支持分组可读。无回归。", "remaining": "fixture：已连接 3 vs App 4；多一个「可添加 0」空态；「管理」是文字链不是描边按钮（形态差异）。"},
+    "settings-agents": {"layoutReadability": "FIXED", "observed": "待批准、事件路由、Cindy 详情条、本地任务服务、接入 Skill 五个区块纵向排列，不重叠、无溢出。本轮这页的路由图也画出 2 条连线（该 fixture 2 条路由），「本地任务服务」开关改为蓝色胶囊。", "remaining": "HTML 默认显示 Cindy 详情条（App 要选中才出现）；「同意」是蓝底实心（App 是描边）；多一个页标题「智能体接入」和「智能体 2」计数（形态差异）。"},
+    "settings-notifications": {"layoutReadability": "FIXED", "observed": "两张卡不叠、标题不重印。开关形态已全部对齐：8 个都是 38×22 胶囊 track + 18×18 thumb——开 = 蓝底 thumb 右移 16px（6 个）；关（合并完成摘要）= 灰底 thumb 在左；禁用（等待的人回复时通知）= 与关同形且 input.disabled=true，图里明显更暗。实测见 measurements。", "remaining": "免打扰时间是纯文本框，App 带步进器（形态差异）；HTML 多一个页标题「通知」。"},
+    "popover-list-executor-offline": {"layoutReadability": "OK", "observed": "「执行者离线 · 任务已保留」、展开步骤当前步空心、进度条、「正在核对第 2 项」都可见，语义与 App 一致。无回归。", "remaining": "fixture：HTML 多「需要你 0」空态和一条返工行；HTML 没有「查看详情」链接。"},
+    "popover-detail-rework": {"layoutReadability": "FIXED", "observed": "与 App 一样滚到底：打回意见「补上回滚步骤」、上一轮成果 checklist.md、时间线（领取 → 提交 → 打回）、「我自己处理 / 指派给…」都可见；状态文案「等待 Cindy 返工（第 2 轮）」。无回归。", "remaining": "「轮次 第 2 轮」在视口上方被滚过（App 的滚动位置能看到轮次）；HTML 没有缺文件的 deploy.sh（fixture 差异）。"},
+    "popover-detail-third-party-unassigned": {"layoutReadability": "FIXED", "observed": "与 App 一样滚到底：领取规则「这条来自第三方，需要你指派后才会交给智能体。」两行完整可见、不再被底边裁切；执行者「尚未指派」、时间线、复制领取命令、不需要处理、「我自己处理 / 指派给…」都可见。状态行「等待你指派」（I-11）。", "remaining": "fixture：标题、来源（飞书 · 供应商群 vs CI 机器人）、时间不同。"},
+    "popover-detail-artifact-missing": {"layoutReadability": "OK", "observed": "checklist.md 红字「成果文件缺失」加「成果文件缺失，无法打开」提示；「打回修改 / 标记完成」可见。无回归。", "remaining": "fixture：HTML 缺的是 checklist.md，App 缺的是 deploy.sh；App 行内有「打开成果 / 回复来源 / 稍后」，HTML 在视口内没有。"},
+    "popover-list-connection-not-running": {"layoutReadability": "FIXED", "observed": "横幅「本地任务服务未运行 / 启动服务」加置灰的保留列表（stale），与 App 的 0.55 透明度呈现对齐；notRunning 与保留列表同窗口。无回归。", "remaining": "HTML 横幅多一个警告三角；fixture 数量不同。"},
+    "settings-agents-routing": {"layoutReadability": "FIXED", "observed": "上一轮的 FAIL 已修：3 条贝塞尔连线可见——手动记录→Cindy、飞书→Cindy（选中飞书端口，线高亮蓝色）、CI 机器人→Codex；起止落在端口中心（实测 distance 0.0），全部在 viewBox 内，不再越过智能体列或穿过其他行；每条 getBBox 非零、getTotalLength 110 / 118.5 / 118.5。布局可读，飞书端口选中态（蓝色实心）可见。实测见 measurements。", "remaining": "fixture：HTML 3 来源 3 智能体（含 Claude Code）vs App 3 来源 2 智能体。App 侧选中态仍 NOT_RUN（AX 树空）。"}
+  },
+  "summary": {
+    "layoutReadability": {"FIXED": 9, "OK": 3, "FAIL": 0, "PARTIAL": 0},
+    "note": "FIXED/OK 只指布局与可读性（不重叠、不裁切、关键操作可见、状态文案正确、连线落在端口），不是像素级一致；像素级对齐仍 NOT_JUDGED。上一轮唯一 FAIL（路由连线）本轮已修复并实测。"
+  }
+}
