@@ -133,6 +133,18 @@ enum ArtifactAction: Equatable {
     }
 }
 
+/// Where one file of a submission is for the 「成果预览」 sheet (§11.5, §17.5). The buttons a row
+/// shows follow from this, so the entry never promises more than what can actually be opened.
+enum ArtifactAccess: Equatable {
+    /// `items.artifact_path` is in flight.
+    case resolving
+    /// The service gave an absolute path and the file is readable here.
+    case ready(url: URL, openPolicy: OpenPolicy)
+    /// The service has no path (NOT_FOUND: missing, unattached or unreadable), answered with an error,
+    /// or the local file cannot be read. The text is shown next to the file name.
+    case unavailable(String)
+}
+
 enum ArtifactPolicy {
     /// Extensions that are never previewed or opened, whatever the service says (§17.5, AM-011).
     static let revealOnlyExtensions: Set<String> = [
@@ -168,6 +180,9 @@ enum ArtifactPolicy {
 /// NSWorkspace calls behind the artifact buttons, injectable for tests. Nothing here ever executes a file.
 @MainActor
 protocol ArtifactSystem: AnyObject {
+    /// The local file exists, is a regular file and this user can read it (§17.5: never pretend a
+    /// missing or unreadable file could be opened).
+    func isReadable(_ file: URL) -> Bool
     func requiresReveal(_ file: URL) -> Bool
     func openWithDefaultApp(_ file: URL)
     func revealInFinder(_ file: URL)
@@ -175,6 +190,12 @@ protocol ArtifactSystem: AnyObject {
 
 @MainActor
 final class LiveArtifactSystem: ArtifactSystem {
+    func isReadable(_ file: URL) -> Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
+              attributes[.type] as? FileAttributeType == .typeRegular else { return false }
+        return FileManager.default.isReadableFile(atPath: file.path)
+    }
+
     func requiresReveal(_ file: URL) -> Bool {
         guard !ArtifactPolicy.revealOnlyExtensions.contains(file.pathExtension.lowercased()),
               let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),

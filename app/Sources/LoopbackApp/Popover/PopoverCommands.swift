@@ -87,4 +87,21 @@ enum PopoverErrorText {
         if let error = error as? LoopbackClientError { return error.message }
         return "操作未完成"
     }
+
+    /// Why one file of 「成果预览」 cannot be opened (§11.4「成果文件缺失」, §17.5). Shown inline
+    /// next to the file instead of a toast: the row must say what is wrong, not just go quiet.
+    /// The service answers `NOT_FOUND` for a missing, unattached or unreadable file, with the reason in `message`.
+    static func artifactUnavailable(_ error: any Error) -> String {
+        if let error = protocolError(error) {
+            switch error.code {
+            case .notFound: return error.message.isEmpty ? "成果文件不可用" : error.message
+            case .storageUnavailable: return "回环服务处于降级模式，暂时无法打开成果"
+            default: break
+            }
+        }
+        return "无法访问成果文件：\(text(for: error))"
+    }
+
+    /// The service gave a path but the file is not there (moved, deleted) or this user cannot read it.
+    static let artifactUnreadable = "无法读取成果文件：文件缺失或没有访问权限"
 }

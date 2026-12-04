@@ -46,6 +46,9 @@ struct PopoverArchiveView: View {
     }
 }
 
+/// §11.6 one archived item. The row opens the item's detail page (click, Space or Enter), where the
+/// result files can be opened like in any other state; on hover it also offers 「打开成果」 directly
+/// when the item has a submission, next to 「重新打开」.
 struct ArchiveRowView: View {
     let controller: PopoverController
     let row: ArchiveRow
@@ -54,52 +57,73 @@ struct ArchiveRowView: View {
     @Environment(\.popoverPalette) private var palette
     @PopoverState private var hovered = false
 
+    private var rowKey: PopoverFocus { .archiveRow(row.id) }
+    private var reopenKey: PopoverFocus { .control("archive.\(row.id).reopen") }
+    private var artifactsKey: PopoverFocus { .control("archive.\(row.id).artifacts") }
+    /// Trailing room kept free for the hover actions so the title does not re-wrap when they appear.
+    private var reservedTrailing: CGFloat { row.hasResult ? 148 : 78 }
+
     var body: some View {
-        let key = PopoverFocus.archiveRow(row.id)
-        let actionKey = PopoverFocus.control("archive.\(row.id).reopen")
-        let showAction = (hovered || focus.wrappedValue == key || focus.wrappedValue == actionKey) && !controller.isStale
+        let focusInside = [rowKey, reopenKey, artifactsKey].contains(focus.wrappedValue)
+        let showAction = (hovered || focusInside) && !controller.isStale
         HStack(alignment: .top, spacing: 0) {
             Image(systemName: "checkmark")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(palette.successText)
                 .frame(width: 24, alignment: .center)
                 .padding(.top, 3)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: row.title)
-                    .font(.system(size: PopoverMetrics.textMD, weight: .semibold))
-                    .foregroundStyle(palette.fg)
-                    .lineLimit(2)
-                Text(verbatim: row.meta)
-                    .font(.system(size: PopoverMetrics.textXS))
-                    .foregroundStyle(palette.muted)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            if showAction {
-                PopoverControl(focusKey: actionKey, focus: focus, accessibilityLabel: "重新打开：\(row.title)") {
-                    Task { await controller.reopen(row.id) }
-                } label: { state in
-                    Text(verbatim: "重新打开")
-                        .font(.system(size: PopoverMetrics.textSM, weight: .medium))
-                        .foregroundStyle(palette.accentText)
-                        .padding(.horizontal, 8)
-                        .frame(height: 22)
-                        .background(RoundedRectangle(cornerRadius: PopoverMetrics.radiusSM).fill(state.hovered ? palette.press : .clear))
+            PopoverControl(focusKey: rowKey, focus: focus, accessibilityLabel: "\(row.title)，\(row.meta)",
+                           cornerRadius: 12, insetRing: true) {
+                controller.openDetail(row.id, fromArchive: true)
+            } label: { _ in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: row.title)
+                        .font(.system(size: PopoverMetrics.textMD, weight: .semibold))
+                        .foregroundStyle(palette.fg)
+                        .lineLimit(2)
+                    Text(verbatim: row.meta)
+                        .font(.system(size: PopoverMetrics.textXS))
+                        .foregroundStyle(palette.muted)
+                        .lineLimit(1)
                 }
-                .disabled(controller.isBusy(row.id))
+                .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+                .padding(.trailing, reservedTrailing)
+                .padding(.vertical, 9)
             }
+            .accessibilityHint(Text(verbatim: "查看详情"))
         }
         .padding(EdgeInsets(top: 9, leading: 0, bottom: 9, trailing: 8))
         .frame(minHeight: 60)
+        .overlay(alignment: .topTrailing) {
+            if showAction {
+                HStack(spacing: 2) {
+                    if row.hasResult {
+                        rowAction("打开成果", key: artifactsKey) { controller.openArchiveArtifacts(row.id) }
+                    }
+                    rowAction("重新打开", key: reopenKey) { Task { await controller.reopen(row.id) } }
+                }
+                .padding(.top, 9)
+                .padding(.trailing, 8)
+            }
+        }
         .background(RoundedRectangle(cornerRadius: 12).fill(hovered ? palette.hover : .clear))
         .overlay(alignment: .top) {
             if showsSeparator { Rectangle().fill(palette.sep).frame(height: 0.5).padding(.leading, 18).padding(.trailing, 10) }
         }
-        .focusable()
-        .focused(focus, equals: key)
         .onHover { hovered = $0 }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(verbatim: "\(row.title)，\(row.meta)"))
+    }
+
+    private func rowAction(_ title: String, key: PopoverFocus, action: @escaping () -> Void) -> some View {
+        PopoverControl(focusKey: key, focus: focus, accessibilityLabel: "\(title)：\(row.title)", action: action) { state in
+            Text(verbatim: title)
+                .font(.system(size: PopoverMetrics.textSM, weight: .medium))
+                .foregroundStyle(palette.accentText)
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(RoundedRectangle(cornerRadius: PopoverMetrics.radiusSM).fill(state.hovered ? palette.press : .clear))
+        }
+        .disabled(controller.isBusy(row.id))
     }
 }
 
@@ -460,7 +484,9 @@ struct ReplySourceSheet: View {
     }
 }
 
-/// 「成果预览」 (§11.5, §17.5): latest submission, files, Quick Look for `preview` files only.
+/// 「成果预览」 (§11.5, §17.5): the latest submission, its files, Quick Look for `preview` files only.
+/// Reachable from every state that has a submission (§11.4) and from the archive (§11.6); opening a
+/// file changes nothing about the item.
 struct ArtifactsSheet: View {
     let controller: PopoverController
     let itemID: ItemID
@@ -468,20 +494,29 @@ struct ArtifactsSheet: View {
     @Environment(\.popoverPalette) private var palette
 
     var body: some View {
-        let item = controller.item(itemID)
-        let submission = item?.submissions.first
+        let item = controller.knownItem(itemID)
+        let submission = item.flatMap(PopoverDetailBuilder.latestSubmission)
         let reviewing = item?.state == .awaitingReview
         let agent = (item?.holder ?? item?.executor)?.displayName ?? "智能体"
         PopoverSheetContainer(title: "成果预览", focus: focus, close: controller.dismissSheet) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if let submission {
+                        if let note = Self.roundNote(submission, item: item) {
+                            Text(verbatim: note)
+                                .font(.system(size: PopoverMetrics.textXS))
+                                .foregroundStyle(palette.muted)
+                        }
                         Text(verbatim: submission.summary)
                             .font(.system(size: PopoverMetrics.textSM))
                             .foregroundStyle(palette.fg2)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
                         ForEach(submission.artifacts, id: \.id) { meta in artifactRow(meta) }
+                    } else {
+                        Text(verbatim: "还没有成果")
+                            .font(.system(size: PopoverMetrics.textSM))
+                            .foregroundStyle(palette.muted)
                     }
                     if let selected = submission?.artifacts.first(where: { $0.id == controller.selectedArtifactID }),
                        controller.artifactActions(selected).contains(.quickLook), let url = controller.artifactURL(selected) {
@@ -511,7 +546,17 @@ struct ArtifactsSheet: View {
             }
             .padding(.top, 4)
         }
+        .task(id: itemID) {
+            // Ask where each present file is before offering any button (§17.5); nothing is opened here.
+            await controller.resolveArtifacts(of: controller.knownItem(itemID).flatMap(PopoverDetailBuilder.latestSubmission))
+        }
         .onAppear { focus.wrappedValue = .control("sheet.cancel") }
+    }
+
+    /// During rework the latest submission is the previous round's; say which round the files are from.
+    static func roundNote(_ submission: Submission, item: ItemView?) -> String? {
+        guard let item, item.round > submission.round else { return nil }
+        return "第 \(submission.round) 轮提交的成果，第 \(item.round) 轮尚未提交"
     }
 
     private func artifactRow(_ meta: ArtifactMeta) -> some View {
@@ -526,11 +571,18 @@ struct ArtifactsSheet: View {
                     .background(RoundedRectangle(cornerRadius: 6).fill(selected ? palette.selection : .clear))
             }
             Spacer(minLength: 4)
-            ForEach(controller.artifactActions(meta).filter { $0 != .quickLook }, id: \.label) { action in
-                PopoverButton(title: action.label, kind: .quiet, focusKey: .control("artifact.\(meta.id).\(action.label)"),
-                              focus: focus) { controller.perform(action, on: meta) }
-                    .disabled(controller.artifactURL(meta) == nil)
-                    .onAppear { if controller.artifactURL(meta) == nil { Task { await controller.resolveArtifact(meta) } } }
+            switch controller.artifactAccess[meta.id] {
+            case .unavailable(let reason):
+                // Missing on disk, unattached or unreadable (§11.4, §17.5): say so, offer nothing.
+                Text(verbatim: reason)
+                    .font(.system(size: PopoverMetrics.textXS))
+                    .foregroundStyle(palette.dangerText)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .ready, .resolving, nil:
+                ForEach(controller.artifactActions(meta).filter { $0 != .quickLook }, id: \.label) { action in
+                    PopoverButton(title: action.label, kind: .quiet, focusKey: .control("artifact.\(meta.id).\(action.label)"),
+                                  focus: focus) { controller.perform(action, on: meta) }
+                }
             }
         }
     }

@@ -139,6 +139,7 @@ private final class FakeSystem: PopoverPreferenceStore, ResumeSystem, ArtifactSy
     func openInTerminal(_ file: URL) throws { launches += 1 }
     func scheduleRemoval(_ file: URL, after seconds: TimeInterval) { removal = seconds }
     func open(_ url: URL) { Issue.record("unexpected URL") }
+    func isReadable(_ file: URL) -> Bool { false }
     func requiresReveal(_ file: URL) -> Bool { false }
     func openWithDefaultApp(_ file: URL) { Issue.record("unexpected open") }
     func revealInFinder(_ file: URL) { Issue.record("unexpected reveal") }
@@ -183,24 +184,31 @@ struct PopoverTests {
 
     @Test("A-03 每个状态的快捷动作和详情按钮")
     func actions() {
-        typealias Case = (ItemState, [PopoverRow.QuickAction], [DetailAction], DetailAction?, DetailAction?)
+        typealias Case = (ItemState, Bool, [PopoverRow.QuickAction], [DetailAction], DetailAction?, DetailAction?)
+        // 第二项：事项有没有提交。T12 提交必然带一条 Submission，所以等待验收总有「打开成果」；
+        // 其余状态按有没有提交决定（ArtifactAccessTests 覆盖有提交的情形）。
         let cases: [Case] = [
-            (.todo, [.complete,.snooze], [], .snooze,.accept),
-            (.awaitingReview,[.complete,.snooze],[.openArtifacts,.snooze],.reject,.accept),
-            (.waitingInput,[.answer,.snooze],[.release,.dismiss],.snooze,.answer),
-            (.pending,[.assign],[.copyClaimCommand,.dismiss],.takeOver,.assign),
-            (.inProgress,[],[.dismiss],.release,nil),
-            (.alertOpen,[.handle,.snooze],[.goToConnectors],.snooze,.reauthorize),
-            (.waitingOn,[.wake],[],nil,.wake), (.snoozed,[.wake],[],nil,.wake),
-            (.done,[],[],nil,nil), (.resolved,[],[],nil,nil)
+            (.todo, false, [.complete,.snooze], [], .snooze,.accept),
+            (.awaitingReview, true, [.complete,.snooze],[.openArtifacts,.snooze],.reject,.accept),
+            (.awaitingReview, false, [.complete,.snooze],[.snooze],.reject,.accept),
+            (.waitingInput, false, [.answer,.snooze],[.release,.dismiss],.snooze,.answer),
+            (.pending, false, [.assign],[.copyClaimCommand,.dismiss],.takeOver,.assign),
+            (.inProgress, false, [],[.dismiss],.release,nil),
+            (.alertOpen, false, [.handle,.snooze],[.goToConnectors],.snooze,.reauthorize),
+            (.waitingOn, false, [.wake],[],nil,.wake), (.snoozed, false, [.wake],[],nil,.wake),
+            (.done, false, [],[],nil,nil), (.resolved, false, [],[],nil,nil)
         ]
         let ctx = PopoverContext(now: Date(), isStale: true)
-        for (state, quick, inline, secondary, primary) in cases {
-            let item = Fixture.item(id: "x", state: state)
+        for (state, hasResult, quick, inline, secondary, primary) in cases {
+            var item = Fixture.item(id: "x", state: state)
+            if hasResult {
+                let file = ArtifactMeta(id: "a", round: 1, name: "结果.md", size: 12, sha256: "", uti: "net.daringfireball.markdown", openPolicy: .preview, missing: false)
+                item.submissions = [.init(round: 1, summary: "已完成", artifacts: [file], submittedAt: Fixture.now, by: .init(id: "cli_1", name: "cindy", displayName: "cindy", letter: "C", removed: false))]
+            }
             let row = PopoverListBuilder.row(item, context: ctx)
             let detail = PopoverDetailBuilder.detail(item, context: ctx)
             #expect(row.quickActions == quick)
-            #expect(detail.inlineActions == inline)
+            #expect(detail.inlineActions == inline, "\(state)")
             #expect(detail.primary == primary)
             #expect(detail.secondary == secondary)
             #expect(!detail.actionsEnabled)
@@ -240,7 +248,7 @@ struct PopoverTests {
         nav.present(.approveClient("b"))
         #expect(nav.escape(pinned: true) == .closedConfirm)
         #expect(nav.escape(pinned: true) == .closedSheet(returnFocus: .detail(.openArtifacts)))
-        #expect(nav.escape(pinned: true) == .poppedToList(returnFocus: .row("b")))
+        #expect(nav.escape(pinned: true) == .popped(returnFocus: .row("b")))
         #expect(nav.escape(pinned: true) == .ignored)
         #expect(nav.escape(pinned: false) == .closePopover)
     }

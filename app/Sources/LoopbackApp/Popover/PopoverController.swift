@@ -18,6 +18,8 @@ struct ArchiveRow: Equatable, Identifiable {
     let id: ItemID
     let title: String
     let meta: String
+    /// The item has at least one submission: the row offers 「打开成果」 besides 「重新打开」.
+    let hasResult: Bool
 
     static func make(_ item: ItemView, now: Date, calendar: Calendar = .current) -> ArchiveRow {
         let when = (item.closedAt?.date).map { PopoverText.dayAndClock($0, now: now, calendar: calendar) } ?? ""
@@ -29,7 +31,8 @@ struct ArchiveRow: Equatable, Identifiable {
         } else {
             meta = "完成于 \(when)"
         }
-        return ArchiveRow(id: item.id, title: PopoverText.shortTitle(item.title), meta: meta)
+        return ArchiveRow(id: item.id, title: PopoverText.shortTitle(item.title), meta: meta,
+                          hasResult: PopoverDetailBuilder.hasResult(item))
     }
 }
 
@@ -82,9 +85,9 @@ final class PopoverController {
     private(set) var sheetBusy = false
     /// 「以后不再询问」 checkbox of the resume dialog (§8.3).
     var resumeSkipConfirm = false
-    /// 「成果预览」: the selected file and resolved paths (§11.5, §17.5).
+    /// 「成果预览」: the selected file and where each file is (§11.5, §17.5).
     private(set) var selectedArtifactID: String?
-    private(set) var artifactPaths: [String: ItemsArtifactPathResult] = [:]
+    private(set) var artifactAccess: [String: ArtifactAccess] = [:]
 
     @ObservationIgnored let runner: PopoverCommandRunner
     @ObservationIgnored private let prefs: any PopoverPreferenceStore
@@ -140,8 +143,19 @@ final class PopoverController {
 
     func item(_ id: ItemID) -> ItemView? { model.item(id: id) }
 
+    /// The freshest ItemView the popover holds for `id`: the read model, a loaded `items.archive` page
+    /// (§11.6; older closed items are not in the snapshot) or the last `items.get`. Opening a result
+    /// never depends on which group the item is in.
+    func knownItem(_ id: ItemID) -> ItemView? {
+        [item(id), archive.items.first { $0.id == id }, fetchedDetails[id]]
+            .compactMap { $0 }
+            .max { lhs, rhs in
+                lhs.version != rhs.version ? lhs.version < rhs.version : lhs.progressRev < rhs.progressRev
+            }
+    }
+
     func detail(_ id: ItemID) -> PopoverDetail? {
-        item(id).map { PopoverDetailBuilder.detail($0, context: context) }
+        knownItem(id).map { PopoverDetailBuilder.detail($0, context: context) }
     }
 
     /// §11.4 「时间线」 (only `items.get` carries it).
@@ -179,8 +193,9 @@ final class PopoverController {
         nav.present(.quickRecord, returnFocus: .quickRecord)
     }
 
-    func openDetail(_ id: ItemID) {
-        nav.openDetail(id)
+    func openDetail(_ id: ItemID, fromArchive: Bool = false) {
+        if fromArchive { archiveSelection = id }
+        nav.openDetail(id, fromArchive: fromArchive)
         focusRequest = .back
         Task { await refreshDetail(id) }
     }
@@ -192,8 +207,18 @@ final class PopoverController {
         Task { await loadArchive(reset: true) }
     }
 
-    func backToList() {
-        focusRequest = nav.backToList()
+    /// 「‹ 回环」 of the detail and archive pages: back to the list, or to the archive the detail came from.
+    func back() {
+        focusRequest = nav.back()
+    }
+
+    /// 「打开成果」 straight from an archive row (§11.6): the 「成果预览」 sheet over the archive.
+    /// Read-only; the item stays closed and no agent is involved.
+    func openArchiveArtifacts(_ id: ItemID) {
+        guard !isStale, let item = knownItem(id), PopoverDetailBuilder.hasResult(item) else { return }
+        archiveSelection = id
+        presentSheet(.artifacts(id), from: .archiveRow(id))
+        if let first = PopoverDetailBuilder.preferredArtifact(item) { selectArtifact(first) }
     }
 
     func toggleLater() { laterCollapsed.toggle() }
@@ -221,7 +246,7 @@ final class PopoverController {
             case .closedConfirm:
                 restoreConfirmFocus(previous)
                 return true
-            case .closedSheet(let focus), .poppedToList(let focus):
+            case .closedSheet(let focus), .popped(let focus):
                 focusRequest = focus
                 return true
             case .closePopover:
@@ -243,8 +268,14 @@ final class PopoverController {
             focusRequest = nav.selection.map(PopoverFocus.row)
             return nav.selection != nil
         case .enter:
-            guard !isStale, nav.screen == .list, nav.sheet == nil, nav.confirm == nil,
-                  let id = nav.selection, visibleRowIDs.contains(id) else { return false }
+            guard !isStale, nav.sheet == nil, nav.confirm == nil else { return false }
+            if nav.screen == .archive {
+                // Enter on an archive row opens its detail page, like a list row (§11.7).
+                guard let id = archiveSelection ?? archive.items.first?.id else { return false }
+                openDetail(id, fromArchive: true)
+                return true
+            }
+            guard nav.screen == .list, let id = nav.selection, visibleRowIDs.contains(id) else { return false }
             activateRow(id)
             return true
         }
@@ -290,7 +321,7 @@ final class PopoverController {
     // MARK: - Detail actions (§11.4)
 
     func perform(_ action: DetailAction, on id: ItemID) {
-        guard !isStale, let item = item(id) else { return }
+        guard !isStale, let item = knownItem(id) else { return }
         let from = PopoverFocus.detail(action)
         switch action {
         case .copyClaimCommand:
@@ -305,8 +336,9 @@ final class PopoverController {
         case .snooze: presentSheet(.snooze(id), from: from)
         case .answer: presentSheet(.answer(id), from: from)
         case .openArtifacts:
+            // Read-only: presents the latest submission's files. No state change, no agent woken.
             presentSheet(.artifacts(id), from: from)
-            if let first = item.submissions.first?.artifacts.first { selectArtifact(first) }
+            if let first = PopoverDetailBuilder.preferredArtifact(item) { selectArtifact(first) }
         case .reject: presentSheet(.reject(id), from: from)
         case .accept: Task { await accept(id, fadeOut: false) }
         case .wake: Task { await wake(id) }
@@ -320,7 +352,7 @@ final class PopoverController {
         resetDraft()
         switch sheet {
         case .answer(let id), .reject(let id), .assign(let id), .snooze(let id), .artifacts(let id):
-            sheetVersion = item(id)?.version
+            sheetVersion = knownItem(id)?.version
         default: sheetVersion = nil
         }
         nav.present(sheet, returnFocus: focus)
@@ -333,7 +365,7 @@ final class PopoverController {
         replyStatus = .editing
         sheetBusy = false
         selectedArtifactID = nil
-        artifactPaths.removeAll()
+        artifactAccess.removeAll()
     }
 
     // MARK: - Commands (§6.5.4, §5.6 request_id, expected_version)
@@ -367,7 +399,7 @@ final class PopoverController {
     }
 
     private func leaveDetail(_ id: ItemID) {
-        if nav.screen == .detail(id), nav.sheet == nil, nav.confirm == nil { focusRequest = nav.backToList() }
+        if nav.screen == .detail(id), nav.sheet == nil, nav.confirm == nil { focusRequest = nav.back() }
     }
 
     /// T15 「标记完成」; from a row the row first fades out for 260 ms (§11.3).
@@ -620,30 +652,61 @@ final class PopoverController {
 
     // MARK: - Artifacts (§11.5 「成果预览」, §17.5)
 
+    /// Asks `items.artifact_path` for every present file of the latest submission so the sheet can
+    /// offer exactly what is really openable; nothing is opened by this.
+    func resolveArtifacts(of submission: Submission?) async {
+        for meta in submission?.artifacts ?? [] where !meta.missing {
+            if Task.isCancelled { break }
+            await resolveArtifact(meta)
+        }
+    }
+
     func selectArtifact(_ meta: ArtifactMeta) {
         selectedArtifactID = meta.id
-        guard !meta.missing, artifactPaths[meta.id] == nil else { return }
+        guard !meta.missing else { return }
         Task { await resolveArtifact(meta) }
     }
 
+    /// One `items.artifact_path` call per file per sheet presentation. A missing or unreadable file is
+    /// recorded as `.unavailable` with the reason, so the row says so instead of offering dead buttons.
     func resolveArtifact(_ meta: ArtifactMeta) async {
+        guard !meta.missing, artifactAccess[meta.id] == nil else { return }
+        artifactAccess[meta.id] = .resolving
         let params = ItemsArtifactPathParams(artifactID: meta.id)
-        if case .success(let result) = await send(.itemsArtifactPath, params, as: ItemsArtifactPathResult.self, item: nil) {
-            artifactPaths[meta.id] = result
+        let result = await send(.itemsArtifactPath, params, as: ItemsArtifactPathResult.self, item: nil, quiet: true)
+        if Task.isCancelled {
+            // The sheet went away mid-request; the next presentation starts from scratch.
+            artifactAccess[meta.id] = nil
+            return
+        }
+        switch result {
+        case .success(let answer):
+            guard answer.path.hasPrefix("/") else {
+                artifactAccess[meta.id] = .unavailable(PopoverErrorText.artifactUnreadable)
+                return
+            }
+            let url = URL(fileURLWithPath: answer.path)
+            artifactAccess[meta.id] = artifactSystem.isReadable(url)
+                ? .ready(url: url, openPolicy: answer.openPolicy)
+                : .unavailable(PopoverErrorText.artifactUnreadable)
+        case .failure(let error):
+            artifactAccess[meta.id] = .unavailable(PopoverErrorText.artifactUnavailable(error))
         }
     }
 
+    /// What 「成果预览」 offers for one file: nothing until its path resolved; then §17.5 — `preview`
+    /// files get Quick Look and the default app, `reveal_only` (service policy, local extension check,
+    /// exec bit on disk) only 「在访达中显示」. Missing files: nothing (§11.4 「成果文件缺失」).
     func artifactActions(_ meta: ArtifactMeta) -> [ArtifactAction] {
-        if let url = artifactURL(meta), artifactSystem.requiresReveal(url) {
-            return ArtifactPolicy.actions(for: meta, resolved: .revealOnly)
-        }
-        return ArtifactPolicy.actions(for: meta, resolved: artifactPaths[meta.id]?.openPolicy)
+        guard case .ready(let url, let policy)? = artifactAccess[meta.id] else { return [] }
+        if artifactSystem.requiresReveal(url) { return [.revealInFinder] }
+        return ArtifactPolicy.actions(for: meta, resolved: policy)
     }
 
-    /// The local file for an artifact, once `items.artifact_path` answered with an absolute path.
+    /// The local file for an artifact, once `items.artifact_path` answered and the file is readable.
     func artifactURL(_ meta: ArtifactMeta) -> URL? {
-        guard let path = artifactPaths[meta.id]?.path, path.hasPrefix("/") else { return nil }
-        return URL(fileURLWithPath: path)
+        guard case .ready(let url, _)? = artifactAccess[meta.id] else { return nil }
+        return url
     }
 
     func perform(_ action: ArtifactAction, on meta: ArtifactMeta) {
@@ -708,7 +771,7 @@ final class PopoverController {
                 Task { await refreshDetail(id) }
             }
         }
-        fetchedDetails = fetchedDetails.filter { new[$0.key] != nil }
+        fetchedDetails = fetchedDetails.filter { id, _ in new[id] != nil || archive.items.contains { $0.id == id } }
         expanded = expanded.filter { new[$0]?.state == .inProgress }
         guard !model.isStale else { return }
         for (id, item) in new.sorted(by: { $0.key < $1.key }) {

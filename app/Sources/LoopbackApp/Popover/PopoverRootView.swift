@@ -21,8 +21,8 @@ struct PopoverRootView: View {
             VStack(spacing: 0) {
                 switch controller.nav.screen {
                 case .list: PopoverToolbar(controller: controller, focus: $focus)
-                case .archive: PopoverNavBar(title: "已闭环事项", focus: $focus, back: controller.backToList)
-                case .detail: PopoverNavBar(title: "事项详情", focus: $focus, back: controller.backToList)
+                case .archive: PopoverNavBar(title: "已闭环事项", focus: $focus, back: controller.back)
+                case .detail: PopoverNavBar(title: "事项详情", focus: $focus, back: controller.back)
                 }
                 ShellBannerView(env: env)
                 Group {

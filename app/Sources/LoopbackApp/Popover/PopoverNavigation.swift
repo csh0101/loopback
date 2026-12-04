@@ -47,21 +47,26 @@ struct PopoverNavigation: Equatable {
     var selection: ItemID?
     /// Where focus returns when the sheet closes (§11.5).
     private(set) var sheetReturnFocus: PopoverFocus?
+    /// The detail page was opened from the archive (§11.6), so 「‹」 returns there, not to the list.
+    private(set) var detailFromArchive = false
 
     enum EscapeOutcome: Equatable {
         case closedConfirm
         case closedSheet(returnFocus: PopoverFocus?)
-        /// Back to the list; focus returns to this row (§11.7).
-        case poppedToList(returnFocus: PopoverFocus?)
+        /// Back to the list, or to the archive the detail page was opened from; focus returns to that row (§11.7).
+        case popped(returnFocus: PopoverFocus?)
         case closePopover
         /// Pinned: Esc does not close the popover (§11.2).
         case ignored
     }
 
-    mutating func openDetail(_ id: ItemID) {
-        selection = id
+    /// Opens the detail page. From the list the row becomes the selection; from the archive (`fromArchive`)
+    /// the list selection is left alone and 「‹」 later returns to the archive row (§11.6).
+    mutating func openDetail(_ id: ItemID, fromArchive: Bool = false) {
         sheet = nil
         confirm = nil
+        detailFromArchive = fromArchive
+        if !fromArchive { selection = id }
         screen = .detail(id)
     }
 
@@ -71,11 +76,23 @@ struct PopoverNavigation: Equatable {
         screen = .archive
     }
 
-    /// Leaves the detail or archive page; returns the focus target for the list.
+    /// Which page 「‹」 and Esc lead to from the current page.
+    var backTarget: PopoverScreen {
+        if case .detail = screen, detailFromArchive { return .archive }
+        return .list
+    }
+
+    /// Leaves the detail or archive page; returns the focus target for the page underneath
+    /// (the list row, or the archive row the detail was opened from).
     @discardableResult
-    mutating func backToList() -> PopoverFocus? {
+    mutating func back() -> PopoverFocus? {
         sheet = nil
         confirm = nil
+        defer { detailFromArchive = false }
+        if case .detail(let id) = screen, detailFromArchive {
+            screen = .archive
+            return .archiveRow(id)
+        }
         screen = .list
         return selection.map(PopoverFocus.row)
     }
@@ -104,7 +121,7 @@ struct PopoverNavigation: Equatable {
             return .closedConfirm
         }
         if sheet != nil { return .closedSheet(returnFocus: dismissSheet()) }
-        if screen != .list { return .poppedToList(returnFocus: backToList()) }
+        if screen != .list { return .popped(returnFocus: back()) }
         return pinned ? .ignored : .closePopover
     }
 
