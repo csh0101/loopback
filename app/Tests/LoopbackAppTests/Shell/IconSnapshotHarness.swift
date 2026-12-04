@@ -365,7 +365,7 @@ struct IconSnapshotHarness {
         // 只放大 CGContext 会把 1x layer 位图放大；同步整棵 layer 树的 contentsScale 才是真 2x。
         func setContentsScale(_ layer: CALayer) {
             layer.contentsScale = scale
-            layer.sublayers?.forEach(setContentsScale)
+            layer.sublayers?.forEach { setContentsScale($0) }
         }
         setContentsScale(layer)
         let width = Int(view.bounds.width * scale), height = Int(view.bounds.height * scale)
