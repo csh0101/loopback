@@ -1,0 +1,6 @@
+# 比较方法：imgdiff <自截 760x520> <cua 窗口图裁掉顶部 32pt 标题栏后的 760x520>（imgdiff 的 x y w h 参数只裁第二张）。
+# cua 截的是 harness 进程（swiftpm-testing-helper）自己的设置窗口，按 pid 54276 + window_id 5609 限定，session lb-icon-b-em5，只用 get_window_state 截图，没有点击或输入；真实 Loopback.app（pid 95947）未被触碰。
+# 自截 A = 同一次 hold 运行里 harness 自己用 CGWindowListCreateImage 截的 route-selected.png；B = 正式证据 artifacts/icon-brand-b/evidence/route-selected.png（09:36:32Z 重新生成，与 09:13 版逐像素相同）。
+cua vs 自截(同次运行)  760x520 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.01%
+cua vs 正式证据        760x520 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.01%
+自截(同次) vs 正式证据 760x520 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.00%

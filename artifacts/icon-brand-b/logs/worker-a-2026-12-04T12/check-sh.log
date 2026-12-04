@@ -1,0 +1,1028 @@
+==> gofmt -l
+ok: gofmt -l
+==> go vet ./...
+ok: go vet ./...
+==> go test -race ./...（不含 TestFull_）
+?   	github.com/csh0101/loopback/server/cmd/loopbackctl	[no test files]
+ok  	github.com/csh0101/loopback/server/cmd/loopbackd	1.234s
+ok  	github.com/csh0101/loopback/server/e2e	11.729s
+?   	github.com/csh0101/loopback/server/e2e/i2uirelay	[no test files]
+ok  	github.com/csh0101/loopback/server/internal/artifacts	5.481s
+ok  	github.com/csh0101/loopback/server/internal/cli	2.244s
+ok  	github.com/csh0101/loopback/server/internal/cli/commands	9.452s
+ok  	github.com/csh0101/loopback/server/internal/config	1.399s
+ok  	github.com/csh0101/loopback/server/internal/core	82.481s
+ok  	github.com/csh0101/loopback/server/internal/notify	3.410s
+ok  	github.com/csh0101/loopback/server/internal/outbound	1.289s
+ok  	github.com/csh0101/loopback/server/internal/platform	4.404s
+ok  	github.com/csh0101/loopback/server/internal/protocol	1.312s
+ok  	github.com/csh0101/loopback/server/internal/rpc	83.685s
+ok  	github.com/csh0101/loopback/server/internal/skilltext	1.038s
+?   	github.com/csh0101/loopback/server/internal/sources	[no test files]
+ok  	github.com/csh0101/loopback/server/internal/sources/feishu	6.519s
+ok  	github.com/csh0101/loopback/server/internal/store	8.162s
+ok  	github.com/csh0101/loopback/server/internal/timers	13.318s
+ok: go test -race ./...（不含 TestFull_）
+==> scripts/layering.sh
+layering: ok
+ok: scripts/layering.sh
+==> icon resources
+[PASS] AppIcon master exists
+[PASS] AppIcon master is 1024x1024 | (1024, 1024)
+[PASS] AppIcon master SHA-256 matches approved B
+[PASS] AppIcon iconset has exactly 10 PNGs
+[PASS] iconset icon_16x16.png | (16, 16)
+[PASS] iconset icon_16x16@2x.png | (32, 32)
+[PASS] iconset icon_32x32.png | (32, 32)
+[PASS] iconset icon_32x32@2x.png | (64, 64)
+[PASS] iconset icon_128x128.png | (128, 128)
+[PASS] iconset icon_128x128@2x.png | (256, 256)
+[PASS] iconset icon_256x256.png | (256, 256)
+[PASS] iconset icon_256x256@2x.png | (512, 512)
+[PASS] iconset icon_512x512.png | (512, 512)
+[PASS] iconset icon_512x512@2x.png | (1024, 1024)
+[PASS] iconset can be regenerated | 已生成 /var/folders/xn/8l6d5bf121z4d6hfshrd71jm0000gn/T/tmpjijlm8i4（10 个 PNG）
+[PASS] iconset derives from master icon_16x16.png
+[PASS] iconset derives from master icon_16x16@2x.png
+[PASS] iconset derives from master icon_32x32.png
+[PASS] iconset derives from master icon_32x32@2x.png
+[PASS] iconset derives from master icon_128x128.png
+[PASS] iconset derives from master icon_128x128@2x.png
+[PASS] iconset derives from master icon_256x256.png
+[PASS] iconset derives from master icon_256x256@2x.png
+[PASS] iconset derives from master icon_512x512.png
+[PASS] iconset derives from master icon_512x512@2x.png
+[PASS] Feishu official PNG exists
+[PASS] Feishu source remains 700x700 | (700, 700)
+[PASS] Feishu source SHA-256 matches docs | a99925e6db13b5a72c64dde7ec4d9b63b8af6d84ec2e5fd2e7c975d00a519c3c
+[PASS] CFBundleIconFile=AppIcon
+[PASS] LSUIElement remains true
+[PASS] SwiftPM copies Brand resources
+[PASS] Brand image loads from Bundle.module
+[PASS] Dynamic letter icons remain
+[PASS] Gallery and Feishu detail use B icons
+[PASS] Feishu route uses brand icon
+[PASS] Menu bar icon stays independent
+[PASS] Build emits AppIcon.icns and resource bundle
+[PASS] Editable B source is production-marked
+[PASS] Editable B SVG SHA-256
+[PASS] Official source and personal-use boundary documented
+SUMMARY fail=0
+ok: icon resources
+==> swift build
+Building for debugging...
+[3 / 9] LoopbackClient
+[16 / 22] LoopbackClient
+[20 / 26] LoopbackClient
+[32 / 39] LoopbackApp-product
+[33 / 39] LoopbackApp-product
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackClient: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
+[35 / 39] LoopbackClient
+[36 / 40] LoopbackApp-product
+[37 / 40] LoopbackApp-product
+[39 / 40] LoopbackApp-product
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackApp-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/usr/lib' not found
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackApp-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
+Build complete! (4.26秒)
+ok: swift build
+==> swift build --build-tests
+Building for debugging...
+[4 / 17] LoopbackClientTests-product
+[14 / 27] LoopbackClientTests-product
+error: SwiftCompile normal arm64 /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift failed with a nonzero exit code. Command line:     cd /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart
+    builtin-SwiftPerFileCompile TokenSecurityTests.swift
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:20:16: error: external macro implementation type 'TestingMacros.TestDeclarationMacro' could not be found for macro 'Test'; plugin for module 'TestingMacros' not found
+18 |     }
+19 |
+20 |     @Test func readsPrivateFileAndAtomicReplacement() throws {
+   |                `- error: external macro implementation type 'TestingMacros.TestDeclarationMacro' could not be found for macro 'Test'; plugin for module 'TestingMacros' not found
+21 |         try withToken { sandbox, path in
+22 |             #expect(try LoopbackConnection.readToken(path: path) == "first")
+
+Testing.Test:1:30: note: 'Test' declared here
+1 | @attached(peer) public macro Test(_ traits: any Testing.TestTrait...) = #externalMacro(module: "TestingMacros", type: "TestDeclarationMacro")
+  |                              `- note: 'Test' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:30:10: error: external macro implementation type 'TestingMacros.TestDeclarationMacro' could not be found for macro 'Test(_:arguments:)'; plugin for module 'TestingMacros' not found
+28 |
+29 |     @Test(arguments: [4095, 4097])
+30 |     func rejectsSizeChangesWithinReadBudget(_ newSize: Int) throws {
+   |          `- error: external macro implementation type 'TestingMacros.TestDeclarationMacro' could not be found for macro 'Test(_:arguments:)'; plugin for module 'TestingMacros' not found
+31 |         try withToken { sandbox, path in
+32 |             try sandbox.replaceToken(with: Data(repeating: 65, count: 4096))
+
+Testing.Test:1:30: note: 'Test(_:arguments:)' declared here
+1 | @attached(peer) public macro Test<C>(_ traits: any Testing.TestTrait..., arguments collection: C) = #externalMacro(module: "TestingMacros", type: "TestDeclarationMacro") where C : Collection, C : Sendable, C.Element : Sendable
+  |                              `- note: 'Test(_:arguments:)' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:46:16: error: external macro implementation type 'TestingMacros.TestDeclarationMacro' could not be found for macro 'Test'; plugin for module 'TestingMacros' not found
+44 |     }
+45 |
+46 |     @Test func rejectsSymbolicLinkDirectoryAndFIFO() throws {
+   |                `- error: external macro implementation type 'TestingMacros.TestDeclarationMacro' could not be found for macro 'Test'; plugin for module 'TestingMacros' not found
+47 |         try withToken { sandbox, path in
+48 |             let link = sandbox.directory + "/link"
+
+Testing.Test:1:30: note: 'Test' declared here
+1 | @attached(peer) public macro Test(_ traits: any Testing.TestTrait...) = #externalMacro(module: "TestingMacros", type: "TestDeclarationMacro")
+  |                              `- note: 'Test' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:59:10: error: external macro implementation type 'TestingMacros.TestDeclarationMacro' could not be found for macro 'Test(_:arguments:)'; plugin for module 'TestingMacros' not found
+57 |
+58 |     @Test(arguments: [0o644, 0o400, 0o1600])
+59 |     func requiresExactPermissions(_ mode: Int) throws {
+   |          `- error: external macro implementation type 'TestingMacros.TestDeclarationMacro' could not be found for macro 'Test(_:arguments:)'; plugin for module 'TestingMacros' not found
+60 |         try withToken { _, path in
+61 |             try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: path)
+
+Testing.Test:1:30: note: 'Test(_:arguments:)' declared here
+1 | @attached(peer) public macro Test<C>(_ traits: any Testing.TestTrait..., arguments collection: C) = #externalMacro(module: "TestingMacros", type: "TestDeclarationMacro") where C : Collection, C : Sendable, C.Element : Sendable
+  |                              `- note: 'Test(_:arguments:)' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:66:16: error: external macro implementation type 'TestingMacros.TestDeclarationMacro' could not be found for macro 'Test'; plugin for module 'TestingMacros' not found
+64 |     }
+65 |
+66 |     @Test func rejectsUnexpectedOwner() throws {
+   |                `- error: external macro implementation type 'TestingMacros.TestDeclarationMacro' could not be found for macro 'Test'; plugin for module 'TestingMacros' not found
+67 |         try withToken { _, path in
+68 |             #expect(throws: LoopbackClientError.tokenUnavailable(path: path)) {
+
+Testing.Test:1:30: note: 'Test' declared here
+1 | @attached(peer) public macro Test(_ traits: any Testing.TestTrait...) = #externalMacro(module: "TestingMacros", type: "TestDeclarationMacro")
+  |                              `- note: 'Test' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:75:10: error: external macro implementation type 'TestingMacros.TestDeclarationMacro' could not be found for macro 'Test(_:arguments:)'; plugin for module 'TestingMacros' not found
+73 |
+74 |     @Test(arguments: [Data(), Data(" \n".utf8), Data([0xff]), Data(repeating: 65, count: 4097)])
+75 |     func rejectsInvalidContents(_ data: Data) throws {
+   |          `- error: external macro implementation type 'TestingMacros.TestDeclarationMacro' could not be found for macro 'Test(_:arguments:)'; plugin for module 'TestingMacros' not found
+76 |         try withToken { sandbox, path in
+77 |             try sandbox.replaceToken(with: data)
+
+Testing.Test:1:30: note: 'Test(_:arguments:)' declared here
+1 | @attached(peer) public macro Test<C>(_ traits: any Testing.TestTrait..., arguments collection: C) = #externalMacro(module: "TestingMacros", type: "TestDeclarationMacro") where C : Collection, C : Sendable, C.Element : Sendable
+  |                              `- note: 'Test(_:arguments:)' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:15:9: error: external macro implementation type 'TestingMacros.ExpectThrowsMacro' could not be found for macro 'expect(throws:_:sourceLocation:performing:)'; plugin for module 'TestingMacros' not found
+13 |
+14 |     private func expectUnavailable(_ path: String) {
+15 |         #expect(throws: LoopbackClientError.tokenUnavailable(path: path)) {
+   |         `- error: external macro implementation type 'TestingMacros.ExpectThrowsMacro' could not be found for macro 'expect(throws:_:sourceLocation:performing:)'; plugin for module 'TestingMacros' not found
+16 |             try LoopbackConnection.readToken(path: path)
+17 |         }
+
+Testing.expect:2:40: note: 'expect(throws:_:sourceLocation:performing:)' declared here
+1 | @discardableResult
+2 | @freestanding(expression) public macro expect<E, R>(throws error: E, _ comment: @autoclosure () -> Testing.Comment? = nil, sourceLocation: Testing.SourceLocation = #_sourceLocation, performing expression: () throws -> R) -> E? = #externalMacro(module: "TestingMacros", type: "ExpectThrowsMacro") where E : Equatable, E : Error
+  |                                        `- note: 'expect(throws:_:sourceLocation:performing:)' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:15:16: error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+`- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:15:16: note: expanded code originates here
+13 |
+14 |     private func expectUnavailable(_ path: String) {
+15 |         #expect(throws: LoopbackClientError.tokenUnavailable(path: path)) {
+   +--- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift
+   |13 |
+   |14 |
+   |15 |                #_sourceLocation
+   |   |                `- error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+   +-------------------------------------------------------------------------------------------------------------------------------
+16 |             try LoopbackConnection.readToken(path: path)
+17 |         }
+
+Testing._sourceLocation:1:40: note: '_sourceLocation()' declared here
+1 | @freestanding(expression) public macro _sourceLocation() -> Testing.SourceLocation = #externalMacro(module: "TestingMacros", type: "SourceLocationMacro")
+  |                                        `- note: '_sourceLocation()' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:22:13: error: external macro implementation type 'TestingMacros.ExpectMacro' could not be found for macro 'expect(_:_:sourceLocation:)'; plugin for module 'TestingMacros' not found
+20 |     @Test func readsPrivateFileAndAtomicReplacement() throws {
+21 |         try withToken { sandbox, path in
+22 |             #expect(try LoopbackConnection.readToken(path: path) == "first")
+   |             `- error: external macro implementation type 'TestingMacros.ExpectMacro' could not be found for macro 'expect(_:_:sourceLocation:)'; plugin for module 'TestingMacros' not found
+23 |             let replacement = String(repeating: "b", count: 4096)
+24 |             try sandbox.replaceToken(with: Data(replacement.utf8))
+
+Testing.expect:1:40: note: 'expect(_:_:sourceLocation:)' declared here
+1 | @freestanding(expression) public macro expect(_ condition: Bool, _ comment: @autoclosure () -> Testing.Comment? = nil, sourceLocation: Testing.SourceLocation = #_sourceLocation) = #externalMacro(module: "TestingMacros", type: "ExpectMacro")
+  |                                        `- note: 'expect(_:_:sourceLocation:)' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:25:13: error: external macro implementation type 'TestingMacros.ExpectMacro' could not be found for macro 'expect(_:_:sourceLocation:)'; plugin for module 'TestingMacros' not found
+23 |             let replacement = String(repeating: "b", count: 4096)
+24 |             try sandbox.replaceToken(with: Data(replacement.utf8))
+25 |             #expect(try LoopbackConnection.readToken(path: path) == replacement)
+   |             `- error: external macro implementation type 'TestingMacros.ExpectMacro' could not be found for macro 'expect(_:_:sourceLocation:)'; plugin for module 'TestingMacros' not found
+26 |         }
+27 |     }
+
+Testing.expect:1:40: note: 'expect(_:_:sourceLocation:)' declared here
+1 | @freestanding(expression) public macro expect(_ condition: Bool, _ comment: @autoclosure () -> Testing.Comment? = nil, sourceLocation: Testing.SourceLocation = #_sourceLocation) = #externalMacro(module: "TestingMacros", type: "ExpectMacro")
+  |                                        `- note: 'expect(_:_:sourceLocation:)' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:22:20: error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+`- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:22:20: note: expanded code originates here
+20 |     @Test func readsPrivateFileAndAtomicReplacement() throws {
+21 |         try withToken { sandbox, path in
+22 |             #expect(try LoopbackConnection.readToken(path: path) == "first")
+   +--- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift
+   |20 |
+   |21 |
+   |22 |                    #_sourceLocation
+   |   |                    `- error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+   +-------------------------------------------------------------------------------------------------------------------------------
+23 |             let replacement = String(repeating: "b", count: 4096)
+24 |             try sandbox.replaceToken(with: Data(replacement.utf8))
+
+Testing._sourceLocation:1:40: note: '_sourceLocation()' declared here
+1 | @freestanding(expression) public macro _sourceLocation() -> Testing.SourceLocation = #externalMacro(module: "TestingMacros", type: "SourceLocationMacro")
+  |                                        `- note: '_sourceLocation()' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:25:20: error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+`- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:25:20: note: expanded code originates here
+23 |             let replacement = String(repeating: "b", count: 4096)
+24 |             try sandbox.replaceToken(with: Data(replacement.utf8))
+25 |             #expect(try LoopbackConnection.readToken(path: path) == replacement)
+   +--- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift
+   |23 |
+   |24 |
+   |25 |                    #_sourceLocation
+   |   |                    `- error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+   +-------------------------------------------------------------------------------------------------------------------------------
+26 |         }
+27 |     }
+
+Testing._sourceLocation:1:40: note: '_sourceLocation()' declared here
+1 | @freestanding(expression) public macro _sourceLocation() -> Testing.SourceLocation = #externalMacro(module: "TestingMacros", type: "SourceLocationMacro")
+  |                                        `- note: '_sourceLocation()' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:34:17: error: external macro implementation type 'TestingMacros.RequireMacro' could not be found for macro 'require(_:_:sourceLocation:)'; plugin for module 'TestingMacros' not found
+32 |             try sandbox.replaceToken(with: Data(repeating: 65, count: 4096))
+33 |             let fd = Darwin.open(path, O_RDWR)
+34 |             try #require(fd >= 0)
+   |                 `- error: external macro implementation type 'TestingMacros.RequireMacro' could not be found for macro 'require(_:_:sourceLocation:)'; plugin for module 'TestingMacros' not found
+35 |             defer { Darwin.close(fd) }
+36 |             var info = stat()
+
+Testing.require:1:40: note: 'require(_:_:sourceLocation:)' declared here
+1 | @freestanding(expression) public macro require(_ condition: Bool, _ comment: @autoclosure () -> Testing.Comment? = nil, sourceLocation: Testing.SourceLocation = #_sourceLocation) = #externalMacro(module: "TestingMacros", type: "RequireMacro")
+  |                                        `- note: 'require(_:_:sourceLocation:)' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:37:17: error: external macro implementation type 'TestingMacros.RequireMacro' could not be found for macro 'require(_:_:sourceLocation:)'; plugin for module 'TestingMacros' not found
+35 |             defer { Darwin.close(fd) }
+36 |             var info = stat()
+37 |             try #require(fstat(fd, &info) == 0)
+   |                 `- error: external macro implementation type 'TestingMacros.RequireMacro' could not be found for macro 'require(_:_:sourceLocation:)'; plugin for module 'TestingMacros' not found
+38 |             try #require(ftruncate(fd, off_t(newSize)) == 0)
+39 |             #expect(throws: LoopbackClientError.tokenUnavailable(path: path)) {
+
+Testing.require:1:40: note: 'require(_:_:sourceLocation:)' declared here
+1 | @freestanding(expression) public macro require(_ condition: Bool, _ comment: @autoclosure () -> Testing.Comment? = nil, sourceLocation: Testing.SourceLocation = #_sourceLocation) = #externalMacro(module: "TestingMacros", type: "RequireMacro")
+  |                                        `- note: 'require(_:_:sourceLocation:)' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:38:17: error: external macro implementation type 'TestingMacros.RequireMacro' could not be found for macro 'require(_:_:sourceLocation:)'; plugin for module 'TestingMacros' not found
+36 |             var info = stat()
+37 |             try #require(fstat(fd, &info) == 0)
+38 |             try #require(ftruncate(fd, off_t(newSize)) == 0)
+   |                 `- error: external macro implementation type 'TestingMacros.RequireMacro' could not be found for macro 'require(_:_:sourceLocation:)'; plugin for module 'TestingMacros' not found
+39 |             #expect(throws: LoopbackClientError.tokenUnavailable(path: path)) {
+40 |                 try LoopbackConnection.readTokenContents(fd: fd, observedSize: info.st_size, path: path)
+
+Testing.require:1:40: note: 'require(_:_:sourceLocation:)' declared here
+1 | @freestanding(expression) public macro require(_ condition: Bool, _ comment: @autoclosure () -> Testing.Comment? = nil, sourceLocation: Testing.SourceLocation = #_sourceLocation) = #externalMacro(module: "TestingMacros", type: "RequireMacro")
+  |                                        `- note: 'require(_:_:sourceLocation:)' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:39:13: error: external macro implementation type 'TestingMacros.ExpectThrowsMacro' could not be found for macro 'expect(throws:_:sourceLocation:performing:)'; plugin for module 'TestingMacros' not found
+37 |             try #require(fstat(fd, &info) == 0)
+38 |             try #require(ftruncate(fd, off_t(newSize)) == 0)
+39 |             #expect(throws: LoopbackClientError.tokenUnavailable(path: path)) {
+   |             `- error: external macro implementation type 'TestingMacros.ExpectThrowsMacro' could not be found for macro 'expect(throws:_:sourceLocation:performing:)'; plugin for module 'TestingMacros' not found
+40 |                 try LoopbackConnection.readTokenContents(fd: fd, observedSize: info.st_size, path: path)
+41 |             }
+
+Testing.expect:2:40: note: 'expect(throws:_:sourceLocation:performing:)' declared here
+1 | @discardableResult
+2 | @freestanding(expression) public macro expect<E, R>(throws error: E, _ comment: @autoclosure () -> Testing.Comment? = nil, sourceLocation: Testing.SourceLocation = #_sourceLocation, performing expression: () throws -> R) -> E? = #externalMacro(module: "TestingMacros", type: "ExpectThrowsMacro") where E : Equatable, E : Error
+  |                                        `- note: 'expect(throws:_:sourceLocation:performing:)' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:42:13: error: external macro implementation type 'TestingMacros.ExpectMacro' could not be found for macro 'expect(_:_:sourceLocation:)'; plugin for module 'TestingMacros' not found
+40 |                 try LoopbackConnection.readTokenContents(fd: fd, observedSize: info.st_size, path: path)
+41 |             }
+42 |             #expect(lseek(fd, 0, SEEK_CUR) == min(off_t(newSize), info.st_size))
+   |             `- error: external macro implementation type 'TestingMacros.ExpectMacro' could not be found for macro 'expect(_:_:sourceLocation:)'; plugin for module 'TestingMacros' not found
+43 |         }
+44 |     }
+
+Testing.expect:1:40: note: 'expect(_:_:sourceLocation:)' declared here
+1 | @freestanding(expression) public macro expect(_ condition: Bool, _ comment: @autoclosure () -> Testing.Comment? = nil, sourceLocation: Testing.SourceLocation = #_sourceLocation) = #externalMacro(module: "TestingMacros", type: "ExpectMacro")
+  |                                        `- note: 'expect(_:_:sourceLocation:)' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:34:25: error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+`- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:34:25: note: expanded code originates here
+32 |             try sandbox.replaceToken(with: Data(repeating: 65, count: 4096))
+33 |             let fd = Darwin.open(path, O_RDWR)
+34 |             try #require(fd >= 0)
+   +--- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift
+   |32 |
+   |33 |
+   |34 |                         #_sourceLocation
+   |   |                         `- error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+   +-------------------------------------------------------------------------------------------------------------------------------
+35 |             defer { Darwin.close(fd) }
+36 |             var info = stat()
+
+Testing._sourceLocation:1:40: note: '_sourceLocation()' declared here
+1 | @freestanding(expression) public macro _sourceLocation() -> Testing.SourceLocation = #externalMacro(module: "TestingMacros", type: "SourceLocationMacro")
+  |                                        `- note: '_sourceLocation()' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:37:25: error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+`- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:37:25: note: expanded code originates here
+35 |             defer { Darwin.close(fd) }
+36 |             var info = stat()
+37 |             try #require(fstat(fd, &info) == 0)
+   +--- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift
+   |35 |
+   |36 |
+   |37 |                         #_sourceLocation
+   |   |                         `- error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+   +-------------------------------------------------------------------------------------------------------------------------------
+38 |             try #require(ftruncate(fd, off_t(newSize)) == 0)
+39 |             #expect(throws: LoopbackClientError.tokenUnavailable(path: path)) {
+
+Testing._sourceLocation:1:40: note: '_sourceLocation()' declared here
+1 | @freestanding(expression) public macro _sourceLocation() -> Testing.SourceLocation = #externalMacro(module: "TestingMacros", type: "SourceLocationMacro")
+  |                                        `- note: '_sourceLocation()' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:38:25: error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+`- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:38:25: note: expanded code originates here
+36 |             var info = stat()
+37 |             try #require(fstat(fd, &info) == 0)
+38 |             try #require(ftruncate(fd, off_t(newSize)) == 0)
+   +--- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift
+   |36 |
+   |37 |
+   |38 |                         #_sourceLocation
+   |   |                         `- error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+   +-------------------------------------------------------------------------------------------------------------------------------
+39 |             #expect(throws: LoopbackClientError.tokenUnavailable(path: path)) {
+40 |                 try LoopbackConnection.readTokenContents(fd: fd, observedSize: info.st_size, path: path)
+
+Testing._sourceLocation:1:40: note: '_sourceLocation()' declared here
+1 | @freestanding(expression) public macro _sourceLocation() -> Testing.SourceLocation = #externalMacro(module: "TestingMacros", type: "SourceLocationMacro")
+  |                                        `- note: '_sourceLocation()' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:39:20: error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+`- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:39:20: note: expanded code originates here
+37 |             try #require(fstat(fd, &info) == 0)
+38 |             try #require(ftruncate(fd, off_t(newSize)) == 0)
+39 |             #expect(throws: LoopbackClientError.tokenUnavailable(path: path)) {
+   +--- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift
+   |37 |
+   |38 |
+   |39 |                    #_sourceLocation
+   |   |                    `- error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+   +-------------------------------------------------------------------------------------------------------------------------------
+40 |                 try LoopbackConnection.readTokenContents(fd: fd, observedSize: info.st_size, path: path)
+41 |             }
+
+Testing._sourceLocation:1:40: note: '_sourceLocation()' declared here
+1 | @freestanding(expression) public macro _sourceLocation() -> Testing.SourceLocation = #externalMacro(module: "TestingMacros", type: "SourceLocationMacro")
+  |                                        `- note: '_sourceLocation()' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:42:20: error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+`- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:42:20: note: expanded code originates here
+40 |                 try LoopbackConnection.readTokenContents(fd: fd, observedSize: info.st_size, path: path)
+41 |             }
+42 |             #expect(lseek(fd, 0, SEEK_CUR) == min(off_t(newSize), info.st_size))
+   +--- /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift
+   |40 |
+   |41 |
+   |42 |                    #_sourceLocation
+   |   |                    `- error: external macro implementation type 'TestingMacros.SourceLocationMacro' could not be found for macro '_sourceLocation()'; plugin for module 'TestingMacros' not found
+   +-------------------------------------------------------------------------------------------------------------------------------
+43 |         }
+44 |     }
+
+Testing._sourceLocation:1:40: note: '_sourceLocation()' declared here
+1 | @freestanding(expression) public macro _sourceLocation() -> Testing.SourceLocation = #externalMacro(module: "TestingMacros", type: "SourceLocationMacro")
+  |                                        `- note: '_sourceLocation()' declared here
+
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/TokenSecurityTests.swift:34:13: warning: no calls to throwing functions occur within 'try' expression [#]
+141 |                         failuresLock.unlock()
+142 |                         return
+
+[#SendableClosureCaptures]: <https://docs.swift.org/compiler/documentation/diagnostics/sendable-closure-captures>
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackClientTests-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/usr/lib' not found
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackClientTests-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
+[68 / 81] LoopbackClientTests-product
+[70 / 82] LoopbackApp
+[71 / 81] LoopbackApp-product
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackApp-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/usr/lib' not found
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackApp-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
+[73 / 81] LoopbackApp-product
+[76 / 81] LoopbackAppTests-product
+[78 / 83] LoopbackAppTests-product
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackAppTests-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/usr/lib' not found
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackAppTests-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
+[84 / 88] LoopbackAppTests-product
+Build complete! (6.91秒)
+ok: swift build --build-tests
+==> swift test
+◇ Test run started.
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "AM-003 降级诊断 socket" started.
+◇ Suite "Protocol goldens (SPEC P-10)" started.
+◇ Suite "P-09 / P-15 连接与握手" started.
+◇ Test "P-12 Go SocketDirCase" started.
+◇ Test "§6.2 并发请求按响应 id 匹配" started.
+◇ Suite "A-01 协议客户端" started.
+◇ Suite "§6.1 SocketTransport.write" started.
+◇ Test "正常路径上的降级服务在缺少 token 时仍可给出原因" started.
+◇ Suite TokenSecurityTests started.
+◇ Test "F17 订阅连续拒绝两次后停下并提示重启" started.
+◇ Test "CLI credential golden round-trips" started.
+◇ Test "invalid §6.4 payloads fail Swift decoding" started.
+◇ Test "A-01 重复 begin 后关闭订阅，旧帧不能覆盖重连快照" started.
+◇ Test "AM-003 路径解析不读取 TOML" started.
+◇ Test "RPC cancellation and deadline release the pending call without closing its siblings" started.
+◇ Test "P-12 Go PathCase" started.
+◇ Test "AM-003: 诊断 socket 同样校验服务端 uid" started.
+◇ Test "Time keeps the wire string and parses the instant" started.
+◇ Test "AM-003: 正常 socket 连不上时改用诊断 socket，连接状态为降级并带原因" started.
+◇ Test "envelopes/*.json round-trip" started.
+◇ Test "golden directory is present" started.
+◇ Test "P-09: 默认以自身 uid 校验，同 uid 的假服务可连接" started.
+◇ Test "every method has a golden" started.
+◇ Test "AM-003: 诊断 socket 返回的协议不兼容时按版本不匹配处理" started.
+◇ Test "P-09: 服务端 uid 不符时客户端断开并报「回环服务身份异常」" started.
+◇ Test "events/*.json round-trip" started.
+◇ Test "every registered type has a golden" started.
+◇ Test "errors.json matches ErrorCode.retryable and exitCode" started.
+◇ Test "AM-003: 诊断 socket 也连不上时按未运行处理" started.
+◇ Test "P-15: hello 返回 UNSUPPORTED_VERSION 时按版本不匹配处理" started.
+◇ Test "ItemState.group follows SPEC §5.1/§5.2" started.
+◇ Test "P-01: 超过单行上限的响应会断开连接" started.
+◇ Test "JSON `true` decodes as bool and `30` as number in Settings" started.
+◇ Test "types/*.json round-trip" started.
+◇ Test "P-15: hello 协议范围不兼容时得到版本不匹配" started.
+◇ Test "every event has a golden" started.
+◇ Test "required-but-nullable keys must be present; nil encodes as null" started.
+◇ Test "§18.12: 重连退避从 0.5 秒翻倍到 10 秒" started.
+◇ Test "methods/*.json params and result round-trip" started.
+◇ Test "enums.json matches Swift enums" started.
+◇ Test requiresExactPermissions(_:) started.
+◇ Test rejectsSizeChangesWithinReadBudget(_:) started.
+◇ Test readsPrivateFileAndAtomicReplacement() started.
+◇ Test rejectsSymbolicLinkDirectoryAndFIFO() started.
+◇ Test rejectsInvalidContents(_:) started.
+◇ Test rejectsUnexpectedOwner() started.
+◇ Test case passing 1 argument name → "request.hello" to "envelopes/*.json round-trip" started.
+◇ Test case passing 1 argument name → "request.items.accept" to "envelopes/*.json round-trip" started.
+◇ Test case passing 1 argument name → "request.status" to "envelopes/*.json round-trip" started.
+◇ Test case passing 1 argument name → "request.tasks.claim" to "envelopes/*.json round-trip" started.
+◇ Test case passing 1 argument name → "response.error.BAD_REQUEST" to "envelopes/*.json round-trip" started.
+◇ Test case passing 1 argument name → "response.error.CLIENT_NAME_TAKEN" to "envelopes/*.json round-trip" started.
+◇ Test case passing 1 argument name → "response.error.INTERNAL" to "envelopes/*.json round-trip" started.
+◇ Test case passing 1 argument name → "response.error.INVALID_STATE" to "envelopes/*.json round-trip" started.
+◇ Test case passing 1 argument name → "response.error.RATE_LIMITED" to "envelopes/*.json round-trip" started.
+◇ Test case passing 1 argument name → "response.error.SEND_FAILED" to "envelopes/*.json round-trip" started.
+◇ Test case passing 1 argument name → "response.error.TASK_NOT_HELD" to "envelopes/*.json round-trip" started.
+◇ Test case passing 1 argument name → "client.removed" to "events/*.json round-trip" started.
+◇ Test case passing 1 argument name → "response.ok.hello" to "envelopes/*.json round-trip" started.
+◇ Test "部分写：发送缓冲缩到 4 KiB 后写 1 MiB，循环写完，对端读到的内容逐字节一致" started.
+◇ Test case passing 1 argument name → "client.upserted" to "events/*.json round-trip" started.
+◇ Test case passing 1 argument name → "response.ok.items.accept" to "envelopes/*.json round-trip" started.
+◇ Test "A-01 / P-10S: 金样例经快照拼装进入模型" started.
+◇ Test case passing 1 argument name → "counts.changed" to "events/*.json round-trip" started.
+◇ Test case passing 1 argument name → "response.ok.subscribe" to "envelopes/*.json round-trip" started.
+◇ Test case passing 1 argument name → "item.removed" to "events/*.json round-trip" started.
+◇ Test case passing 1 argument name → "response.ok.tasks.claim" to "envelopes/*.json round-trip" started.
+◇ Test case passing 1 argument name → "item.upserted" to "events/*.json round-trip" started.
+◇ Test "shutdown 之后：write 报 writeFailed(EBADF)" started.
+◇ Test "A-01: 阻塞方法使用独立连接，普通方法复用会话连接（§6.1）" started.
+◇ Test case passing 1 argument name → "log.appended" to "events/*.json round-trip" started.
+◇ Test case passing 1 argument name → "notify" to "events/*.json round-trip" started.
+◇ Test "空数据：不调用 write(2)，也不报错" started.
+◇ Test case passing 1 argument name → "routes.changed" to "events/*.json round-trip" started.
+◇ Test "A-01: 快照分片拼装后整体替换模型" started.
+◇ Test "A-01: item.removed 与 client/source/routes 增量" started.
+◇ Test case passing 1 argument name → "service.changed" to "events/*.json round-trip" started.
+◇ Test "并发写：两个线程各写 200 个 32 KiB 的帧，帧内部不会和另一线程的字节交错" started.
+◇ Test "A-01: 断线期间列表过期（灰显）" started.
+◇ Test case passing 1 argument name → "settings.changed" to "events/*.json round-trip" started.
+◇ Test case passing 1 argument name → "snapshot.begin" to "events/*.json round-trip" started.
+◇ Test "A-01: 同一事务的多条增量共享 seq，全部按顺序应用（AM-002）" started.
+◇ Test case passing 1 argument name → "AlertView.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "snapshot.end" to "events/*.json round-trip" started.
+◇ Test "对端已关闭：write 抛出 writeFailed(EPIPE)，错误不会被闭包改写吞掉" started.
+◇ Test "A-01: 断线后模型置灰，重连后以新快照整体替换" started.
+◇ Test case passing 1 argument name → "snapshot.items" to "events/*.json round-trip" started.
+◇ Test "A-01: UNAUTHENTICATED 时重读 token 并重试一次（§16 F17）" started.
+◇ Test case passing 1 argument name → "AlertView.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "snapshot.meta" to "events/*.json round-trip" started.
+◇ Test case passing 1 argument name → "ArtifactMeta.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "agents.heartbeat" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "artifacts.begin" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "source.upserted" to "events/*.json round-trip" started.
+◇ Test case passing 1 argument name → "ArtifactMeta.missing" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "artifacts.chunk" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "artifacts.commit" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "ClientRef.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "clients.approve" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "ClientRef.removed" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "clients.register" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument mode → 420 to requiresExactPermissions(_:) started.
+◇ Test case passing 1 argument name → "ClientView.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "clients.register@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "clients.reissue" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument mode → 256 to requiresExactPermissions(_:) started.
+◇ Test case passing 1 argument name → "ClientView.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "clients.reject" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "clients.remove" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "Counts.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "clients.wait_approval" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument newSize → 4095 to rejectsSizeChangesWithinReadBudget(_:) started.
+◇ Test case passing 1 argument mode → 896 to requiresExactPermissions(_:) started.
+◇ Test case passing 1 argument name → "Exchange.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument newSize → 4097 to rejectsSizeChangesWithinReadBudget(_:) started.
+◇ Test case passing 1 argument name → "Exchange.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument data → 0 bytes to rejectsInvalidContents(_:) started.
+◇ Test case passing 1 argument name → "FeishuView.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument data → 2 bytes to rejectsInvalidContents(_:) started.
+◇ Test case passing 1 argument name → "FeishuView.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument data → 1 bytes to rejectsInvalidContents(_:) started.
+◇ Test case passing 1 argument name → "data.clear" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "ItemView.alert" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "data.export" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "ItemView.done" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "data.export@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "ItemView.empty-timeline" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "debug.test_item" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument data → 4097 bytes to rejectsInvalidContents(_:) started.
+◇ Test case passing 1 argument name → "ItemView.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "debug.test_item@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "feishu.configure" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "ItemView.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "feishu.configure@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "ItemView.pending" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "feishu.confirm_owner" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "feishu.pairing_code" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "ItemView.tracked" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "feishu.pause" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "ItemView.wait" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "feishu.test" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "feishu.test@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "Notify.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "feishu.unbind" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "LogLine.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "hello" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "hello@degraded" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "Notify.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.accept" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "items.answer" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "Origin.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.archive" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "items.archive@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "Origin.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.artifact_path" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "OriginRef.empty-key" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.assign" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "items.create" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "OriginRef.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.create@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "OriginRef.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.dismiss" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "Resume.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.get" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "Resume.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.push" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "Route.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.push@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "items.push@wait" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "ServiceView.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.reject" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "ServiceView.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.release" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "Settings.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.reopen" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "items.reply_source" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "items.snooze" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "SnoozeView.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.take_over" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "SnoozeView.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.undo" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "Settings.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "items.wake" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "SourceView.feishu_nulls" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "log.tail" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "SourceView.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "log.tail@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "SourceView.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "notify.ack" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "Step.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "routes.add" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "routes.remove" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "Submission.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "service.set_accepting" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "Submission.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "settings.get" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "TaskOrigin.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "settings.patch" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "sources.pause" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "TaskOrigin.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "sources.remove" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "TaskOrigin.open" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "sources.report" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "status" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "TaskView.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "status@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "subscribe" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.ask" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "TimelineEvent.full" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "tasks.ask@empty-choices" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "TaskView.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "tasks.ask@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "TimelineEvent.minimal" to "types/*.json round-trip" started.
+◇ Test case passing 1 argument name → "tasks.claim" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.claim@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.get" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.list" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.list@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.plan" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.progress" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.progress@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.release" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.submit" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.submit@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.track" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.track@minimal" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.update" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.wait" to "methods/*.json params and result round-trip" started.
+◇ Test case passing 1 argument name → "tasks.wait@minimal" to "methods/*.json params and result round-trip" started.
+✔ Test "envelopes/*.json round-trip" with 15 test cases passed after 0.012 seconds.
+✔ Test "Time keeps the wire string and parses the instant" passed after 0.012 seconds.
+✔ Test "golden directory is present" passed after 0.012 seconds.
+✔ Test "every method has a golden" passed after 0.012 seconds.
+✔ Test "every registered type has a golden" passed after 0.012 seconds.
+✔ Test "AM-003 路径解析不读取 TOML" passed after 0.012 seconds.
+✔ Test "errors.json matches ErrorCode.retryable and exitCode" passed after 0.012 seconds.
+✔ Test "events/*.json round-trip" with 15 test cases passed after 0.012 seconds.
+✔ Test "ItemState.group follows SPEC §5.1/§5.2" passed after 0.012 seconds.
+✔ Test "JSON `true` decodes as bool and `30` as number in Settings" passed after 0.012 seconds.
+✔ Test "CLI credential golden round-trips" passed after 0.012 seconds.
+✔ Test "types/*.json round-trip" with 51 test cases passed after 0.012 seconds.
+✔ Test "every event has a golden" passed after 0.012 seconds.
+✔ Test "P-09: 服务端 uid 不符时客户端断开并报「回环服务身份异常」" passed after 0.013 seconds.
+✔ Test "§18.12: 重连退避从 0.5 秒翻倍到 10 秒" passed after 0.012 seconds.
+✔ Test "required-but-nullable keys must be present; nil encodes as null" passed after 0.012 seconds.
+✔ Test "enums.json matches Swift enums" passed after 0.012 seconds.
+✔ Test requiresExactPermissions(_:) with 3 test cases passed after 0.012 seconds.
+✔ Test "P-12 Go PathCase" passed after 0.013 seconds.
+✔ Test rejectsSizeChangesWithinReadBudget(_:) with 2 test cases passed after 0.012 seconds.
+✔ Test rejectsSymbolicLinkDirectoryAndFIFO() passed after 0.012 seconds.
+✔ Test readsPrivateFileAndAtomicReplacement() passed after 0.012 seconds.
+✔ Test rejectsUnexpectedOwner() passed after 0.012 seconds.
+✔ Test "invalid §6.4 payloads fail Swift decoding" passed after 0.013 seconds.
+✔ Test rejectsInvalidContents(_:) with 4 test cases passed after 0.012 seconds.
+✔ Test "P-12 Go SocketDirCase" passed after 0.013 seconds.
+✔ Test "空数据：不调用 write(2)，也不报错" passed after 0.011 seconds.
+✔ Test "对端已关闭：write 抛出 writeFailed(EPIPE)，错误不会被闭包改写吞掉" passed after 0.010 seconds.
+✔ Suite TokenSecurityTests passed after 0.013 seconds.
+✔ Test "shutdown 之后：write 报 writeFailed(EBADF)" passed after 0.011 seconds.
+✔ Test "methods/*.json params and result round-trip" with 80 test cases passed after 0.013 seconds.
+✔ Suite "Protocol goldens (SPEC P-10)" passed after 0.013 seconds.
+✔ Test "P-09: 默认以自身 uid 校验，同 uid 的假服务可连接" passed after 0.013 seconds.
+✔ Test "P-15: hello 返回 UNSUPPORTED_VERSION 时按版本不匹配处理" passed after 0.013 seconds.
+✔ Test "A-01 / P-10S: 金样例经快照拼装进入模型" passed after 0.012 seconds.
+✔ Test "P-15: hello 协议范围不兼容时得到版本不匹配" passed after 0.013 seconds.
+✔ Test "正常路径上的降级服务在缺少 token 时仍可给出原因" passed after 0.026 seconds.
+✔ Test "AM-003: 诊断 socket 同样校验服务端 uid" passed after 0.028 seconds.
+✔ Test "AM-003: 正常 socket 连不上时改用诊断 socket，连接状态为降级并带原因" passed after 0.030 seconds.
+✔ Test "AM-003: 诊断 socket 也连不上时按未运行处理" passed after 0.030 seconds.
+✔ Test "A-01: 快照分片拼装后整体替换模型" passed after 0.029 seconds.
+✔ Test "并发写：两个线程各写 200 个 32 KiB 的帧，帧内部不会和另一线程的字节交错" passed after 0.030 seconds.
+✔ Test "A-01: 断线期间列表过期（灰显）" passed after 0.030 seconds.
+✔ Test "A-01: item.removed 与 client/source/routes 增量" passed after 0.031 seconds.
+✔ Test "A-01: 同一事务的多条增量共享 seq，全部按顺序应用（AM-002）" passed after 0.031 seconds.
+✔ Test "AM-003: 诊断 socket 返回的协议不兼容时按版本不匹配处理" passed after 0.035 seconds.
+✔ Suite "AM-003 降级诊断 socket" passed after 0.035 seconds.
+✔ Test "A-01: UNAUTHENTICATED 时重读 token 并重试一次（§16 F17）" passed after 0.033 seconds.
+✔ Test "A-01: 阻塞方法使用独立连接，普通方法复用会话连接（§6.1）" passed after 0.035 seconds.
+✔ Test "§6.2 并发请求按响应 id 匹配" passed after 0.037 seconds.
+✔ Test "P-01: 超过单行上限的响应会断开连接" passed after 0.041 seconds.
+✔ Suite "P-09 / P-15 连接与握手" passed after 0.042 seconds.
+✔ Test "A-01: 断线后模型置灰，重连后以新快照整体替换" passed after 0.041 seconds.
+✔ Suite "A-01 协议客户端" passed after 0.044 seconds.
+✔ Test "RPC cancellation and deadline release the pending call without closing its siblings" passed after 0.048 seconds.
+✔ Test "A-01 重复 begin 后关闭订阅，旧帧不能覆盖重连快照" passed after 0.065 seconds.
+✔ Test "部分写：发送缓冲缩到 4 KiB 后写 1 MiB，循环写完，对端读到的内容逐字节一致" passed after 0.072 seconds.
+✔ Suite "§6.1 SocketTransport.write" passed after 0.074 seconds.
+✔ Test "F17 订阅连续拒绝两次后停下并提示重启" passed after 0.139 seconds.
+✔ Test run with 53 tests in 6 suites passed after 0.139 seconds.
+◇ Test run started.
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "P19 路由图视图" started.
+◇ Suite "Notification 投递、ack 与点击" started.
+◇ Suite "P19 设置窗口" started.
+◇ Suite "P19 设置窗口：独立评审回归" started.
+◇ Suite "B 图标资源与尺寸" started.
+◇ Suite "磨砂背景 token 与像素" started.
+◇ Suite "成果入口：各状态、归档与 §17.5" started.
+◇ Suite "Notification 屏幕提示条浮层" started.
+◇ Suite "P17 外壳" started.
+◇ Suite "主菜单：标准「编辑」菜单与输入框快捷键" started.
+◇ Suite "P17 外壳：Popover 真实事件路径" started.
+◇ Suite "成果入口截图 harness" started.
+◇ Suite "Popover" started.
+◇ Suite "Accessibility CR-4 核对" started.
+◇ Suite "LoopbackApp smoke" started.
+◇ Suite "B 图标真实预览 harness" started.
+◇ Test "端点坐标推迟到主线程回写：布局刚完成时没有连线，让出主线程后连线出现；没有路由时始终没有连线" started.
+◇ Test "点击路由：有事项先打开 Popover 再走 toastAction(.view)；汇总打开 Popover 列表；设置分区走 openSettings" started.
+◇ Test "notify.ack 一批最多 1000 个编号" started.
+◇ Test "没有 bundle 时不请求权限，队列一直扣着（留给正式安装的 App）" started.
+◇ Test "§12.4 重推去重：在队列里或已显示的不重复；ack 过的只补 ack" started.
+◇ Test "add 失败不丢：留在队列里等重试，期间不 ack；重试成功后再 ack" started.
+◇ Test "显示后 ack：三条一次显示、一次 ack，队列清空" started.
+◇ Test "来源定位：飞书、命令行来源、智能体各打开对应卡片，未知来源回到画廊" started.
+◇ Test "请求权限时系统直接报错（没登记 LaunchServices 的 App）：不算拒绝，不显示也不 ack，扣着等下次启动再请求" started.
+◇ Test "清除：确认框后以 CLEAR 调用 data.clear" started.
+◇ Test "A-10 路由图状态机：同侧改选、同点取消、另一侧建线或删线" started.
+◇ Test "连接器画廊：分类、搜索、空态、摘要、状态与动作" started.
+◇ Test "生成规则：四个开关加固定开启项，收藏副标题带表情" started.
+◇ Test "模型同步：乐观覆盖在服务端反映后撤掉，路由与卡片跟随模型，断线时动作不发命令" started.
+◇ Test "命令行来源详情：暂停、恢复、移除记录走 sources.*" started.
+◇ Test "首次启动请求一次权限，之后按系统状态；拒绝时设置页能读到" started.
+◇ Test "先失败的 patch 只撤回自己那个键，另一键成功后行内错误仍指向失败的那个键；重试成功才清" started.
+◇ Test "上次会话留在通知中心里的通知当作已显示：启动即 ack，重推时不再弹" started.
+◇ Test "A-10 路由图：点两端、拖拽、键盘空格三种方式都能建线与删线，点线删除" started.
+◇ Test "只读开关（固定开启、v1 禁用）不发 settings.patch" started.
+◇ Test "观察 model.notifications：新序号的 notify 投递，快照内的旧事件不投递" started.
+◇ Test "路由图左右两栏：来源顺序与可路由性，智能体状态行，端点与头像的无障碍标签" started.
+◇ Test "通知内容：标题、正文、事项编号进 userInfo，按事项分组；类别不泄露预览" started.
+◇ Test "点击通知打开事项；划掉不导航；没有事项的汇总打开列表；内设置按钮打开「通知」分区" started.
+◇ Test "权限未决定时扣住，决定后再投递" started.
+◇ Test "权限状态对象：设置页读 isDenied、调 openSystemSettings / refresh" started.
+◇ Test "§12.1 被拒绝：不显示，但 ack 掉免得每次重连重推；设置页读到「已关闭」" started.
+◇ Test "校验与错误文案：HH:MM、App Secret、details.field、通知授权状态" started.
+◇ Test "通知：等待回复置灰，免打扰与摘要的附属控件只在开启时出现，开始结束不能相同" started.
+◇ Test "数据与隐私：清除确认文案与计数，导出默认文件名" started.
+◇ Test "换绑确认在途时不重复发 confirm_owner；open_id 取待确认请求里的那一个" started.
+◇ Test "本地任务服务开关：暂停与恢复都带撤销，失败时撤回乐观值" started.
+◇ Test "同意接入因显示名重复被拒：提示点名那个客户端，不写进其他分区的设置错误" started.
+◇ Suite "UI 预览 harness" started.
+◇ Test "导出：分片拼接、写临时目录、取消与失败提示" started.
+◇ Test "打开窗口时模型里已有路由：路由图直接可用，点线或再连一次都是删除而不是新增" started.
+◇ Test "飞书卡片：信息、监听设置、未绑定、待确认换绑、O-1 降级帮助文字" started.
+◇ Test "飞书未配置时在「可添加」区，测试中优先显示，离线智能体的活动行" started.
+◇ Test "导出拼接器：多页游标、非法文档与页数上限" started.
+◇ Test "增强对比度：去掉彩色层，底色提到几乎不透明，底色本身不变；标准设置下原样返回" started.
+◇ Test "--pop-bg：底色、三层椭圆渐变的颜色、中心、半径和 stop 与原型一致，叠放顺序对" started.
+◇ Test "待批准：名字、类型、首次出现时间，同意与拒绝" started.
+◇ Test "飞书卡片操作：保存凭据、测试连接、配对码、换绑确认、解绑、暂停同步" started.
+◇ Test "--sheet-bg：底色与两层渐变与原型一致，不加 backdrop" started.
+◇ Test "画出来：四条边上相邻像素连续，椭圆渐变盖住整个框，不在渐变还没透明的地方截断" started.
+◇ Test "ack 失败不丢：保留到下次，与新显示的合并成一次 ack，编号不重复" started.
+◇ Test "飞书官方 PNG 经 SwiftPM Bundle.module 加载" started.
+◇ Test "画出来：Popover 尺寸下左上偏蓝、右下偏红橙、中间是底色" started.
+◇ Test "真实系统调用：导出写临时目录、读取内嵌 Skill 的子进程路径" started.
+◇ Test "画出来：面板尺寸下同样左上偏蓝、右下偏红" started.
+◇ Test "28pt 默认尺寸与动态字母的小字号" started.
+◇ Test "待批准行：显示注册名，显示名与已接入的客户端相似时给出提示（§9.6、§17.3）" started.
+◇ Test "快速连拨两次开关：两个 patch 串行发出，没有假的「操作未完成」，最终值是用户最后的选择" started.
+◇ Test "未配置的飞书卡片：状态是「未配置」而不是「已暂停」" started.
+◇ Test "断线时导出不弹保存面板，提示未连接；导出文档必须带 version 2" started.
+◇ Test "接入 Skill：复制完整原文并提示，读取失败时提示" started.
+◇ Test "画出来：2 倍（Retina）下逐像素平滑，角上取色与 1 倍一致" started.
+◇ Test "配对码：随 pairing_active 显示；被用掉或过期就不再显示；重新发放的码同样过期即清" started.
+◇ Test "NOT_FOUND 没有说明时用兜底文案；传输错误写成无法访问" started.
+◇ Test "画出来：增强对比度下四个角与中间一样是均匀底色" started.
+◇ Test "有提交的每个状态详情都以「打开成果」开头；没有提交的状态不出现" started.
+◇ Test "智能体详情条：事项计数、移除确认文案、查看任务、重新发放凭据、移除记录" started.
+◇ Test "归档行可进详情：详情有「打开成果」和时间线，返回与 Esc 回到归档行，不发任何变更方法" started.
+◇ Test "§17.5：白名单预览与默认应用、reveal_only / 脚本 / HTML / 带执行位只显示访达、缺失与服务端无路径、本地不可读" started.
+◇ Test "浮层上的「查看」：两个窗口都没开时先让外壳打开 Popover，再进入详情；「撤销」不打开窗口" started.
+◇ Test "离开飞书卡片时清掉 App Secret 草稿；重新打开时 Secret 为空、App ID 保留" started.
+◇ Test "stop 后不再显示；增强对比度用不透明背景和高对比调色板" started.
+◇ Test "「撤销」「查看」调用 env.toastAction，不另存提示条状态" started.
+◇ Test "屏幕右上角：右边与顶部各留 12pt，宽 320" started.
+◇ Test "§11.8 位置规则：只在两个窗口都没开时显示" started.
+◇ Test "knownItem 取版本最新的来源：快照、归档页或 items.get" started.
+◇ Test "开启「减少动态效果」时不位移、不淡入，直接出现在最终位置" started.
+◇ Test "主菜单认领 ⌘Z/⇧⌘Z/⌘X/⌘C/⌘V/⌘A；空菜单不认领（没有主菜单时按键落空）" started.
+◇ Test "App Secret（NSSecureTextField）聚焦时「拷贝」「剪切」被 field editor 禁用；App ID（NSTextField）照常启用" started.
+◇ Test "App ID（NSTextField）与 App Secret（NSSecureTextField）的 field editor 都响应编辑菜单的动作，差别只在掩码显示" started.
+◇ Test "A-11 暂停领取与来源告警打开各自的设置分区" started.
+◇ Test "P17-02 bootstrap 被拒后检查准确标签，并停止启动操作" started.
+◇ Test "主菜单：第一项是应用菜单；「编辑」含撤销/重做 ‖ 剪切/拷贝/粘贴/全选，⌘ 系快捷键，target 留给响应链，自动启用" started.
+◇ Test "RI1 生产接线：根列表 Esc 经 closePopover 收起，固定时不收起（AM-034）" started.
+◇ Test "RI1 popoverEscape 指向最新的 PopoverController；控制器释放后 env 不持有它，事件原样放行（AM-034）" started.
+◇ Test "端点按键：空格和回车都是「点端点」，Esc 取消选中，其他键忽略；走与点击同一个入口" started.
+◇ Test "实际文件系统执行首次安装、升级和路径权限检查" started.
+◇ Test "A-11 未运行、禁用、版本不匹配、降级和恢复动作" started.
+◇ Test "A-02 菜单栏数字、动态效果和无障碍名称" started.
+◇ Test "外壳主类、Popover 固定策略及设置窗口承载" started.
+◇ Test "连线的点击命中区域是 14pt 宽的描边，不是细线围出的面积" started.
+◇ Test "设置窗口磨砂：底铺到标题栏，内容避开标题栏，尺寸按标题栏下的布局区" started.
+◇ Test "同时启动的实例选出同一位保留者" started.
+◇ Test "多轮：面板显示最新一轮（新的在前）；返工中说明这是上一轮的成果；优先选中可预览的文件" started.
+◇ Test "进行中打开成果：只问路径，不改状态、不发任何变更方法" started.
+◇ Test "服务已加载时只 kickstart，保留正在运行的任务" started.
+◇ Test "无法确认旧服务已卸载时中止升级" started.
+◇ Test "提示条只有一份：路由撤销经 toastAction 执行，查看动作可跨窗口" started.
+◇ Test "按场景显示 Popover 供截图" started.
+◇ Test "跟随 toasts.current：出现、窗口打开时隐藏、都关了再出现、消失时隐藏；自动消失由 AppToastCenter 负责" started.
+◇ Test "P17-01 安装、升级、单实例与禁用检测" started.
+◇ Test "原型 index.html 的每个 aria-label 都在附录 D 对照表里" started.
+◇ Test "归档行上的「打开成果」直接开面板并回到那一行；没有成果的行不响应" started.
+◇ Test "核对逻辑：源码缺片段、未登记的文案差异、原型新标签都会被报出来" started.
+◇ Test "RI1 Esc 监听只把 Popover 窗口的 Esc 交给 popoverEscape，消费了才吞掉，外壳自己不收起（AM-034）" started.
+◇ Test "RI1 真实事件路径：未固定时详情页 Esc 只退一层、Popover 不关闭，根列表 Esc 才收起，每次按键只处理一次（AM-035）" started.
+◇ Test "监听设置与关键词：开关只发改动的键，关键词不合法保留输入，服务端拒绝时保留草稿并指出字段" started.
+◇ Test "A-04 相对时间临界值" started.
+◇ Test "A-06 键盘导航与弹层返回焦点" started.
+◇ Test "P17、P18、P20 的 VoiceOver 标签在源码里都在；与附录 D 不一致的地方都登记了原因" started.
+◇ Test "P17-03 LaunchAgent 的路径、启动与崩溃恢复参数" started.
+◇ Test "A-07 确认、模板隔离、引号转义与清理" started.
+◇ Test "A-08 成果从严采用打开策略" started.
+◇ Test "A-05 面板空值提示" started.
+◇ Test "A-02 分组、排序、计数、空状态与副标题优先级" started.
+◇ Test "app and client modules link" started.
+◇ Test "A-06 Esc 经控制器逐层返回：确认框 → 面板 → 详情或归档 → 收起；固定时根列表不收起（AM-034）" started.
+◇ Test "A-07 「回到 X」拒绝前导短横线的 session_id（AM-025）" started.
+◇ Test "A-05 回答、打回和回复来源的请求与面板状态" started.
+◇ Test "A-05 面板保留打开时的版本、断线禁用与冲突文案" started.
+◇ Test "A-03 验收请求重试、版本、撤销令牌、搁置自动展开与归档翻页" started.
+◇ Test "行淡出期间新打开的面板保留草稿" started.
+◇ Test "A-03 每个状态的快捷动作和详情按钮" started.
+◇ Test "浮层的 VoiceOver 标签来自按钮文字（撤销/查看），出现时播报文案；焦点环与按钮特征由 P18 的 PopoverControl 提供" started.
+◇ Test "A-03 离线执行者、返工、第三方路由、系统提醒和提交记录" started.
+◇ Test "A-09 快速记录交给谁与字符上限" started.
+◇ Test "A-09 快速记录向服务发送目标并显示提示" started.
+◇ Test "验收仅适用于待处理和等待验收，预览保留打开时的版本" started.
+◇ Test "真实临时命令文件权限与定时清理" started.
+◇ Test "发一条测试事项：只算资格，高亮有资格的线，提示三选一" started.
+◇ Test "生产设置窗口与图标尺寸／背景矩阵" started.
+◇ Test "关闭「减少动态效果」时从下方 20pt 淡入升起" started.
+✔ Test "A-11 暂停领取与来源告警打开各自的设置分区" passed after 0.001 seconds.
+✔ Test "服务已加载时只 kickstart，保留正在运行的任务" passed after 0.001 seconds.
+✔ Test "P17-02 bootstrap 被拒后检查准确标签，并停止启动操作" passed after 0.001 seconds.
+◇ Test "按场景显示 Popover 与设置窗口供截图" started.
+✔ Test "A-11 未运行、禁用、版本不匹配、降级和恢复动作" passed after 0.001 seconds.
+✔ Test "同时启动的实例选出同一位保留者" passed after 0.001 seconds.
+✔ Test "P17-01 安装、升级、单实例与禁用检测" passed after 0.001 seconds.
+✔ Test "无法确认旧服务已卸载时中止升级" passed after 0.001 seconds.
+✔ Test "app and client modules link" passed after 0.001 seconds.
+✔ Test "A-02 菜单栏数字、动态效果和无障碍名称" passed after 0.001 seconds.
+✔ Suite "LoopbackApp smoke" passed after 0.001 seconds.
+✔ Test "P17-03 LaunchAgent 的路径、启动与崩溃恢复参数" passed after 0.001 seconds.
+✔ Test "增强对比度：去掉彩色层，底色提到几乎不透明，底色本身不变；标准设置下原样返回" passed after 0.002 seconds.
+✔ Test "--sheet-bg：底色与两层渐变与原型一致，不加 backdrop" passed after 0.002 seconds.
+✔ Test "--pop-bg：底色、三层椭圆渐变的颜色、中心、半径和 stop 与原型一致，叠放顺序对" passed after 0.002 seconds.
+✔ Test "实际文件系统执行首次安装、升级和路径权限检查" passed after 0.010 seconds.
+✔ Test "权限状态对象：设置页读 isDenied、调 openSystemSettings / refresh" passed after 0.357 seconds.
+✔ Test "画出来：四条边上相邻像素连续，椭圆渐变盖住整个框，不在渐变还没透明的地方截断" passed after 0.388 seconds.
+✔ Test "画出来：Popover 尺寸下左上偏蓝、右下偏红橙、中间是底色" passed after 0.389 seconds.
+✔ Test "画出来：面板尺寸下同样左上偏蓝、右下偏红" passed after 0.389 seconds.
+✔ Test "接入 Skill：复制完整原文并提示，读取失败时提示" passed after 0.389 seconds.
+✔ Test "画出来：2 倍（Retina）下逐像素平滑，角上取色与 1 倍一致" passed after 0.402 seconds.
+✔ Test "画出来：增强对比度下四个角与中间一样是均匀底色" passed after 0.402 seconds.
+✔ Suite "磨砂背景 token 与像素" passed after 0.403 seconds.
+✔ Test "真实系统调用：导出写临时目录、读取内嵌 Skill 的子进程路径" passed after 0.416 seconds.
+✔ Test "RI1 popoverEscape 指向最新的 PopoverController；控制器释放后 env 不持有它，事件原样放行（AM-034）" passed after 0.416 seconds.
+✔ Test "RI1 生产接线：根列表 Esc 经 closePopover 收起，固定时不收起（AM-034）" passed after 0.418 seconds.
+✔ Test "外壳主类、Popover 固定策略及设置窗口承载" passed after 0.481 seconds.
+✔ Test "RI1 Esc 监听只把 Popover 窗口的 Esc 交给 popoverEscape，消费了才吞掉，外壳自己不收起（AM-034）" passed after 0.548 seconds.
+✔ Test "按场景显示 Popover 供截图" passed after 0.581 seconds.
+✔ Suite "成果入口截图 harness" passed after 0.582 seconds.
+✔ Test "生产设置窗口与图标尺寸／背景矩阵" passed after 0.583 seconds.
+✔ Suite "B 图标真实预览 harness" passed after 0.584 seconds.
+✔ Test "按场景显示 Popover 与设置窗口供截图" passed after 0.583 seconds.
+✔ Suite "UI 预览 harness" passed after 0.584 seconds.
+✔ Test "离开飞书卡片时清掉 App Secret 草稿；重新打开时 Secret 为空、App ID 保留" passed after 0.652 seconds.
+✔ Test "设置窗口磨砂：底铺到标题栏，内容避开标题栏，尺寸按标题栏下的布局区" passed after 1.070 seconds.
+✔ Suite "P17 外壳" passed after 1.071 seconds.
+✔ Test "没有 bundle 时不请求权限，队列一直扣着（留给正式安装的 App）" passed after 1.094 seconds.
+✔ Test "请求权限时系统直接报错（没登记 LaunchServices 的 App）：不算拒绝，不显示也不 ack，扣着等下次启动再请求" passed after 1.094 seconds.
+✔ Test "点击通知打开事项；划掉不导航；没有事项的汇总打开列表；内设置按钮打开「通知」分区" passed after 1.096 seconds.
+✔ Test "通知内容：标题、正文、事项编号进 userInfo，按事项分组；类别不泄露预览" passed after 1.096 seconds.
+✔ Test "飞书官方 PNG 经 SwiftPM Bundle.module 加载" passed after 1.097 seconds.
+✔ Test "NOT_FOUND 没有说明时用兜底文案；传输错误写成无法访问" passed after 1.097 seconds.
+✔ Test "28pt 默认尺寸与动态字母的小字号" passed after 1.097 seconds.
+✔ Suite "B 图标资源与尺寸" passed after 1.097 seconds.
+✔ Test "有提交的每个状态详情都以「打开成果」开头；没有提交的状态不出现" passed after 1.097 seconds.
+✔ Test "§11.8 位置规则：只在两个窗口都没开时显示" passed after 1.097 seconds.
+✔ Test "主菜单认领 ⌘Z/⇧⌘Z/⌘X/⌘C/⌘V/⌘A；空菜单不认领（没有主菜单时按键落空）" passed after 1.097 seconds.
+✔ Test "开启「减少动态效果」时不位移、不淡入，直接出现在最终位置" passed after 1.097 seconds.
+✔ Test "端点坐标推迟到主线程回写：布局刚完成时没有连线，让出主线程后连线出现；没有路由时始终没有连线" passed after 1.118 seconds.
+✔ Suite "P19 路由图视图" passed after 1.118 seconds.
+✔ Test "App Secret（NSSecureTextField）聚焦时「拷贝」「剪切」被 field editor 禁用；App ID（NSTextField）照常启用" passed after 1.119 seconds.
+✔ Test "App ID（NSTextField）与 App Secret（NSSecureTextField）的 field editor 都响应编辑菜单的动作，差别只在掩码显示" passed after 1.119 seconds.
+✔ Test "屏幕右上角：右边与顶部各留 12pt，宽 320" passed after 1.119 seconds.
+✔ Test "主菜单：第一项是应用菜单；「编辑」含撤销/重做 ‖ 剪切/拷贝/粘贴/全选，⌘ 系快捷键，target 留给响应链，自动启用" passed after 1.119 seconds.
+✔ Suite "主菜单：标准「编辑」菜单与输入框快捷键" passed after 1.119 seconds.
+✔ Test "多轮：面板显示最新一轮（新的在前）；返工中说明这是上一轮的成果；优先选中可预览的文件" passed after 1.120 seconds.
+✔ Test "A-04 相对时间临界值" passed after 1.120 seconds.
+✔ Test "原型 index.html 的每个 aria-label 都在附录 D 对照表里" passed after 1.120 seconds.
+✔ Test "A-06 键盘导航与弹层返回焦点" passed after 1.120 seconds.
+✔ Test "A-08 成果从严采用打开策略" passed after 1.120 seconds.
+✔ Test "A-05 面板空值提示" passed after 1.120 seconds.
+✔ Test "核对逻辑：源码缺片段、未登记的文案差异、原型新标签都会被报出来" passed after 1.120 seconds.
+✔ Test "A-07 「回到 X」拒绝前导短横线的 session_id（AM-025）" passed after 1.120 seconds.
+✔ Test "A-07 确认、模板隔离、引号转义与清理" passed after 1.120 seconds.
+✔ Test "P17、P18、P20 的 VoiceOver 标签在源码里都在；与附录 D 不一致的地方都登记了原因" passed after 1.120 seconds.
+✔ Test "A-02 分组、排序、计数、空状态与副标题优先级" passed after 1.120 seconds.
+✔ Test "归档行上的「打开成果」直接开面板并回到那一行；没有成果的行不响应" passed after 1.121 seconds.
+✔ Test "A-03 离线执行者、返工、第三方路由、系统提醒和提交记录" passed after 1.120 seconds.
+✔ Test "A-06 Esc 经控制器逐层返回：确认框 → 面板 → 详情或归档 → 收起；固定时根列表不收起（AM-034）" passed after 1.120 seconds.
+✔ Test "浮层的 VoiceOver 标签来自按钮文字（撤销/查看），出现时播报文案；焦点环与按钮特征由 P18 的 PopoverControl 提供" passed after 1.121 seconds.
+✔ Test "A-09 快速记录交给谁与字符上限" passed after 1.120 seconds.
+✔ Test "A-03 每个状态的快捷动作和详情按钮" passed after 1.120 seconds.
+✔ Test "A-05 面板保留打开时的版本、断线禁用与冲突文案" passed after 1.120 seconds.
+✔ Suite "Accessibility CR-4 核对" passed after 1.121 seconds.
+✔ Test "关闭「减少动态效果」时从下方 20pt 淡入升起" passed after 1.121 seconds.
+✔ Test "A-09 快速记录向服务发送目标并显示提示" passed after 1.121 seconds.
+✔ Test "notify.ack 一批最多 1000 个编号" passed after 1.121 seconds.
+✔ Test "真实临时命令文件权限与定时清理" passed after 1.121 seconds.
+✔ Test "add 失败不丢：留在队列里等重试，期间不 ack；重试成功后再 ack" passed after 1.123 seconds.
+✔ Test "显示后 ack：三条一次显示、一次 ack，队列清空" passed after 1.123 seconds.
+✔ Test "来源定位：飞书、命令行来源、智能体各打开对应卡片，未知来源回到画廊" passed after 1.123 seconds.
+✔ Test "A-10 路由图状态机：同侧改选、同点取消、另一侧建线或删线" passed after 1.123 seconds.
+✔ Test "路由图左右两栏：来源顺序与可路由性，智能体状态行，端点与头像的无障碍标签" passed after 1.123 seconds.
+✔ Test "生成规则：四个开关加固定开启项，收藏副标题带表情" passed after 1.123 seconds.
+✔ Test "§12.1 被拒绝：不显示，但 ack 掉免得每次重连重推；设置页读到「已关闭」" passed after 1.123 seconds.
+✔ Test "校验与错误文案：HH:MM、App Secret、details.field、通知授权状态" passed after 1.123 seconds.
+✔ Test "数据与隐私：清除确认文案与计数，导出默认文件名" passed after 1.123 seconds.
+✔ Test "权限未决定时扣住，决定后再投递" passed after 1.123 seconds.
+✔ Test "飞书卡片：信息、监听设置、未绑定、待确认换绑、O-1 降级帮助文字" passed after 1.123 seconds.
+✔ Test "飞书未配置时在「可添加」区，测试中优先显示，离线智能体的活动行" passed after 1.123 seconds.
+✔ Test "未配置的飞书卡片：状态是「未配置」而不是「已暂停」" passed after 1.123 seconds.
+✔ Test "连接器画廊：分类、搜索、空态、摘要、状态与动作" passed after 1.123 seconds.
+✔ Test "待批准行：显示注册名，显示名与已接入的客户端相似时给出提示（§9.6、§17.3）" passed after 1.123 seconds.
+✔ Test "连线的点击命中区域是 14pt 宽的描边，不是细线围出的面积" passed after 1.139 seconds.
+✔ Test "提示条只有一份：路由撤销经 toastAction 执行，查看动作可跨窗口" passed after 1.139 seconds.
+✔ Test "验收仅适用于待处理和等待验收，预览保留打开时的版本" passed after 1.139 seconds.
+✔ Test "首次启动请求一次权限，之后按系统状态；拒绝时设置页能读到" passed after 1.143 seconds.
+✔ Test "模型同步：乐观覆盖在服务端反映后撤掉，路由与卡片跟随模型，断线时动作不发命令" passed after 1.143 seconds.
+✔ Test "同意接入因显示名重复被拒：提示点名那个客户端，不写进其他分区的设置错误" passed after 1.143 seconds.
+✔ Test "断线时导出不弹保存面板，提示未连接；导出文档必须带 version 2" passed after 1.143 seconds.
+✔ Test "点击路由：有事项先打开 Popover 再走 toastAction(.view)；汇总打开 Popover 列表；设置分区走 openSettings" passed after 1.144 seconds.
+✔ Test "观察 model.notifications：新序号的 notify 投递，快照内的旧事件不投递" passed after 1.144 seconds.
+✔ Test "端点按键：空格和回车都是「点端点」，Esc 取消选中，其他键忽略；走与点击同一个入口" passed after 1.143 seconds.
+✔ Test "knownItem 取版本最新的来源：快照、归档页或 items.get" passed after 1.143 seconds.
+✔ Test "发一条测试事项：只算资格，高亮有资格的线，提示三选一" passed after 1.143 seconds.
+✔ Test "行淡出期间新打开的面板保留草稿" passed after 1.143 seconds.
+✔ Test "上次会话留在通知中心里的通知当作已显示：启动即 ack，重推时不再弹" passed after 1.145 seconds.
+✔ Test "清除：确认框后以 CLEAR 调用 data.clear" passed after 1.145 seconds.
+✔ Test "只读开关（固定开启、v1 禁用）不发 settings.patch" passed after 1.145 seconds.
+✔ Test "导出拼接器：多页游标、非法文档与页数上限" passed after 1.145 seconds.
+✔ Test "进行中打开成果：只问路径，不改状态、不发任何变更方法" passed after 1.144 seconds.
+✔ Test "§12.4 重推去重：在队列里或已显示的不重复；ack 过的只补 ack" passed after 1.149 seconds.
+✔ Test "A-05 回答、打回和回复来源的请求与面板状态" passed after 1.149 seconds.
+✔ Test "A-03 验收请求重试、版本、撤销令牌、搁置自动展开与归档翻页" passed after 1.149 seconds.
+✔ Suite "Popover" passed after 1.150 seconds.
+✔ Test "待批准：名字、类型、首次出现时间，同意与拒绝" passed after 1.150 seconds.
+✔ Test "归档行可进详情：详情有「打开成果」和时间线，返回与 Esc 回到归档行，不发任何变更方法" passed after 1.150 seconds.
+✔ Test "打开窗口时模型里已有路由：路由图直接可用，点线或再连一次都是删除而不是新增" passed after 1.150 seconds.
+✔ Test "命令行来源详情：暂停、恢复、移除记录走 sources.*" passed after 1.150 seconds.
+✔ Test "导出：分片拼接、写临时目录、取消与失败提示" passed after 1.150 seconds.
+✔ Test "配对码：随 pairing_active 显示；被用掉或过期就不再显示；重新发放的码同样过期即清" passed after 1.151 seconds.
+✔ Test "ack 失败不丢：保留到下次，与新显示的合并成一次 ack，编号不重复" passed after 1.151 seconds.
+✔ Suite "Notification 投递、ack 与点击" passed after 1.151 seconds.
+✔ Test "本地任务服务开关：暂停与恢复都带撤销，失败时撤回乐观值" passed after 1.151 seconds.
+✔ Test "智能体详情条：事项计数、移除确认文案、查看任务、重新发放凭据、移除记录" passed after 1.151 seconds.
+✔ Test "§17.5：白名单预览与默认应用、reveal_only / 脚本 / HTML / 带执行位只显示访达、缺失与服务端无路径、本地不可读" passed after 1.152 seconds.
+✔ Suite "成果入口：各状态、归档与 §17.5" passed after 1.153 seconds.
+✔ Test "「撤销」「查看」调用 env.toastAction，不另存提示条状态" passed after 1.153 seconds.
+✔ Test "通知：等待回复置灰，免打扰与摘要的附属控件只在开启时出现，开始结束不能相同" passed after 1.157 seconds.
+✔ Test "监听设置与关键词：开关只发改动的键，关键词不合法保留输入，服务端拒绝时保留草稿并指出字段" passed after 1.158 seconds.
+✔ Test "stop 后不再显示；增强对比度用不透明背景和高对比调色板" passed after 1.159 seconds.
+✔ Test "A-10 路由图：点两端、拖拽、键盘空格三种方式都能建线与删线，点线删除" passed after 1.159 seconds.
+✔ Test "飞书卡片操作：保存凭据、测试连接、配对码、换绑确认、解绑、暂停同步" passed after 1.160 seconds.
+✔ Suite "P19 设置窗口" passed after 1.161 seconds.
+✔ Test "跟随 toasts.current：出现、窗口打开时隐藏、都关了再出现、消失时隐藏；自动消失由 AppToastCenter 负责" passed after 1.163 seconds.
+✔ Test "换绑确认在途时不重复发 confirm_owner；open_id 取待确认请求里的那一个" passed after 1.165 seconds.
+✔ Test "先失败的 patch 只撤回自己那个键，另一键成功后行内错误仍指向失败的那个键；重试成功才清" passed after 1.166 seconds.
+✔ Test "快速连拨两次开关：两个 patch 串行发出，没有假的「操作未完成」，最终值是用户最后的选择" passed after 1.175 seconds.
+✔ Suite "P19 设置窗口：独立评审回归" passed after 1.175 seconds.
+✔ Test "浮层上的「查看」：两个窗口都没开时先让外壳打开 Popover，再进入详情；「撤销」不打开窗口" passed after 1.794 seconds.
+✔ Suite "Notification 屏幕提示条浮层" passed after 1.795 seconds.
+✔ Test "RI1 真实事件路径：未固定时详情页 Esc 只退一层、Popover 不关闭，根列表 Esc 才收起，每次按键只处理一次（AM-035）" passed after 2.523 seconds.
+◇ Test "RI1 真实事件路径：固定时 Esc 退层不收起，根列表也不收起（AM-035）" started.
+✔ Test "RI1 真实事件路径：固定时 Esc 退层不收起，根列表也不收起（AM-035）" passed after 2.312 seconds.
+◇ Test "RI1 真实事件路径：Esc 落到 Popover 窗口时 NSPopover 也不关闭（监听放行、未固定）（AM-035）" started.
+✔ Test "RI1 真实事件路径：Esc 落到 Popover 窗口时 NSPopover 也不关闭（监听放行、未固定）（AM-035）" passed after 2.391 seconds.
+◇ Test "RI1 真实事件路径：点击 Popover 自身不收起；点击外部未固定收起、固定不收起（§11.2，AM-035）" started.
+✔ Test "RI1 真实事件路径：点击 Popover 自身不收起；点击外部未固定收起、固定不收起（§11.2，AM-035）" passed after 5.386 seconds.
+◇ Test "RI1 真实事件路径：App 失活（Cmd-Tab、点其他 App）未固定收起、固定不收起（§11.2，AM-035）" started.
+✔ Test "RI1 真实事件路径：App 失活（Cmd-Tab、点其他 App）未固定收起、固定不收起（§11.2，AM-035）" passed after 4.741 seconds.
+◇ Test "RI1 真实事件路径：关闭动画未结束就重新打开，迟到的 popoverDidClose 不拆监听，Esc 仍只处理一次（AM-035）" started.
+✔ Test "RI1 真实事件路径：关闭动画未结束就重新打开，迟到的 popoverDidClose 不拆监听，Esc 仍只处理一次（AM-035）" passed after 3.225 seconds.
+◇ Test "RI1 真实事件路径：关闭动画期间点击菜单栏图标是重新打开，不是再次关闭（AM-036）" started.
+✔ Test "RI1 真实事件路径：关闭动画期间点击菜单栏图标是重新打开，不是再次关闭（AM-036）" passed after 2.600 seconds.
+◇ Test "RI1 真实事件路径：打开动画未结束就收起，之后不会残留「打开」状态与监听（AM-035）" started.
+✔ Test "RI1 真实事件路径：打开动画未结束就收起，之后不会残留「打开」状态与监听（AM-035）" passed after 1.391 seconds.
+✔ Suite "P17 外壳：Popover 真实事件路径" passed after 24.575 seconds.
+✔ Test run with 134 tests in 17 suites passed after 24.575 seconds.
+ok: swift test
+check: all passed

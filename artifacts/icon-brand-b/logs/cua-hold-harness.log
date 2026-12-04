@@ -1,0 +1,9 @@
+◇ Test run started.
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Agent 品牌图标真实预览 harness" started.
+◇ Test "生产设置窗口与图标尺寸／背景矩阵" started.
+B icon evidence: 3 entries at /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/../dist/icon-brand-b/worker-b/cua-hold
+✔ Test "生产设置窗口与图标尺寸／背景矩阵" passed after 93.600 seconds.
+✔ Suite "Agent 品牌图标真实预览 harness" passed after 93.601 seconds.
+✔ Test run with 1 test in 1 suite passed after 93.601 seconds.

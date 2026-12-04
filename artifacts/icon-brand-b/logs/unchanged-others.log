@@ -1,0 +1,54 @@
+# 其他 Agent / 飞书未变（Worker B，2026-12-04T09:34Z）
+## 1. 源码 PNG 与 e004e21 的差异
+ .../LoopbackApp/Resources/Brand/AgentAssets.json   |  41 ++++-
+ .../LoopbackApp/Resources/Brand/Cindy-LICENSE.txt  | 202 ---------------------
+ app/Sources/LoopbackApp/Resources/Brand/Cindy.png  | Bin 71128 -> 1542691 bytes
+ 3 files changed, 33 insertions(+), 210 deletions(-)
+## 2. 当前源码哈希
+a99925e6db13b5a72c64dde7ec4d9b63b8af6d84ec2e5fd2e7c975d00a519c3c  Feishu.png
+c7b5642f810adfba78781592d9dec18d7eb376c7ebf403c4d882fb9d39f65408  ClaudeCode.png
+20e104394082ee2d501a2bd118ec36b8ae8bcf75c8ab5dee51c3a361e34f6837  Codex.png
+12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972  Dsh.png
+bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989  Cindy.png
+## 3. AgentAssets.json 非 cindy 条目
+cindy        CHANGED
+claude-code  unchanged
+codex        unchanged
+dsh          unchanged
+## 4. 构建包内品牌 PNG（dist/Loopback.app，build-app --no-install 产物）
+bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989  ./Contents/Resources/Loopback_LoopbackApp.bundle/Contents/Resources/Brand/Cindy.png
+c7b5642f810adfba78781592d9dec18d7eb376c7ebf403c4d882fb9d39f65408  ./Contents/Resources/Loopback_LoopbackApp.bundle/Contents/Resources/Brand/ClaudeCode.png
+20e104394082ee2d501a2bd118ec36b8ae8bcf75c8ab5dee51c3a361e34f6837  ./Contents/Resources/Loopback_LoopbackApp.bundle/Contents/Resources/Brand/Codex.png
+12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972  ./Contents/Resources/Loopback_LoopbackApp.bundle/Contents/Resources/Brand/Dsh.png
+a99925e6db13b5a72c64dde7ec4d9b63b8af6d84ec2e5fd2e7c975d00a519c3c  ./Contents/Resources/Loopback_LoopbackApp.bundle/Contents/Resources/Brand/Feishu.png
+preview in bundle: 0  Cindy-LICENSE.txt in bundle: 0
+## 5. design/current/resources/agents.js 非 Cindy 的 src（node 求值后比对）
+cindy        src 6529e2fa3f4b0298 -> 9bc819c2b08465ed CHANGED | bytes 94862 -> 672598
+claude-code  src d649b17ee75d5a29 -> d649b17ee75d5a29 unchanged | bytes 18742 -> 18742
+codex        src 5d4d2e07a2ccf97d -> 5d4d2e07a2ccf97d unchanged | bytes 8794 -> 8794
+dsh          src 77ecccdbca9ad916 -> 77ecccdbca9ad916 unchanged | bytes 171782 -> 171782
+## 6. 真实窗口矩阵：飞书/Codex/ClaudeCode/Dsh 四行 vs e004e21 证据（imgdiff）
+dark  飞书       760x64 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.00%
+dark  Codex        760x64 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.00%
+dark  ClaudeCode   760x64 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.00%
+dark  Dsh          760x64 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.00%
+light 飞书       760x64 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.00%
+light Codex        760x64 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.00%
+light ClaudeCode   760x64 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.00%
+light Dsh          760x64 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.00%
+## 7. 12 个场景 vs e004e21 证据：差异像素外接框
+gallery-connected      differing pixels=420 bbox x 206..227 y 230..250 (22x21)
+gallery-offline        differing pixels=329 bbox x 206..227 y 230..250 (22x21)
+gallery-stale          differing pixels=322 bbox x 206..227 y 230..250 (22x21)
+gallery-disabled       differing pixels=420 bbox x 206..227 y 30..50 (22x21)
+gallery-error          differing pixels=420 bbox x 206..227 y 230..250 (22x21)
+agent-detail-offline   differing pixels=349 bbox x 206..227 y 67..88 (22x22)
+route-selected         differing pixels=443 bbox x 535..556 y 224..245 (22x22)
+route-unselected       differing pixels=443 bbox x 535..556 y 224..245 (22x22)
+route-offline          differing pixels=443 bbox x 535..556 y 224..245 (22x22)
+feishu-detail          identical (0 pixels differ >24)
+feishu-detail-error    identical (0 pixels differ >24)
+## 8. OpenDesign 预览 vs 生产原图
+1024x1024 meanAbsDiff R=1.93 G=1.72 B=1.78  pixelsWithDelta>24=0.05%
+Cindy.png 1024x1024: alpha<255 pixels=0 (0.00%), corners TL a=255 TR a=255
+cindy-opendesign-preview.png 1024x1024: alpha<255 pixels=0 (0.00%), corners TL a=255 TR a=255

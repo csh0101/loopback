@@ -1,0 +1,174 @@
+{
+  "appPath" : "\/Users\/d-robotics\/Projects\/loopback\/.cindy-worktrees\/epic-engelbart\/dist\/Loopback.app",
+  "CFBundleIconFile" : "AppIcon",
+  "files" : [
+    {
+      "file" : "app-icon-16.png",
+      "height" : 16,
+      "sha256" : "d125eb5c96291fc79944b718c1e45a23cd25333cbefe55cafeefda6a848dfd4a",
+      "width" : 16
+    },
+    {
+      "file" : "app-icon-32.png",
+      "height" : 32,
+      "sha256" : "5631e8e5646605721e3a8472dc4ae42eecc1d6e9443b120bd0173291ecc65fe2",
+      "width" : 32
+    },
+    {
+      "file" : "app-icon-64.png",
+      "height" : 64,
+      "sha256" : "d28567daaa27c7707d473e2549e0450789daf6875205500a4150672f0e02804f",
+      "width" : 64
+    },
+    {
+      "file" : "app-icon-128.png",
+      "height" : 128,
+      "sha256" : "cf5a7eab7f05fd040f17f2e5ac2efcc5684f24b2f0b8f41a8cf86f18d7a09fde",
+      "width" : 128
+    },
+    {
+      "file" : "app-icon-256.png",
+      "height" : 256,
+      "sha256" : "45166703b3f541f2d46b386a20efa7d789a42add0e72e85977f8c49f8a350457",
+      "width" : 256
+    },
+    {
+      "file" : "app-icon-512.png",
+      "height" : 512,
+      "sha256" : "e74287dbff749a28c63ed9205c60d140b83435461890f5e2124c428b04d0376a",
+      "width" : 512
+    }
+  ],
+  "LSUIElement" : true,
+  "method" : "NSWorkspace.shared.icon(forFile:) + NSImage.draw（只读，不启动目标 App）",
+  "representationPixelSizes" : [
+    [
+      32,
+      32
+    ],
+    [
+      32,
+      32
+    ],
+    [
+      64,
+      64
+    ],
+    [
+      64,
+      64
+    ],
+    [
+      16,
+      16
+    ],
+    [
+      16,
+      16
+    ],
+    [
+      32,
+      32
+    ],
+    [
+      32,
+      32
+    ],
+    [
+      18,
+      18
+    ],
+    [
+      18,
+      18
+    ],
+    [
+      36,
+      36
+    ],
+    [
+      36,
+      36
+    ],
+    [
+      24,
+      24
+    ],
+    [
+      24,
+      24
+    ],
+    [
+      48,
+      48
+    ],
+    [
+      48,
+      48
+    ],
+    [
+      128,
+      128
+    ],
+    [
+      128,
+      128
+    ],
+    [
+      256,
+      256
+    ],
+    [
+      256,
+      256
+    ],
+    [
+      256,
+      256
+    ],
+    [
+      256,
+      256
+    ],
+    [
+      512,
+      512
+    ],
+    [
+      512,
+      512
+    ],
+    [
+      512,
+      512
+    ],
+    [
+      512,
+      512
+    ],
+    [
+      1024,
+      1024
+    ],
+    [
+      1024,
+      1024
+    ],
+    [
+      1024,
+      1024
+    ],
+    [
+      1024,
+      1024
+    ],
+    [
+      2048,
+      2048
+    ],
+    [
+      2048,
+      2048
+    ]
+  ]
+}

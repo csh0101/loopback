@@ -10,6 +10,8 @@ OpenDesign 的稿件、批注和导出 HTML 只是提案，不能直接写入仓
 - `AM-<编号>.tokens.json`：可选的 JSON Patch（RFC 6902）数组，目标为 `design/current/tokens.json` 的 `tokens` 对象。路径形如 `/tokens/color.accent/value`。
 - 改前/改后截图和指标：放在 `dist/design-current-v1/` 或 Lead 的 receipts 目录，只在本文件中引用，不复制进设计源。
 
+Agent 图标不直接复制进 `design/current/`。`tools/sync_agent_icons.py` 从生产 `AgentAssets.json` 校验哈希和尺寸，生成 `resources/agents.js` 的离线数据 URL；单文件 OpenDesign bundle 再内联该模块。
+
 ## Markdown 必需的四节
 
 ```markdown

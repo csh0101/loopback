@@ -184,8 +184,25 @@
     return `<div class="settings-surface" data-scene="${esc(id)}">${sidebar(scene.selectedSection)}<main class="settings-main">${content}</main></div>`;
   }
 
+  function agentIcon(clientName, letter, offline = false) {
+    const asset = clientName && globalThis.DESIGN_AGENT_ICONS ? globalThis.DESIGN_AGENT_ICONS[clientName] : null;
+    if (!asset) return "";
+    return `<span class="letter-icon brand-icon agent-brand-icon ${offline ? "offline" : ""}" data-agent="${esc(clientName)}" aria-hidden="true"><img src="${asset.src}" alt=""></span>`;
+  }
+
+  function connectorIcon(item, offline = false) {
+    const branded = item.clientName ? agentIcon(item.clientName, item.letter, offline) : "";
+    if (branded) return branded;
+    if (item.icon === "feishu" || item.type === "feishu") {
+      return `<span class="letter-icon brand-icon ${offline ? "offline" : ""}" aria-hidden="true"><img src="../../app/Sources/LoopbackApp/Resources/Brand/Feishu.png" alt=""></span>`;
+    }
+    const letter = String(item.letter || "");
+    return `<span class="letter-icon ${offline ? "offline" : ""} ${letter.length > 1 ? "multi-letter" : ""}" aria-hidden="true">${esc(letter)}</span>`;
+  }
+
   function connectorItem(item, kind) {
-    return `<div class="connector-item ${item.status || ""}"><span class="letter-icon">${esc(item.letter)}</span><div class="connector-copy"><strong>${esc(item.name)}</strong><span>${esc(item.statusTitle ? item.statusTitle + " · " : "")}${esc(item.detail || item.description)}</span></div><span class="connector-spacer"></span>${button(item.action === "unavailable" ? "unavailable" : "manage", item.action === "unavailable" ? "即将支持" : item.action || "连接", item.action === "unavailable" ? "normal" : "quiet", null, item.action === "unavailable")}</div>`;
+    const unavailable = item.action === "unavailable" ? " unavailable" : "";
+    return `<div class="connector-item ${item.status || ""}${unavailable}">${connectorIcon(item, item.dimmed === true || item.online === false)}<div class="connector-copy"><strong>${esc(item.name)}</strong><span>${esc(item.statusTitle ? item.statusTitle + " · " : "")}${esc(item.detail || item.description)}</span></div><span class="connector-spacer"></span>${button(item.action === "unavailable" ? "unavailable" : "manage", item.action === "unavailable" ? "即将支持" : item.action || "连接", item.action === "unavailable" ? "normal" : "quiet", null, item.action === "unavailable")}</div>`;
   }
 
   function renderConnectors(scene) {
@@ -205,8 +222,8 @@
       const highlighted = scene.testHighlight && scene.testHighlight.active && scene.testHighlight.sourceId === r.sourceId && scene.testHighlight.clientIds.includes(r.clientId);
       return `<path class="route-wire ${highlighted ? "highlighted" : ""}" data-coordinate-mode="grid-user-units" d="M ${sourceX} ${y(sourceIndex(r.sourceId))} C ${sourceX + bendX} ${y(sourceIndex(r.sourceId))}, ${agentX - bendX} ${y(agentIndex(r.clientId))}, ${agentX} ${y(agentIndex(r.clientId))}"/>`;
     }).join("");
-    const sources = scene.routeSources.map(s => `<div class="route-source-row ${scene.selectedSourceId === s.id ? "selected" : ""}"><span class="letter-icon">${esc(s.letter)}</span><span class="route-name">${esc(s.name)}</span>${button("test-item", "发一条测试事项", "link")}<button class="route-port ${scene.selectedEndpoint === `source:${s.id}` ? "selected" : ""}" type="button" data-demo-action="route-port" data-route-endpoint="source:${s.id}" aria-pressed="${scene.selectedEndpoint === `source:${s.id}`}" aria-label="从 ${esc(s.name)} 拉线，到智能体"></button></div>`).join("");
-    const agents = scene.routeAgents.map(a => `<div class="route-agent-row ${scene.selectedAgentId === a.id ? "selected" : ""}"><button class="route-port ${scene.selectedEndpoint === `agent:${a.id}` ? "selected" : ""}" type="button" data-demo-action="route-port" data-route-endpoint="agent:${a.id}" aria-pressed="${scene.selectedEndpoint === `agent:${a.id}`}" aria-label="从来源拉线到 ${esc(a.name)}"></button><span class="letter-icon ${a.online ? "" : "offline"}">${esc(a.letter)}</span><span class="route-name">${esc(a.name)}</span></div>`).join("");
+    const sources = scene.routeSources.map(s => `<div class="route-source-row ${scene.selectedSourceId === s.id ? "selected" : ""}">${connectorIcon(s)}<span class="route-name">${esc(s.name)}</span>${button("test-item", "发一条测试事项", "link")}<button class="route-port ${scene.selectedEndpoint === `source:${s.id}` ? "selected" : ""}" type="button" data-demo-action="route-port" data-route-endpoint="source:${s.id}" aria-pressed="${scene.selectedEndpoint === `source:${s.id}`}" aria-label="从 ${esc(s.name)} 拉线，到智能体"></button></div>`).join("");
+    const agents = scene.routeAgents.map(a => `<div class="route-agent-row ${scene.selectedAgentId === a.id ? "selected" : ""} ${a.online ? "" : "offline"}"><button class="route-port ${scene.selectedEndpoint === `agent:${a.id}` ? "selected" : ""}" type="button" data-demo-action="route-port" data-route-endpoint="agent:${a.id}" aria-pressed="${scene.selectedEndpoint === `agent:${a.id}`}" aria-label="从来源拉线到 ${esc(a.name)}"></button><span class="route-agent-chip">${connectorIcon(a, !a.online)}<span class="route-name">${esc(a.name)}</span></span></div>`).join("");
     return `<section class="route-graph" aria-label="事件路由"><div class="route-wires" style="height:${height}px"><svg class="route-svg" width="100%" height="100%" viewBox="0 0 100 ${height}" data-wire-geometry="grid-user-units" data-coordinate-mode="grid-user-units" aria-hidden="true">${wires}</svg></div><div class="route-columns"><div class="route-column"><h3>来源</h3>${sources}</div><div class="route-spacer"></div><div class="route-column"><h3>智能体 <span>${scene.routeAgents.length}</span></h3>${agents}</div></div></section>`;
   }
 
@@ -230,7 +247,7 @@
 
   function pendingApprovals(rows) {
     if (!rows.length) return "";
-    return `<section class="settings-block"><h2 class="section-heading">待批准 <span>${rows.length}</span></h2><div class="settings-group">${rows.map(row => `<div class="approval-row"><span class="letter-icon">${esc(row.name.slice(0, 1).toUpperCase())}</span><div><strong>${esc(row.name)}</strong><span>${esc(row.metaLine)}</span>${row.similarHint ? `<span class="field-error">${esc(row.similarHint)}</span>` : ""}</div><span class="connector-spacer"></span>${button("reject-client", "拒绝", "normal")}${button("approve-client", "同意", "primary")}</div>`).join("")}</div></section>`;
+    return `<section class="settings-block"><h2 class="section-heading">待批准 <span>${rows.length}</span></h2><div class="settings-group">${rows.map(row => `<div class="approval-row">${connectorIcon({ letter: row.name.slice(0, 1).toUpperCase() })}<div><strong>${esc(row.name)}</strong><span>${esc(row.metaLine)}</span>${row.similarHint ? `<span class="field-error">${esc(row.similarHint)}</span>` : ""}</div><span class="connector-spacer"></span>${button("reject-client", "拒绝", "normal")}${button("approve-client", "同意", "primary")}</div>`).join("")}</div></section>`;
   }
 
   function switchRow(item) {

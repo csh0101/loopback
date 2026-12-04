@@ -1,0 +1,116 @@
+{
+  "schema": "loopback.agent-icon-resources/1",
+  "retrievedAt": "2026-12-04",
+  "mappingField": "ClientView.name (normalized protocol client name; never display_name)",
+  "assets": [
+    {
+      "normalizedClientName": "cindy",
+      "file": "Cindy.png",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 1542691,
+      "sha256": "bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989",
+      "source": {
+        "kind": "official-repository",
+        "project": "makecindy/cindy",
+        "commit": "8457cd23932e1aa1ff59e932f00f135d82dd2018",
+        "url": "https://raw.githubusercontent.com/makecindy/cindy/8457cd23932e1aa1ff59e932f00f135d82dd2018/apps/desktop/resources/icon-master-1024.png",
+        "path": "apps/desktop/resources/icon-master-1024.png",
+        "encoding": "PNG RGBA 8-bit",
+        "assetScope": "red-background character and black cat; same visual content as the user-provided 60x60 reference"
+      },
+      "userReference": {
+        "managedReference": "cindy-media://blobs/c749f73fadba8a0022c9cb67ea5f14197790b25c833c3ca319d457d1484b76c6.png",
+        "sha256": "c749f73fadba8a0022c9cb67ea5f14197790b25c833c3ca319d457d1484b76c6",
+        "role": "visual-baseline-only; not production artwork"
+      },
+      "openDesignPreview": {
+        "file": "design/current/resources/cindy-opendesign-preview.png",
+        "role": "OpenDesign preview only; not the production master",
+        "derivation": "No re-encoding, upscaling or third-party mirror; official alternate indexed-color PNG",
+        "source": {
+          "kind": "official-repository",
+          "project": "makecindy/cindy",
+          "commit": "8457cd23932e1aa1ff59e932f00f135d82dd2018",
+          "url": "https://raw.githubusercontent.com/makecindy/cindy/8457cd23932e1aa1ff59e932f00f135d82dd2018/apps/mobile/assets/icon.png",
+          "path": "apps/mobile/assets/icon.png",
+          "encoding": "PNG indexed color (256-color palette)"
+        },
+        "width": 1024,
+        "height": 1024,
+        "bytes": 504432,
+        "sha256": "f954fa4b955bdb828f0c18745123175d9244f5a0337091ddf51e7922f08ecc42"
+      },
+      "license": {
+        "spdx": null,
+        "file": null,
+        "notice": "官方仓库固定 URL/commit 的原始资源；用户 60×60 图仅作对照基准；公开分发许可未核实，旧 mark-dark 的 Apache-2.0 文本不适用"
+      }
+    },
+    {
+      "normalizedClientName": "claude-code",
+      "file": "ClaudeCode.png",
+      "width": 338,
+      "height": 338,
+      "sha256": "c7b5642f810adfba78781592d9dec18d7eb376c7ebf403c4d882fb9d39f65408",
+      "source": {
+        "kind": "official-product-asset",
+        "page": "https://www.anthropic.com/claude-code",
+        "url": "https://claude.ai/images/claude_app_icon.png",
+        "repositoryChecked": "anthropics/claude-code@310ef75bcc816862fb61543c309ac7a5ebdb15eb (no icon/logo asset found)",
+        "assetScope": "Claude general product icon; not a Claude Code-specific icon"
+      },
+      "license": {
+        "spdx": null,
+        "file": null,
+        "notice": "Official Claude product asset; no separate icon license was published with the file. Anthropic trademarks remain with Anthropic. Redistribution or non-personal use requires Anthropic brand permission."
+      }
+    },
+    {
+      "normalizedClientName": "codex",
+      "file": "Codex.png",
+      "width": 180,
+      "height": 180,
+      "sha256": "20e104394082ee2d501a2bd118ec36b8ae8bcf75c8ab5dee51c3a361e34f6837",
+      "source": {
+        "kind": "official-site-asset",
+        "page": "https://openai.com/codex/",
+        "url": "https://openai.com/apple-touch-icon.png",
+        "repositoryChecked": "openai/codex@5a11878364b2e6bf9abcf7be520b71e4da88fd38 (no standalone Codex icon found)",
+        "assetScope": "OpenAI general product icon; not a Codex-specific icon"
+      },
+      "license": {
+        "spdx": null,
+        "file": null,
+        "brandGuidelines": "https://openai.com/brand",
+        "notice": "Official OpenAI site asset; no separate icon license was published with the file. OpenAI trademarks remain with OpenAI. Redistribution or non-personal use requires OpenAI brand permission."
+      }
+    },
+    {
+      "normalizedClientName": "dsh",
+      "file": "Dsh.png",
+      "width": 1024,
+      "height": 1024,
+      "sha256": "12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972",
+      "source": {
+        "kind": "official-signed-local-installer",
+        "localPath": "/Users/d-robotics/Downloads/DSH-setup-20261106/DeepSeek-Harness-macos-arm64.dmg",
+        "installerSHA256": "c3a594d8990e96fb440f5bb63d72414c42c3e27b691b8056822a71ee97816028",
+        "internalPath": "DeepSeek Harness.app/Contents/Resources/icon.png",
+        "version": "0.2.2-rc.1",
+        "bundleIdentifier": "com.deepseek.dsh",
+        "teamIdentifier": "NAN929V4UM",
+        "signingAuthority": "Developer ID Application: Hangzhou DeepSeek Artificial Intelligence Co., Ltd (NAN929V4UM)",
+        "notarized": true,
+        "updateFeed": "https://download.deepseek.com/dsh-desk/feeds/mac-arm64/",
+        "publicDownloadURLConfirmed": false,
+        "assetScope": "DeepSeek Harness application icon"
+      },
+      "license": {
+        "spdx": null,
+        "file": null,
+        "notice": "Extracted read-only from the locally installed-source DMG. codesign verifies Hangzhou DeepSeek Artificial Intelligence Co., Ltd and spctl reports Notarized Developer ID. DeepSeek marks remain with their owner; redistribution or non-personal use requires DeepSeek brand permission."
+      }
+    }
+  ]
+}

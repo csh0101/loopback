@@ -1,0 +1,101 @@
+[PASS] AppIcon master exists
+[PASS] AppIcon master is 1024x1024 | (1024, 1024)
+[PASS] AppIcon master SHA-256 matches approved B
+[PASS] AppIcon iconset has exactly 10 PNGs
+[PASS] iconset icon_16x16.png | (16, 16)
+[PASS] iconset icon_16x16@2x.png | (32, 32)
+[PASS] iconset icon_32x32.png | (32, 32)
+[PASS] iconset icon_32x32@2x.png | (64, 64)
+[PASS] iconset icon_128x128.png | (128, 128)
+[PASS] iconset icon_128x128@2x.png | (256, 256)
+[PASS] iconset icon_256x256.png | (256, 256)
+[PASS] iconset icon_256x256@2x.png | (512, 512)
+[PASS] iconset icon_512x512.png | (512, 512)
+[PASS] iconset icon_512x512@2x.png | (1024, 1024)
+[PASS] iconset can be regenerated | 已生成 /var/folders/xn/8l6d5bf121z4d6hfshrd71jm0000gn/T/tmpbc1iedqs（10 个 PNG）
+[PASS] iconset derives from master icon_16x16.png
+[PASS] iconset derives from master icon_16x16@2x.png
+[PASS] iconset derives from master icon_32x32.png
+[PASS] iconset derives from master icon_32x32@2x.png
+[PASS] iconset derives from master icon_128x128.png
+[PASS] iconset derives from master icon_128x128@2x.png
+[PASS] iconset derives from master icon_256x256.png
+[PASS] iconset derives from master icon_256x256@2x.png
+[PASS] iconset derives from master icon_512x512.png
+[PASS] iconset derives from master icon_512x512@2x.png
+[PASS] Feishu official PNG exists
+[PASS] Feishu source remains 700x700 | (700, 700)
+[PASS] Feishu source SHA-256 matches docs | a99925e6db13b5a72c64dde7ec4d9b63b8af6d84ec2e5fd2e7c975d00a519c3c
+[PASS] Agent icon source manifest exists
+[PASS] Agent manifest maps exactly the four normalized client names
+[PASS] Agent manifest uses ClientView.name, never display_name
+[PASS] cindy official PNG exists
+[PASS] cindy source remains 1024x1024 | (1024, 1024)
+[PASS] cindy SHA-256 matches pinned source | bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989
+[PASS] cindy manifest file/hash/dimensions agree
+[PASS] cindy source and usage boundary recorded
+[PASS] claude-code official PNG exists
+[PASS] claude-code source remains 338x338 | (338, 338)
+[PASS] claude-code SHA-256 matches pinned source | c7b5642f810adfba78781592d9dec18d7eb376c7ebf403c4d882fb9d39f65408
+[PASS] claude-code manifest file/hash/dimensions agree
+[PASS] claude-code source and usage boundary recorded
+[PASS] codex official PNG exists
+[PASS] codex source remains 180x180 | (180, 180)
+[PASS] codex SHA-256 matches pinned source | 20e104394082ee2d501a2bd118ec36b8ae8bcf75c8ab5dee51c3a361e34f6837
+[PASS] codex manifest file/hash/dimensions agree
+[PASS] codex source and usage boundary recorded
+[PASS] dsh official PNG exists
+[PASS] dsh source remains 1024x1024 | (1024, 1024)
+[PASS] dsh SHA-256 matches pinned source | 12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972
+[PASS] dsh manifest file/hash/dimensions agree
+[PASS] dsh source and usage boundary recorded
+[PASS] Cindy official avatar source and exact byte size
+[PASS] Cindy mark-dark Apache attribution removed
+[PASS] Cindy OpenDesign preview is marked non-production
+[PASS] Cindy OpenDesign preview official source and bytes
+[PASS] Cindy production original remains distinct from preview
+[PASS] Claude general-product scope recorded explicitly
+[PASS] OpenAI general-product scope recorded explicitly
+[PASS] Dsh icon comes from verified DeepSeek-signed installer
+[PASS] Dsh public-download uncertainty is explicit
+[PASS] Brand directory contains only approved PNG resources
+[PASS] CFBundleIconFile=AppIcon
+[PASS] LSUIElement remains true
+[PASS] SwiftPM copies Brand resources
+[PASS] Brand image loads from Bundle.module
+[PASS] Agent brand icons load by normalized client name
+[PASS] Unknown agents keep dynamic letter fallback
+[PASS] Connector models carry ClientView.name
+[PASS] Gallery, pending, detail and routes use Agent brand icons
+[PASS] Feishu detail and route keep existing brand icon
+[PASS] Menu bar icon stays independent
+[PASS] Build emits AppIcon.icns and resource bundle
+[PASS] Build resource verification includes every Agent icon
+[PASS] Editable B source is production-marked
+[PASS] Editable B SVG SHA-256
+[PASS] Official source and personal-use boundary documented
+[PASS] ASSETS documents all four Agent sources and limits
+[PASS] AM-039 withdraws dynamic letters and records per-Agent status
+SUMMARY fail=0
+==> Go 二进制（0.1.0）
+==> Swift release
+Building for production...
+[5 / 12] LoopbackClient
+[7 / 13] LoopbackClient
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackClient: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
+[12 / 14] LoopbackClient
+[13 / 16] LoopbackApp-product
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackApp-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/usr/lib' not found
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackApp-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
+[15 / 16] LoopbackApp-product
+[16 / 16] LoopbackApp-product
+Build complete! (16.12秒)
+==> 组装 /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app/Contents/Info.plist: OK
+==> ad-hoc 签名
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app/Contents/Resources/bin/loopbackd: replacing existing signature
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app/Contents/Resources/bin/loopbackctl: replacing existing signature
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app: replacing existing signature
+icon resources ok: Feishu.png, Cindy, ClaudeCode, Codex, Dsh, AppIcon.icns
+0.1.0
+已构建：/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app

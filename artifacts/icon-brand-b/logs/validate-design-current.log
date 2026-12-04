@@ -1,0 +1,73 @@
+[PASS] worktree HEAD contains design snapshot baseline | e004e21795e024565f37a013605d95db349ae58b
+[PASS] tokens schema
+[PASS] tokens source commit
+[PASS] tokens production viewports
+[PASS] token count | 89 tokens
+[PASS] token source literals
+[PASS] tokens JSON/CSS values
+[PASS] tokens CSS has no undeclared values
+[PASS] components.css token references
+[PASS] components.css has no raw colors
+[PASS] states schema
+[PASS] states source commit
+[PASS] scene IDs exact and ordered
+[PASS] all 12 scenes required
+[PASS] scenes production viewports
+[PASS] states contain exact scene set
+[PASS] states JS matches JSON
+[PASS] scene definitions and sources
+[PASS] awaiting review fixture
+[PASS] snooze current options
+[PASS] connectors fixture
+[PASS] connectors include all four normalized Agent clients
+[PASS] pending approval fixture
+[PASS] notifications fixture
+[PASS] executor offline fixture
+[PASS] rework fixture
+[PASS] third-party unassigned fixture
+[PASS] missing artifact fixture
+[PASS] not running fixture
+[PASS] routing fixture
+[PASS] routing includes all four normalized Agent clients
+[PASS] manifest schema
+[PASS] manifest source commit
+[PASS] manifest scenes exact
+[PASS] manifest production viewports
+[PASS] manifest evidence separation
+[PASS] manifest components and scene mappings
+[PASS] manifest fixture boundary
+[PASS] manifest Agent icon mapping and per-client status
+[PASS] docs point to current evidence entry
+[PASS] no generated evidence except marked OpenDesign preview
+[PASS] Cindy OpenDesign preview file present
+[PASS] HTML doctype and language
+[PASS] HTML required nodes
+[PASS] HTML unique IDs | scene-picker,scene-root
+[PASS] HTML no inline event handlers
+[PASS] HTML local and offline resources
+[PASS] HTML no secret material
+[PASS] app.js offline and no dynamic code
+[PASS] Feishu brand reference is local and present
+[PASS] Agent data URLs use pinned production bytes or marked preview
+[PASS] app.js maps normalized client names and keeps letter fallback
+[PASS] content/sidebar classes do not collide
+[PASS] icon-only text stays out of visible layout
+[PASS] stale list has explicit opacity rule
+[PASS] sheet is blurred and close is icon-only
+[PASS] detail body scrolls below fixed actions
+[PASS] route wires use legal coordinates
+[PASS] node syntax resources/agents.js
+[PASS] node syntax states/index.js
+[PASS] node syntax js/app.js
+[PASS] Node renders all 12 scenes and markers | rendered 12 scenes
+[PASS] real change packages | 1 package(s);
+[PASS] change package format self-test
+[PASS] OpenDesign bundle size | /Users/d-robotics/Library/Application Support/Cindy/owners/29bbe89a59a780fb0ff2/bots/bot_mobile_f5469d432a0c4266fad09846986fe2c2a872235d/workspace/.cindy/receipts/loopback-cindy-avatar-rework-v1/worker-a/opendesign-current.html 977220 bytes
+[PASS] OpenDesign bundle embeds Feishu asset
+[PASS] OpenDesign bundle embeds all four Agent assets
+[PASS] Cindy bundle uses marked preview, not production master
+[PASS] OpenDesign bundle has no external local resource
+[NOT_RUN] GUI and screenshots | Worker A is not permitted to run them; evidence belongs to Worker B
+[NOT_RUN] full Swift build and shared check.sh | deferred to the independent joint review
+SUMMARY pass=69 fail=0 not_run=2
+RESULT=PASS

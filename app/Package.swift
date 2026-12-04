@@ -10,7 +10,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "LoopbackClient"),
-        .executableTarget(name: "LoopbackApp", dependencies: ["LoopbackClient"]),
+        .executableTarget(name: "LoopbackApp", dependencies: ["LoopbackClient"], resources: [.copy("Resources/Brand")]),
         .testTarget(name: "LoopbackClientTests", dependencies: ["LoopbackClient"]),
         .testTarget(name: "LoopbackAppTests", dependencies: ["LoopbackApp"]),
     ]

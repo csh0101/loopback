@@ -30,7 +30,7 @@ struct SettingsAgentsPage: View {
                 VStack(spacing: 0) {
                     ForEach(rows) { row in
                         HStack(spacing: 10) {
-                            SettingsLetterIcon(letter: String(row.name.prefix(1)))
+                            SettingsAgentBrandIcon(clientName: row.clientName, fallbackLetter: String(row.name.prefix(1)))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: row.name).font(.system(size: PopoverMetrics.textMD)).foregroundStyle(palette.fg)
                                 Text(verbatim: row.metaLine).font(.system(size: PopoverMetrics.textSM)).foregroundStyle(palette.muted)

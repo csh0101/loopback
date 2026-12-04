@@ -1,0 +1,349 @@
+{
+  "schema": "loopback-icon-evidence/visual-observations/2",
+  "reviewer": "Worker B (em5lthmmecbnclbzlweevcke)",
+  "subject": "PR #3 · Cindy 官方高清头像（makecindy/cindy@8457cd2 icon-master-1024.png，1024×1024 RGBA，SHA bd2ba607…）替换 e004e21 的 mark-dark（512×512，SHA 6c3bd6cc…）；其他三个 Agent 与飞书不变。",
+  "method": "逐张用图像查看 evidence/ 的 12 张场景 PNG、6 张矩阵、6 张 App 图标、3 张 HTML current，以及 cindy-before-after/ 的 10 张前后对比图和 evidence/crops/ 的最近邻放大。只判断“人物／黑猫能否辨认、16pt 是否仍弱、离线灰化后能否认、四个 Agent 能否区分、状态是否清楚”；不做像素级阈值判定。1024 原图清晰不等于各显示尺寸清晰，所以每个尺寸单独看。",
+  "viewedAt": "2026-12-04T09:14–09:45Z（看的是 09:13:07Z 那次生成；09:36:32Z 为记录 cindySmallSizeReview 指针重新生成，18 张 PNG 与所看版本逐像素相同，见 logs/regeneration-identical.log）",
+  "evidenceFinishedAt": "2026-12-04T09:36:32Z",
+  "sourceWorktreeFingerprint": "3843becf5dcfd5358f04b7954c6d00b6717a4d0e5d7917ec0db5ad241e952fca",
+  "designCurrentHash": "0a80022da177093f",
+  "cindySource": {
+    "file": "app/Sources/LoopbackApp/Resources/Brand/Cindy.png",
+    "sha256": "bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989",
+    "pixels": 1024,
+    "bytes": 1542691,
+    "alpha": "全不透明（0 个 alpha<255 像素），四角为直角；圆角和白色底板由生产组件裁切，图片本身没有透明圆角。旧 mark-dark 有 39% 透明像素（自带圆角黑方块）。"
+  },
+  "openDesignPreview": {
+    "file": "design/current/resources/cindy-opendesign-preview.png",
+    "sha256": "f954fa4b955bdb828f0c18745123175d9244f5a0337091ddf51e7922f08ecc42",
+    "note": "同仓库 apps/mobile/assets/icon.png，1024×1024 索引色（256 色调色板，无 alpha），504,432 bytes；与生产原图整图像素差 meanAbsDiff R=1.93 G=1.72 B=1.78（调色板量化），>24 的像素 0.05%；缩到 28px 后差 0.3–0.5。只用于 OpenDesign/HTML 稿件，不在 App bundle 里。"
+  },
+  "screen": {
+    "scale": 1,
+    "note": "本机 1 倍屏；window 文件是窗口服务器截图，1x／2x 矩阵是 layer.render 离屏，2x 不代表真实 Retina"
+  },
+  "summary": {
+    "brandIdentity": "生产 28pt 下四个 Agent 彼此可区分：Cindy 红底人物头像、Claude Code 橙色星芒、Codex 结形、Dsh 鲸鱼，飞书品牌鸟；没有一个是通用字母卡（字母卡只剩 CI 机器人等未知智能体回退）。",
+    "cindyBySize_real1x_dark": {
+      "48pt": "人物可辨：黑发蓝挑染、肤色脸、红底；左侧黑猫只剩一团黑影（耳朵轮廓可辨，眼睛不清）。",
+      "32pt": "脸和头发可辨，红底醒目；黑猫是左下角黑团。",
+      "28pt（生产）": "能看出是“红底人物头像”：肤色脸区、深色头发、蓝色挑染各占几像素；黑猫不可辨。相比 mark-dark 的清晰折角标，细节密度高、可读性靠颜色而非形状。",
+      "24pt": "头发与肤色色块可辨，五官不可辨。",
+      "20pt": "深色块 + 浅色块 + 红底，人物轮廓勉强。",
+      "16pt": "只剩“红底上一个深色团和一块浅色斑”，不放大到 8 倍认不出是人；比 mark-dark 16pt（清晰折角标）明显弱。16pt 不是生产尺寸。"
+    },
+    "cindyBySize_offscreen2x": "48pt@2x（96px）黑猫眼睛和红项圈可见；32pt@2x 黑猫是黑团；28pt@2x 脸部细节可见；16pt@2x 仍只是色块。离屏 2x 只说明素材在 2 倍像素下的潜力，不是 Retina 验收。",
+    "states": "离线 = 去色 + 降透明：红底变中灰、脸变浅灰、头发深灰，轮廓仍与“正常”一致，比旧 mark-dark 的灰标更容易和“离线”状态对上；选中 = 外层蓝色底板，头像本身不变；禁用 = 0.55 透明仍带色；错误由黄色“需要处理”文字与「处理」按钮表达，品牌图不变；stale 整区降透明，红色仍隐约可见。",
+    "shapeObservation": "新图没有透明圆角，由组件裁成圆角后红色一直铺到白底板内缘，旧 mark-dark 则是白底板里再嵌一圈黑方块，所以新图在列表里视觉更“满”、更抢眼；这是素材本身的结构差异，不是渲染错误。",
+    "notRun": [
+      "真实 2 倍屏（Retina）截图",
+      "增强对比度",
+      "真实飞书错误",
+      "公开发行／分发授权"
+    ],
+    "crosscheck": "只有 route-selected 场景做了 cua-driver 同窗口交叉验证（按 harness pid 54276 + window 5609 限定，逐像素相同）；其余场景未做交叉验证。",
+    "unchangedOthers": "真实窗口矩阵里飞书／Codex／Claude Code／Dsh 四行与 e004e21 证据逐像素相同（imgdiff 0.00，深浅两版）；12 个场景相对 e004e21 的差异全部落在 Cindy 图标的 22×22 像素框内（feishu-detail 两张完全相同）；源码 PNG、AgentAssets.json 非 Cindy 条目、agents.js 三个 Agent 的 src data URL、构建包内 PNG 哈希均未变。"
+  },
+  "images": {
+    "gallery-connected.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "已连接 6：飞书品牌鸟、CI 机器人字母卡（未知智能体回退）、Cindy 红底人物头像、Claude Code 橙色星芒、Codex 结形（离线灰，夹具如此）、Dsh 鲸鱼。",
+        "Cindy 在 28pt 下红色块在深色列表里最醒目，和其他五个一眼分开。"
+      ]
+    },
+    "gallery-offline.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "Cindy 整图去色：红底变中灰、脸浅灰、头发深灰，轮廓和正常态一致，仍认得出是同一头像；状态“已连接 · 离线”是既有文案。",
+        "去色后的头像在灰底板上对比中等，比旧 mark-dark 灰标好认。"
+      ]
+    },
+    "gallery-error.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "飞书行黄色“需要处理”+「⚠ 处理」，标题“已连接 6 个 · 1 个需要处理”；Cindy 头像不受影响。"
+      ]
+    },
+    "gallery-unconfigured.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "飞书移到“可添加 1”；Cindy 头像正常显示。"
+      ]
+    },
+    "gallery-disabled.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "滚到底，“即将支持 5”五行 0.55 透明字母卡；上方 Cindy 行头像正常（滚动位置在列表顶部时该行位于 y≈40）。"
+      ]
+    },
+    "gallery-stale.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "整区禁用降透明，Cindy 红色头像隐约可见，和旧图一样只靠透明度区分。"
+      ]
+    },
+    "feishu-detail.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "飞书详情，无 Cindy；与 e004e21 证据逐像素相同。"
+      ]
+    },
+    "feishu-detail-error.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "飞书错误详情，无 Cindy；与 e004e21 证据逐像素相同。"
+      ]
+    },
+    "agent-detail-offline.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "Cindy 详情头部灰化的头像（浅灰脸 + 深灰头发），状态“离线”、“● 连接中断”；灰头像仍能对上是 Cindy。"
+      ]
+    },
+    "route-selected.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "Cindy 头像外层蓝色选中底板、名字蓝底、端口实心；两条连线落在端口；下方 Cindy 详情条。",
+        "这张与 cua-driver 对同一窗口的独立截图逐像素相同（crosscheck/pixel-compare.txt：cua vs 正式证据 meanAbsDiff 0.00）。"
+      ]
+    },
+    "route-unselected.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "无底板、无实心端口、无详情条；Cindy 头像照常显示。"
+      ]
+    },
+    "route-offline.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "Codex 选中 + 离线叠加；Cindy 在此夹具里在线，头像为彩色。"
+      ]
+    },
+    "icon-matrix-dark-window.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "760×640：五行 × 16／20／24／28／32／48pt，底部 28pt 状态行完整。Cindy 行见 summary.cindyBySize_real1x_dark。",
+        "状态行：正常红头像、离线灰头像、选中蓝底板、禁用半透明、错误用飞书图标 + 黄字。"
+      ]
+    },
+    "icon-matrix-dark-1x.png": {
+      "looked": true,
+      "realWindow": false,
+      "method": "layer.render 离屏 @1x",
+      "observations": [
+        "与真实窗口版肉眼一致（imgdiff meanAbsDiff <1，来自取图方式不同）。"
+      ]
+    },
+    "icon-matrix-dark-2x.png": {
+      "looked": true,
+      "realWindow": false,
+      "method": "layer.render 离屏 @2x（1520×1280）",
+      "observations": [
+        "Cindy 48pt@2x 黑猫眼睛可见，28pt@2x 脸部细节可见；不是真实 2 倍屏截图。"
+      ]
+    },
+    "icon-matrix-light-window.png": {
+      "looked": true,
+      "realWindow": true,
+      "observations": [
+        "浅色 #E7E9EE 背景：红底头像对比强，比深色下更突出；选中底板淡蓝可见。浅色只是图标背景压力测试，生产设置窗口固定深色。"
+      ]
+    },
+    "icon-matrix-light-1x.png": {
+      "looked": true,
+      "realWindow": false,
+      "method": "layer.render 离屏 @1x",
+      "observations": [
+        "与浅色真实窗口版一致。"
+      ]
+    },
+    "icon-matrix-light-2x.png": {
+      "looked": true,
+      "realWindow": false,
+      "method": "layer.render 离屏 @2x",
+      "observations": [
+        "全部清晰；Claude Code 自带米色底形成双层边框，是素材底色。"
+      ]
+    },
+    "app-icon/app-icon-16.png": {
+      "looked": true,
+      "magnified": "crops/app-icon-16-x8-sips.png",
+      "observations": [
+        "与本次无关、未变：深色回环 + 蓝色箭头。"
+      ]
+    },
+    "app-icon/app-icon-32.png": {
+      "looked": true,
+      "magnified": "crops/app-icon-32-64-x4-nearest.png",
+      "observations": [
+        "未变。"
+      ]
+    },
+    "app-icon/app-icon-64.png": {
+      "looked": true,
+      "magnified": "crops/app-icon-32-64-x4-nearest.png",
+      "observations": [
+        "未变。"
+      ]
+    },
+    "app-icon/app-icon-128.png": {
+      "looked": true,
+      "observations": [
+        "未变。"
+      ]
+    },
+    "app-icon/app-icon-256.png": {
+      "looked": false,
+      "observations": [
+        "同一 .icns 的确定性降采样，未单独查看；以元数据哈希为准。"
+      ]
+    },
+    "app-icon/app-icon-512.png": {
+      "looked": true,
+      "observations": [
+        "未变。"
+      ]
+    },
+    "html/current/settings-connectors.settings.png": {
+      "looked": true,
+      "source": "design/current（ego-browser + CDP，scale 1）",
+      "observations": [
+        "HTML 稿件用的是 OpenDesign 预览（索引色 504,432 bytes），28pt 下与生产原图看不出差别。"
+      ]
+    },
+    "html/current/settings-agents.settings.png": {
+      "looked": true,
+      "source": "design/current",
+      "observations": [
+        "四个品牌头像；Cindy 选中底板 + 详情条；Cindy 图来自预览文件，不是生产 PNG 字节。"
+      ]
+    },
+    "html/current/settings-agents-routing.settings.png": {
+      "looked": true,
+      "source": "design/current",
+      "observations": [
+        "四个品牌头像；Cindy 选中；连线落在端口。"
+      ]
+    },
+    "cindy-before-after/cindy-row-dark-window-x4.png": {
+      "looked": true,
+      "source": "真实窗口 1x 深色，Cindy 行 ×4",
+      "observations": [
+        "上：mark-dark 16–48pt 都是清晰的黑方块红折角标；下：官方头像 48／32／28pt 可辨人物，24／20pt 只剩色块，16pt 是红底上的深浅两团。",
+        "新图红色铺满底板内缘，旧图黑方块内嵌一圈，新图在行内更抢眼。"
+      ]
+    },
+    "cindy-before-after/cindy-row-light-window-x4.png": {
+      "looked": true,
+      "source": "真实窗口 1x 浅色，Cindy 行 ×4",
+      "observations": [
+        "同上；红底在浅色下对比更强。"
+      ]
+    },
+    "cindy-before-after/cindy-row-dark-offscreen-2x-x2.png": {
+      "looked": true,
+      "source": "离屏 2x，Cindy 行 ×2",
+      "observations": [
+        "48pt@2x 黑猫（含眼睛、红项圈）可辨；32pt@2x 黑猫为黑团；16pt@2x 仍只是色块。"
+      ]
+    },
+    "cindy-before-after/cindy-16pt-dark-window-x8.png": {
+      "looked": true,
+      "source": "真实窗口 1x 深色，16pt ×8",
+      "observations": [
+        "mark-dark 16pt：折角标和短横清楚；官方头像 16pt：红底 + 左侧深色团（头发）+ 右侧浅色斑（脸），不放大认不出是人，黑猫完全不可见。"
+      ]
+    },
+    "cindy-before-after/cindy-28pt-dark-window-x8.png": {
+      "looked": true,
+      "source": "真实窗口 1x 深色，28pt ×8",
+      "observations": [
+        "官方头像 28pt：脸、眼睛、蓝色挑染各占几像素，能认出是人物头像；左下黑猫只是黑团。"
+      ]
+    },
+    "cindy-before-after/cindy-state-row-x3.png": {
+      "looked": true,
+      "source": "真实窗口 1x 深色，28pt 状态行 ×3",
+      "observations": [
+        "正常：红头像；离线：整图去色，脸浅灰头发深灰，轮廓同正常态，仍认得出；选中：蓝底板 + 彩色头像；禁用：0.55 透明；错误：飞书图标 + 黄字“需要处理”。"
+      ]
+    },
+    "cindy-before-after/scenes-gallery-connected-offline.png": {
+      "looked": true,
+      "source": "真实窗口 1x，左前右后",
+      "observations": [
+        "除了 Cindy 图标，左右两列逐像素一致（diffbox：差异只在 x 206..227 y 230..250 的 22×21 框内）；离线行灰头像可认。"
+      ]
+    },
+    "cindy-before-after/scenes-gallery-stale-disabled.png": {
+      "looked": true,
+      "source": "真实窗口 1x",
+      "observations": [
+        "stale 与 disabled 场景差异只在 Cindy 图标框内。"
+      ]
+    },
+    "cindy-before-after/scenes-gallery-error-agent-detail-offline.png": {
+      "looked": true,
+      "source": "真实窗口 1x",
+      "observations": [
+        "错误场景与 Cindy 离线详情：差异只在 Cindy 图标框内；灰头像可认。"
+      ]
+    },
+    "cindy-before-after/scenes-route-selected-unselected.png": {
+      "looked": true,
+      "source": "真实窗口 1x",
+      "observations": [
+        "路由图里的 Cindy 头像（28pt）差异只在 x 535..556 y 224..245；选中底板、端口、连线不变。"
+      ]
+    },
+    "cindy-before-after/scenes-route-offline-feishu-detail-error.png": {
+      "looked": true,
+      "source": "真实窗口 1x",
+      "observations": [
+        "route-offline 差异只在 Cindy 图标框内；feishu-detail-error 前后完全相同。"
+      ]
+    },
+    "crosscheck/route-selected.cua-window.png": {
+      "looked": true,
+      "realWindow": true,
+      "method": "cua-driver get_window_state，session lb-icon-b-em5，pid 54276（swiftpm-testing-helper）+ window 5609，只截图",
+      "observations": [
+        "760×552 含标题栏；裁掉 32pt 标题栏后与正式证据 route-selected.png 逐像素相同（meanAbsDiff 0.00，>24 像素 0.01%）。",
+        "真实 Loopback.app（pid 95947）未被列出、未被截图、未被操作。"
+      ]
+    }
+  },
+  "incidents": [
+    {
+      "what": "17:00 第一次重跑时显示器处于休眠（CGDisplayIsAsleep=true，HID 空闲 68 分钟）：窗口服务器的“出现”缩放动画不收尾，760×520 的窗被报成 744×509，矩阵 744×627；部分截图内容为空。尺寸检查抓到 16 项 FAIL，但全透明的 760×640 矩阵没有被抓到。",
+      "handling": "用 caffeinate -u 唤醒显示器后重跑（之后用 caffeinate -d 保持到收尾，结束前停止）；harness 给自己的窗口设 animationBehavior = .none 并在截图前核对窗口服务器 bounds；check-icon-evidence.py 新增“截图非空白”检查（用全透明/全黑 PNG 验证能判 blank）。唤醒显示器是对用户机器的可见副作用；displaysleep=0 不会自动再休眠。"
+    },
+    {
+      "what": "第一次做“前”（旧 mark-dark）截图时漏了 swift build，xctest 内 bundle 仍是新图，manifest 哈希显示 bd2ba607… 而不是 6c3bd6cc…，图里也是新头像。",
+      "handling": "作废重做：换入旧 PNG → build → 核对 xctest 内 bundle 哈希为 6c3bd6cc… → 跑 harness → 换回新 PNG 并核对源文件与 bundle 哈希。cindy-before-after.sh 现在要求 before manifest 的 Cindy 哈希必须是 6c3bd6cc… 否则退出。"
+    },
+    {
+      "what": "icon-evidence.sh 原来 rm -rf 整个 evidence/，把已入库的 crops/ 和 crosscheck/ 一并删掉。",
+      "handling": "脚本改为只清自己生成的文件；crops/ 与 crosscheck/ 已重新生成（crosscheck 用新的 pid 限定截图）。"
+    },
+    {
+      "what": "manifest 的 cindySmallSizeReview 原来是常量 REQUIRED_WORKER_B_REAL_IMAGE_REVIEW，看图做完后仍显示“未做”。",
+      "handling": "harness 改为从 LOOPBACK_CINDY_SMALL_SIZE_REVIEW 读指针，icon-evidence.sh 传 DONE 并指向 visual-observations.json；checker 要求指针以 DONE 开头且 observations 的 evidenceFinishedAt 与 manifest 一致。为此重新生成了一次证据（SKIP_APP_BUILD/SKIP_HTML），18 张 PNG 与重新生成前逐像素相同。"
+    }
+  ]
+}

@@ -11,10 +11,11 @@ struct SettingsRootView: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(env: AppEnvironment, section: Binding<SettingsSection>) {
+    init(env: AppEnvironment, section: Binding<SettingsSection>, controller: SettingsController? = nil) {
         self.env = env
         _section = section
-        _controller = SettingsState(initialValue: SettingsController(env: env))
+        // 预览 harness 可注入同一个控制器来驱动详情与选中态；生产缺省时保持原创建路径。
+        _controller = SettingsState(initialValue: controller ?? SettingsController(env: env))
     }
 
     var body: some View {

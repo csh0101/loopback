@@ -1,0 +1,87 @@
+[PASS] harness manifest exists
+[PASS] production icon size is 28pt
+[PASS] harness did not launch app or contact daemon
+[PASS] source tree recorded
+[PASS] evidence source was clean
+[PASS] Feishu source fingerprint
+[PASS] App icon source fingerprint
+[PASS] gallery-connected native pixels | actual=(760, 520) expected=(760, 520)
+[PASS] gallery-connected point size
+[PASS] gallery-connected PNG hash | actual=59b71bacfa6a2bc05b9b6398c0eb7f782b29a48ab8d5cceaf9e8db40567fb675 expected=59b71bacfa6a2bc05b9b6398c0eb7f782b29a48ab8d5cceaf9e8db40567fb675
+[PASS] gallery-offline native pixels | actual=(760, 520) expected=(760, 520)
+[PASS] gallery-offline point size
+[PASS] gallery-offline PNG hash | actual=bae40e2ab004b24c8012e4ca1c53f99be780a7adeec5536c77c4c5bf305d421a expected=bae40e2ab004b24c8012e4ca1c53f99be780a7adeec5536c77c4c5bf305d421a
+[PASS] gallery-error native pixels | actual=(760, 520) expected=(760, 520)
+[PASS] gallery-error point size
+[PASS] gallery-error PNG hash | actual=9ff6508b939549ed442b0e7a337a47b005a1f37ce3502c88ecde7f4db44e303c expected=9ff6508b939549ed442b0e7a337a47b005a1f37ce3502c88ecde7f4db44e303c
+[PASS] gallery-unconfigured native pixels | actual=(760, 520) expected=(760, 520)
+[PASS] gallery-unconfigured point size
+[PASS] gallery-unconfigured PNG hash | actual=d1cd494315d3a62db94e3c614125ddd1ca117bfc345966c024589092baf525d8 expected=d1cd494315d3a62db94e3c614125ddd1ca117bfc345966c024589092baf525d8
+[PASS] gallery-disabled native pixels | actual=(760, 520) expected=(760, 520)
+[PASS] gallery-disabled point size
+[PASS] gallery-disabled PNG hash | actual=e41cb35c922be552a57de1ed041f10ebe8dabae9989642f0b8d0ebd222aa1e4e expected=e41cb35c922be552a57de1ed041f10ebe8dabae9989642f0b8d0ebd222aa1e4e
+[PASS] gallery-stale native pixels | actual=(760, 520) expected=(760, 520)
+[PASS] gallery-stale point size
+[PASS] gallery-stale PNG hash | actual=2979227b8e2b166088d918a3bae887e9853226d2431f9257f4f59b9b950cace6 expected=2979227b8e2b166088d918a3bae887e9853226d2431f9257f4f59b9b950cace6
+[PASS] feishu-detail native pixels | actual=(760, 520) expected=(760, 520)
+[PASS] feishu-detail point size
+[PASS] feishu-detail PNG hash | actual=0f16b0161e394435ff89c571be49f9a0a2339431c96ab4bce54caf0d71b10951 expected=0f16b0161e394435ff89c571be49f9a0a2339431c96ab4bce54caf0d71b10951
+[PASS] feishu-detail-error native pixels | actual=(760, 520) expected=(760, 520)
+[PASS] feishu-detail-error point size
+[PASS] feishu-detail-error PNG hash | actual=8231877f831ae370ad81ae9ee096f53065b83b7a3a4befaf196934c8f2a83d4e expected=8231877f831ae370ad81ae9ee096f53065b83b7a3a4befaf196934c8f2a83d4e
+[PASS] agent-detail-offline native pixels | actual=(760, 520) expected=(760, 520)
+[PASS] agent-detail-offline point size
+[PASS] agent-detail-offline PNG hash | actual=7af1ea83b091e72de273600117f48d6d68fdbc0ad8faf73f31153addd5151d14 expected=7af1ea83b091e72de273600117f48d6d68fdbc0ad8faf73f31153addd5151d14
+[PASS] route-selected native pixels | actual=(760, 520) expected=(760, 520)
+[PASS] route-selected point size
+[PASS] route-selected PNG hash | actual=ce102f95dad298751cd9ea117600b4bccaa5131522eff9cf7d9dcb6b0905e4ee expected=ce102f95dad298751cd9ea117600b4bccaa5131522eff9cf7d9dcb6b0905e4ee
+[PASS] route-unselected native pixels | actual=(760, 520) expected=(760, 520)
+[PASS] route-unselected point size
+[PASS] route-unselected PNG hash | actual=15d7a1b533ad6d9b6a12bc42d2bda9e25a4bb924f923abfa5551dc665f099940 expected=15d7a1b533ad6d9b6a12bc42d2bda9e25a4bb924f923abfa5551dc665f099940
+[PASS] route-offline native pixels | actual=(760, 520) expected=(760, 520)
+[PASS] route-offline point size
+[PASS] route-offline PNG hash | actual=798e8b9ecc720d2a8c2850c9ae0175e54d6674808463ba30711a6e099e2c77cd expected=798e8b9ecc720d2a8c2850c9ae0175e54d6674808463ba30711a6e099e2c77cd
+[PASS] matrix dark native window
+[PASS] matrix dark native hash | actual=399cbd16947c448d6d288951337c211000ef6cfba3f0af887d9a164325ba2bcb expected=399cbd16947c448d6d288951337c211000ef6cfba3f0af887d9a164325ba2bcb
+[PASS] matrix dark 1x
+[PASS] matrix dark 2x
+[PASS] matrix dark 1x hash | actual=c45bac4527375ab68f226073d2e752e2d1e5fc7ad46ee48dd64ae09bef1057d7 expected=c45bac4527375ab68f226073d2e752e2d1e5fc7ad46ee48dd64ae09bef1057d7
+[PASS] matrix dark 2x hash | actual=9752dbcd549d247f9b77d93879ffcfbbb53a3b72abc793f5a03de64616a68089 expected=9752dbcd549d247f9b77d93879ffcfbbb53a3b72abc793f5a03de64616a68089
+[PASS] matrix dark method boundary
+[PASS] matrix light native window
+[PASS] matrix light native hash | actual=0ac4d861538ce161faa4fb01ab9dacaf4c708ad44c34a40a63fab415b830aba6 expected=0ac4d861538ce161faa4fb01ab9dacaf4c708ad44c34a40a63fab415b830aba6
+[PASS] matrix light 1x
+[PASS] matrix light 2x
+[PASS] matrix light 1x hash | actual=14f9fc36ac7f549408dd82e5c2986eefa024f06d54611901c60bcc12251151f8 expected=14f9fc36ac7f549408dd82e5c2986eefa024f06d54611901c60bcc12251151f8
+[PASS] matrix light 2x hash | actual=5e9d4466ac9b842453c846af8895e3eab1a937e52175b3bca67e9a345a7ea664 expected=5e9d4466ac9b842453c846af8895e3eab1a937e52175b3bca67e9a345a7ea664
+[PASS] matrix light method boundary
+[PASS] route selected is actually selected
+[PASS] route unselected is clear
+[PASS] route offline uses offline Codex
+[PASS] gallery offline dims dynamic letters
+[PASS] gallery error fixture
+[PASS] gallery unconfigured fixture
+[PASS] gallery stale is stale
+[PASS] disabled scene scrolled to rows
+[PASS] feishu-detail opened and at top
+[PASS] feishu-detail-error opened and at top
+[PASS] offline agent detail opened
+[PASS] NSWorkspace metadata has AppIcon
+[PASS] App remains LSUIElement
+[PASS] App icon 16px
+[PASS] App icon 16px SHA-256 | actual=d125eb5c96291fc79944b718c1e45a23cd25333cbefe55cafeefda6a848dfd4a expected=d125eb5c96291fc79944b718c1e45a23cd25333cbefe55cafeefda6a848dfd4a
+[PASS] App icon 32px
+[PASS] App icon 32px SHA-256 | actual=5631e8e5646605721e3a8472dc4ae42eecc1d6e9443b120bd0173291ecc65fe2 expected=5631e8e5646605721e3a8472dc4ae42eecc1d6e9443b120bd0173291ecc65fe2
+[PASS] App icon 64px
+[PASS] App icon 64px SHA-256 | actual=c8c2b0b68730cda27fd6e9f06c292820c7ded2dd775e9b5518c83c69fe990ca1 expected=c8c2b0b68730cda27fd6e9f06c292820c7ded2dd775e9b5518c83c69fe990ca1
+[PASS] App icon 128px
+[PASS] App icon 128px SHA-256 | actual=cf5a7eab7f05fd040f17f2e5ac2efcc5684f24b2f0b8f41a8cf86f18d7a09fde expected=cf5a7eab7f05fd040f17f2e5ac2efcc5684f24b2f0b8f41a8cf86f18d7a09fde
+[PASS] App icon 256px
+[PASS] App icon 256px SHA-256 | actual=45166703b3f541f2d46b386a20efa7d789a42add0e72e85977f8c49f8a350457 expected=45166703b3f541f2d46b386a20efa7d789a42add0e72e85977f8c49f8a350457
+[PASS] App icon 512px
+[PASS] App icon 512px SHA-256 | actual=e74287dbff749a28c63ed9205c60d140b83435461890f5e2124c428b04d0376a expected=e74287dbff749a28c63ed9205c60d140b83435461890f5e2124c428b04d0376a
+[PASS] HTML and App harness share design hash
+[PASS] current HTML settings-connectors
+[PASS] current HTML settings-agents
+[PASS] current HTML settings-agents-routing
+SUMMARY pass=86 fail=0

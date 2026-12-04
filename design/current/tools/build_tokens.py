@@ -25,6 +25,7 @@ TOAST = "app/Sources/LoopbackApp/Notifications/NotificationToastOverlay.swift"
 LIST = "app/Sources/LoopbackApp/Popover/PopoverListView.swift"
 ROOTVIEW = "app/Sources/LoopbackApp/Popover/PopoverRootView.swift"
 STATUSBAR = "app/Sources/LoopbackApp/Shell/ShellStatusBarView.swift"
+ICON = "app/Sources/LoopbackApp/Settings/SettingsConnectorIcon.swift"
 INDEX = "index.html"
 
 
@@ -73,11 +74,20 @@ add("color.meta.increased", "#B8B8C2", "--design-color-meta-increased", src(THEM
 add("opacity.sep.increased", "0.28", "--design-opacity-sep-increased", src(THEME, 33, "p.sep = Color.white.opacity(0.28)"))
 add("opacity.sepStrong.increased", "0.45", "--design-opacity-sep-strong-increased", src(THEME, 34, "p.sepStrong = Color.white.opacity(0.45)"))
 add("color.accentText.increased", "#9CCBFF", "--design-color-accent-text-increased", src(THEME, 35, "p.accentText = Color(hex: 0x9CCBFF)"))
-add("color.success", "#16A34A", "--design-color-success", src(SHEETS, 385, "choice.online ? Color(hex: 0x16A34A) : .clear"))
+add("color.success", "#16A34A", "--design-color-success", src(SHEETS, 409, "choice.online ? Color(hex: 0x16A34A) : .clear"))
 add("color.routeFlash", "#6CB4FF", "--design-color-route-flash", src(ROUTE, 84, ".fill(Color(hex: 0x6CB4FF))"))
 add("color.notificationBackground", "#1C1C28", "--design-color-notification-background", src(TOAST, 196, "Color(hex: 0x1C1C28)"))
 add("color.scrim", "rgba(0, 0, 0, 0.35)", "--design-color-scrim", src(ROOTVIEW, 44, "Color.black.opacity(0.35)"))
 add("color.backdrop", "#141B27", "--design-color-backdrop", src(INDEX, 89, "--desk-bg: #141b27", True))
+
+# Agent brand images and unknown dynamic letters share the same light surface.
+add("color.connectorCardTop", "#FFFFFF", "--design-color-connector-card-top", src(ICON, 56, "Color(hex: 0xFFFFFF)"))
+add("color.connectorCardBottom", "#E8EDF5", "--design-color-connector-card-bottom", src(ICON, 56, "Color(hex: 0xE8EDF5)"))
+add("color.connectorCardDimmedTop", "#D4D7DE", "--design-color-connector-card-dimmed-top", src(ICON, 55, "Color(hex: 0xD4D7DE)"))
+add("color.connectorCardDimmedBottom", "#B9BEC8", "--design-color-connector-card-dimmed-bottom", src(ICON, 55, "Color(hex: 0xB9BEC8)"))
+add("color.connectorGlyph", "#17243B", "--design-color-connector-glyph", src(ICON, 76, "0x17243B"))
+add("color.connectorGlyphDimmed", "#5E6470", "--design-color-connector-glyph-dimmed", src(ICON, 76, "0x5E6470"))
+add("color.connectorCardBorder", "rgba(23, 36, 59, 0.12)", "--design-color-connector-card-border", src(ICON, 61, "Color(hex: 0x17243B).opacity"))
 
 # Metrics
 add("popover.width", "372px", "--design-popover-width", src(THEME, 41, "static let width: CGFloat = 372"))
@@ -90,6 +100,9 @@ add("text.lg", "15px", "--design-text-lg", src(THEME, 46, "static let textLG: CG
 add("radius.sm", "10px", "--design-radius-sm", src(THEME, 47, "static let radiusSM: CGFloat = 10"))
 add("radius.md", "14px", "--design-radius-md", src(THEME, 48, "static let radiusMD: CGFloat = 14"))
 add("radius.lg", "22px", "--design-radius-lg", src(THEME, 49, "static let radiusLG: CGFloat = 22"))
+add("text.connectorMulti", "10.5px", "--design-text-connector-multi", src(ICON, 42, "10.5 / 28"))
+add("connector.iconSize", "28px", "--design-connector-icon-size", src(ICON, 39, "static let size: CGFloat = 28"))
+add("radius.connectorIcon", "8px", "--design-radius-connector-icon", src(ICON, 40, "size * 8 / 28"))
 add("motion.fast", "150ms", "--design-motion-fast", src(THEME, 57, "/// §11.10 motion: 150 / 220 ms"))
 add("motion.base", "220ms", "--design-motion-base", src(THEME, 57, "/// §11.10 motion: 150 / 220 ms"))
 add("motion.curve", "cubic-bezier(0.28, 0, 0.22, 1)", "--design-motion-curve", src(THEME, 59, "reduce ? nil : .timingCurve(0.28, 0, 0.22, 1"))
@@ -97,10 +110,10 @@ add("control.focusRingWidth", "3px", "--design-focus-ring-width", src(THEME, 123
 add("control.focusInsetWidth", "2px", "--design-focus-inset-width", src(THEME, 123, "lineWidth: insetRing ? 2 : 3"))
 add("control.buttonHeight", "24px", "--design-button-height", src(THEME, 188, ".frame(height: 24)"))
 add("control.toolbarIconSize", "28px", "--design-toolbar-icon-size", src(THEME, 155, "var size: CGFloat = 28"))
-add("row.fadeDuration", "260ms", "--design-row-fade-duration", src(CONTROLLER, 97, "var rowFadeDuration: Duration = .milliseconds(260)"))
+add("row.fadeDuration", "260ms", "--design-row-fade-duration", src(CONTROLLER, 100, "var rowFadeDuration: Duration = .milliseconds(260)"))
 add("toolbar.height", "44px", "--design-toolbar-height", src(LIST, 34, ".frame(height: 44)"))
 add("statusbar.height", "30px", "--design-statusbar-height", src(STATUSBAR, 28, ".frame(height: 30)"))
-add("row.minHeight", "60px", "--design-row-min-height", src(SHEETS, 93, ".frame(minHeight: 60)"))
+add("row.minHeight", "60px", "--design-row-min-height", src(SHEETS, 96, ".frame(minHeight: 60)"))
 add("row.contentMinHeight", "42px", "--design-row-content-min-height", src(LIST, 144, ".frame(maxWidth: .infinity, minHeight: 42"))
 add("settings.width", "760px", "--design-settings-width", src(SETTINGS_WINDOW, 22, "NSSize(width: 760, height: 520)"))
 add("settings.height", "520px", "--design-settings-height", src(SETTINGS_WINDOW, 22, "NSSize(width: 760, height: 520)"))
@@ -112,8 +125,8 @@ add("route.rowHeight", "40px", "--design-route-row-height", src(ROUTE, 98, "priv
 add("route.bend", "40px", "--design-route-bend", src(ROUTE, 15, "static let bend: CGFloat = 40"))
 add("route.dropTolerance", "28px", "--design-route-drop-tolerance", src(ROUTE, 16, "static let dropTolerance: CGFloat = 28"))
 add("route.hitLineWidth", "14px", "--design-route-hit-line-width", src(ROUTE, 34, "static let hitLineWidth: CGFloat = 14"))
-add("route.portSize", "14px", "--design-route-port-size", src(ROUTE, 253, ".frame(width: 14, height: 14)"))
-add("route.agentChipHeight", "30px", "--design-route-agent-chip-height", src(ROUTE, 219, ".frame(height: 30)"))
+add("route.portSize", "14px", "--design-route-port-size", src(ROUTE, 257, ".frame(width: 14, height: 14)"))
+add("route.agentChipHeight", "30px", "--design-route-agent-chip-height", src(ROUTE, 223, ".frame(height: 30)"))
 add("notification.width", "320px", "--design-notification-width", src(TOAST, 14, "static let width: CGFloat = 320"))
 add("notification.inset", "12px", "--design-notification-inset", src(TOAST, 15, "static let inset: CGFloat = 12"))
 add("notification.riseDistance", "20px", "--design-notification-rise-distance", src(TOAST, 17, "static let riseDistance: CGFloat = 20"))

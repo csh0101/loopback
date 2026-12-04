@@ -1,0 +1,54 @@
+[PASS] AppIcon master exists
+[PASS] AppIcon master is 1024x1024 | (1024, 1024)
+[PASS] AppIcon master SHA-256 matches approved B
+[PASS] AppIcon iconset has exactly 10 PNGs
+[PASS] iconset icon_16x16.png | (16, 16)
+[PASS] iconset icon_16x16@2x.png | (32, 32)
+[PASS] iconset icon_32x32.png | (32, 32)
+[PASS] iconset icon_32x32@2x.png | (64, 64)
+[PASS] iconset icon_128x128.png | (128, 128)
+[PASS] iconset icon_128x128@2x.png | (256, 256)
+[PASS] iconset icon_256x256.png | (256, 256)
+[PASS] iconset icon_256x256@2x.png | (512, 512)
+[PASS] iconset icon_512x512.png | (512, 512)
+[PASS] iconset icon_512x512@2x.png | (1024, 1024)
+[PASS] iconset can be regenerated | 已生成 /var/folders/xn/8l6d5bf121z4d6hfshrd71jm0000gn/T/tmpoppy2464（10 个 PNG）
+[PASS] iconset derives from master icon_16x16.png
+[PASS] iconset derives from master icon_16x16@2x.png
+[PASS] iconset derives from master icon_32x32.png
+[PASS] iconset derives from master icon_32x32@2x.png
+[PASS] iconset derives from master icon_128x128.png
+[PASS] iconset derives from master icon_128x128@2x.png
+[PASS] iconset derives from master icon_256x256.png
+[PASS] iconset derives from master icon_256x256@2x.png
+[PASS] iconset derives from master icon_512x512.png
+[PASS] iconset derives from master icon_512x512@2x.png
+[PASS] Feishu official PNG exists
+[PASS] Feishu source remains 700x700 | (700, 700)
+[PASS] Feishu source SHA-256 matches docs | a99925e6db13b5a72c64dde7ec4d9b63b8af6d84ec2e5fd2e7c975d00a519c3c
+[PASS] CFBundleIconFile=AppIcon
+[PASS] LSUIElement remains true
+[PASS] SwiftPM copies Brand resources
+[PASS] Brand image loads from Bundle.module
+[PASS] Dynamic letter icons remain
+[PASS] Gallery and Feishu detail use B icons
+[PASS] Feishu route uses brand icon
+[PASS] Menu bar icon stays independent
+[PASS] Build emits AppIcon.icns and resource bundle
+[PASS] Editable B source is production-marked
+[PASS] Editable B SVG SHA-256
+[PASS] Official source and personal-use boundary documented
+SUMMARY fail=0
+==> Go 二进制（0.1.0）
+==> Swift release
+Building for production...
+Build complete! (0.23秒)
+==> 组装 /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app/Contents/Info.plist: OK
+==> ad-hoc 签名
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app/Contents/Resources/bin/loopbackd: replacing existing signature
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app/Contents/Resources/bin/loopbackctl: replacing existing signature
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app: replacing existing signature
+icon resources ok: Feishu.png, AppIcon.icns
+0.1.0
+已构建：/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app

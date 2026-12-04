@@ -98,7 +98,7 @@ struct SettingsConnectorItemView: View {
         HStack(spacing: 10) {
             Button(action: open) {
                 HStack(spacing: 10) {
-                    SettingsLetterIcon(letter: item.letter)
+                    SettingsConnectorItemIcon(item: item)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: item.name).font(.system(size: PopoverMetrics.textMD)).foregroundStyle(palette.fg)
                         Text(verbatim: item.line).font(.system(size: PopoverMetrics.textSM)).foregroundStyle(statusColor)
@@ -149,7 +149,7 @@ struct SettingsFeishuCardView: View {
             back
             SettingsGroup {
                 HStack(spacing: 10) {
-                    SettingsLetterIcon(letter: "飞")
+                    SettingsFeishuIcon()
                     Text(verbatim: "飞书").font(.system(size: PopoverMetrics.textLG, weight: .semibold)).foregroundStyle(palette.fg)
                     Spacer()
                     SettingsStatusBadge(status: card.status, symbol: card.testing == true ? "arrow.triangle.2.circlepath" : card.paused ? "pause.fill" : nil)
@@ -406,8 +406,9 @@ extension SettingsConnectorsPage {
                     backToGallery
                     SettingsGroup {
                         HStack(spacing: 10) {
-                            SettingsLetterIcon(letter: controller.snapshot.clients[detail.clientID]?.letter ?? String(detail.name.prefix(1)),
-                                               dimmed: !detail.online)
+                            SettingsAgentBrandIcon(clientName: detail.clientName,
+                                                   fallbackLetter: controller.snapshot.clients[detail.clientID]?.letter ?? String(detail.name.prefix(1)),
+                                                   dimmed: !detail.online)
                             Text(verbatim: detail.name).font(.system(size: PopoverMetrics.textLG, weight: .semibold)).foregroundStyle(palette.fg)
                             Spacer()
                             SettingsStatusBadge(status: detail.online ? .connected : .disconnected)

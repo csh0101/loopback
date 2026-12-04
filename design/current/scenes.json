@@ -238,8 +238,12 @@
       "samples": [],
       "htmlMarkers": [
         "连接应用",
-        "已连接 3 个",
+        "已连接 6 个",
         "CI 机器人",
+        "data-agent=\"cindy\"",
+        "data-agent=\"claude-code\"",
+        "data-agent=\"codex\"",
+        "data-agent=\"dsh\"",
         "即将支持",
         "微信"
       ],
@@ -289,7 +293,11 @@
         "待批准",
         "事件路由",
         "本地任务服务",
-        "接入 Skill"
+        "接入 Skill",
+        "data-agent=\"cindy\"",
+        "data-agent=\"claude-code\"",
+        "data-agent=\"codex\"",
+        "data-agent=\"dsh\""
       ],
       "appFixture": {
         "file": "app/Tests/LoopbackAppTests/Shell/UISnapshotFixtures.swift",
@@ -687,6 +695,10 @@
         "发一条测试事项",
         "src_feishu",
         "cli_cindy",
+        "data-agent=\"cindy\"",
+        "data-agent=\"claude-code\"",
+        "data-agent=\"codex\"",
+        "data-agent=\"dsh\"",
         "aria-pressed=\"true\"",
         "route-wire highlighted"
       ],

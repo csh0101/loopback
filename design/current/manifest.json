@@ -85,7 +85,8 @@
       "id": "settings-connectors",
       "sources": [
         "app/Sources/LoopbackApp/Settings/SettingsConnectors.swift",
-        "app/Sources/LoopbackApp/Settings/SettingsConnectorsView.swift"
+        "app/Sources/LoopbackApp/Settings/SettingsConnectorsView.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsConnectorIcon.swift"
       ],
       "scenes": [
         "settings-connectors"
@@ -95,7 +96,8 @@
       "id": "settings-agents",
       "sources": [
         "app/Sources/LoopbackApp/Settings/SettingsAgentsView.swift",
-        "app/Sources/LoopbackApp/Settings/SettingsRoutes.swift"
+        "app/Sources/LoopbackApp/Settings/SettingsRoutes.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsConnectorIcon.swift"
       ],
       "scenes": [
         "settings-agents"
@@ -115,11 +117,37 @@
       "id": "settings-agents-routing",
       "sources": [
         "app/Sources/LoopbackApp/Settings/SettingsRouteGraphView.swift",
-        "app/Sources/LoopbackApp/Settings/SettingsRoutes.swift"
+        "app/Sources/LoopbackApp/Settings/SettingsRoutes.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsConnectorIcon.swift"
       ],
       "scenes": [
         "settings-agents-routing"
       ]
+    },
+    {
+      "id": "agent-brand-icons",
+      "sources": [
+        "app/Sources/LoopbackApp/Resources/Brand/AgentAssets.json",
+        "app/Sources/LoopbackApp/Settings/SettingsConnectorIcon.swift",
+        "design/current/resources/agents.js",
+        "design/current/tools/sync_agent_icons.py",
+        "docs/ASSETS.md"
+      ],
+      "scenes": [
+        "settings-connectors",
+        "settings-agents",
+        "settings-agents-routing"
+      ]
+    },
+    {
+      "id": "app-icon",
+      "sources": [
+        "app/Resources/AppIcon.svg",
+        "app/Resources/Info.plist",
+        "scripts/render-app-icon.sh",
+        "scripts/build-app.sh"
+      ],
+      "scenes": []
     }
   ],
   "tokens": {
@@ -134,6 +162,41 @@
     "browserModule": "states/index.js",
     "fixturePolicy": "synthetic only; no real credentials, leases, user content or running-service state"
   },
+  "agentIcons": {
+    "mappingField": "ClientView.name (normalized protocol client name)",
+    "productionManifest": "app/Sources/LoopbackApp/Resources/Brand/AgentAssets.json",
+    "browserModule": "resources/agents.js",
+    "buildCommand": "python3 design/current/tools/sync_agent_icons.py",
+    "packaging": "inline PNG data URLs; Cindy uses a marked official indexed-color OpenDesign preview; no network and no screenshot evidence in design/current",
+    "clients": {
+      "cindy": "available-official-repository-hd",
+      "claude-code": "available-claude-general-product-icon",
+      "codex": "available-openai-general-product-icon",
+      "dsh": "available-official-signed-local-installer"
+    },
+    "unknownFallback": "dynamic letter",
+    "cindyAvatar": {
+      "sourcePixels": 1024,
+      "sourceBytes": 1542691,
+      "sha256": "bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989",
+      "sourceCommit": "8457cd23932e1aa1ff59e932f00f135d82dd2018",
+      "selectionRule": "highest-resolution exact red-background official original; RGBA 8-bit PNG; no AI upscaling",
+      "userReferencePixels": 60,
+      "userReferenceSHA256": "c749f73fadba8a0022c9cb67ea5f14197790b25c833c3ca319d457d1484b76c6",
+      "userReferenceRole": "visual-baseline-only",
+      "openDesignPreview": {
+        "file": "design/current/resources/cindy-opendesign-preview.png",
+        "sourceURL": "https://raw.githubusercontent.com/makecindy/cindy/8457cd23932e1aa1ff59e932f00f135d82dd2018/apps/mobile/assets/icon.png",
+        "sourceCommit": "8457cd23932e1aa1ff59e932f00f135d82dd2018",
+        "sha256": "f954fa4b955bdb828f0c18745123175d9244f5a0337091ddf51e7922f08ecc42",
+        "bytes": 504432,
+        "role": "OpenDesign preview only; not the production master"
+      },
+      "smallSizeReview": "REQUIRED_WORKER_B_REAL_IMAGE_REVIEW",
+      "note": "Official 1024px source does not prove legibility at every display size; public redistribution permission unverified"
+    },
+    "usageBoundary": "docs/ASSETS.md"
+  },
   "validation": {
     "entry": "scripts/validate-design-current.py",
     "scope": [
@@ -142,6 +205,7 @@
       "fixture-semantics",
       "html-structure",
       "node-render",
+      "agent-icon-resources",
       "change-package-format"
     ],
     "doesNotRun": [
