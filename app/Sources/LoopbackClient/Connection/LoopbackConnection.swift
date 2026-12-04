@@ -136,7 +136,7 @@ public final class LoopbackConnection: @unchecked Sendable {
     public static func connect(
         options: LoopbackConnectionOptions,
         onEvent: (@Sendable (EventEnvelope) -> Void)? = nil,
-        onClose: (@Sendable (any Error?) -> Void)? = nil
+        onClose: (@Sendable ((any Error)?) -> Void)? = nil
     ) async throws -> LoopbackConnection {
         if options.paths.socketFallback {
             let dir = (options.paths.socketPath as NSString).deletingLastPathComponent

@@ -25,7 +25,7 @@ public final class RPCChannel: @unchecked Sendable {
     private var nextID = 0
     private var closingError: (any Error)?
     private var eventHandler: (@Sendable (EventEnvelope) -> Void)?
-    private var closeHandler: (@Sendable (any Error?) -> Void)?
+    private var closeHandler: (@Sendable ((any Error)?) -> Void)?
 
     private let reader: LineReader
     private let readQueue = DispatchQueue(label: "dev.loopback.rpc.read")
@@ -47,7 +47,7 @@ public final class RPCChannel: @unchecked Sendable {
     /// connection ends, with the error that ended it (nil for a clean close).
     public func start(
         onEvent: @escaping @Sendable (EventEnvelope) -> Void,
-        onClose: (@Sendable (any Error?) -> Void)? = nil
+        onClose: (@Sendable ((any Error)?) -> Void)? = nil
     ) {
         stateLock.lock()
         defer { stateLock.unlock() }
