@@ -11,7 +11,8 @@
     "brandIdentity": "四个 Agent 在生产 28pt 下全部是正式品牌图，彼此可区分，没有一个是通用字母卡；未知智能体（CI 机器人、微信等）仍按设计回退为字母卡。",
     "at16pt": "真实 1x 下 16pt：Cindy 红标可见；Codex 结形只剩轮廓但可认；Claude Code 橙色星芒糊成橙点但颜色独特；Dsh 鲸鱼只剩黑色小团，最弱。16pt 不是生产尺寸，生产 28pt 全部清晰。离屏 2x 下 16pt 全部清晰。",
     "states": "离线 = 去色 + 0.62 透明，Cindy 的灰标对比最弱但仍可认；选中 = 外层蓝色底板 + 实心端口；禁用 = 0.55 透明仍带色；错误由黄色状态文字和「处理」按钮表达，品牌图不变；stale 整区禁用降透明。",
-    "notRun": ["真实 2 倍屏（Retina）截图", "增强对比度", "真实飞书错误", "公开发行／分发授权"]
+    "notRun": ["真实 2 倍屏（Retina）截图", "增强对比度", "真实飞书错误", "公开发行／分发授权"],
+    "crosscheck": "只有 route-selected 场景做了 cua-driver 同窗口交叉验证（逐像素相同）；unselected/offline 场景未做交叉验证，pixel-compare.txt 对应两行只是跨场景差异。"
   },
   "images": {
     "gallery-connected.png": {"looked": true, "realWindow": true, "observations": ["已连接 6：飞书品牌鸟、CI 机器人字母卡（未知智能体回退，预期）、Cindy 黑底红标、Claude Code 橙色星芒、Codex 结形（离线灰）、Dsh 鲸鱼。", "四个 Agent 在 28pt 下一眼能分开：形状与颜色都不同。", "Codex 在基础夹具里就是离线，所以这张“正常画廊”里 Codex 是灰的，不是错误。"]},
@@ -41,7 +42,7 @@
     "html/current/settings-connectors.settings.png": {"looked": true, "source": "design/current（ego-browser + CDP，scale 1）", "observations": ["与 App 同一套品牌 PNG：飞书、CI 字母、Claude Code、Cindy、Codex、Dsh；排序按 HTML 夹具的最近活动时间，与 App 不同。"]},
     "html/current/settings-agents.settings.png": {"looked": true, "source": "design/current", "observations": ["四个品牌头像；Cindy 选中底板 + 详情条。"]},
     "html/current/settings-agents-routing.settings.png": {"looked": true, "source": "design/current", "observations": ["四个品牌头像；Cindy 选中；三条连线落在端口。"]},
-    "crosscheck/route-selected.cua-window.png": {"looked": true, "realWindow": true, "method": "cua-driver get_window_state，session lb-icon-b-em5，pid 限定为 harness 进程（swiftpm-testing-helper），max_image_dimension=0", "observations": ["760×552 含标题栏“智能体接入”；内容区与 harness 自截 route-selected.png 逐像素相同（meanAbsDiff 0.00，>24 像素 0.01%）。", "证明 harness 标为“真实窗口”的截图就是屏幕上那个窗口，不是离屏渲染。"]}
+    "crosscheck/route-selected.cua-window.png": {"looked": true, "realWindow": true, "method": "cua-driver get_window_state，session lb-icon-b-em5，pid 限定为 harness 进程（swiftpm-testing-helper），max_image_dimension=0", "observations": ["760×552 含标题栏“智能体接入”；内容区与 harness 自截 route-selected.png 逐像素相同（meanAbsDiff 0.00，>24 像素 0.01%）。", "证明 harness 标为“真实窗口”的截图就是屏幕上那个窗口，不是离屏渲染。", "pixel-compare.txt 的三行都用这一张 cua 图：route-selected 行是同窗口交叉验证（0.00）；route-unselected 7.03% 与 route-offline 1.14% 两行是它与另两个场景自截的跨场景差异，不是交叉验证，unselected/offline 场景没有做 cua 交叉验证。"]}
   },
   "incidents": [
     {"what": "第一次 cua 交叉验证时用 list_windows 按窗口标题找“智能体接入”，没有限定 pid，截到了用户正在运行的真实 Loopback.app（pid 95947）的设置窗口。", "handling": "发现后立即删除该截图和返回 JSON，没有用它做任何判断；改为按 harness 进程 pid（^/Library/…/swiftpm-testing-helper）限定后重做。期间没有点击、输入或连接真实 App。"}

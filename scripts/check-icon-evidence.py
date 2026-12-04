@@ -57,7 +57,7 @@ if manifest.get("sourceDirty") is False:
     check("evidence source is clean", True)
 else:
     check("evidence source is dirty but worktree fingerprint recorded", len(fingerprint) == 64 and all(c in "0123456789abcdef" for c in fingerprint), f"fingerprint={fingerprint[:16]}…")
-    print(f"[WARN] evidence source dirty (pre-commit): sourceTree {manifest.get('sourceTree')} does not include untracked files; use sourceWorktreeFingerprint")
+    print(f"[WARN] evidence was captured in a dirty (pre-commit) worktree: manifest.sourceDirty=true, sourceTree {manifest.get('sourceTree')} excludes untracked files; trace via sourceWorktreeFingerprint. This flag is recorded in the evidence and does not clear after commit.")
 check("Feishu source fingerprint", manifest.get("feishuSHA256") == "a99925e6db13b5a72c64dde7ec4d9b63b8af6d84ec2e5fd2e7c975d00a519c3c")
 check("App icon source fingerprint", manifest.get("appIconSHA256") == "90902294ad75ea07a9435cbe0860a8757efcfb47a1ee60974e625788348a88f3")
 expected_agent_hashes = {

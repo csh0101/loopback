@@ -1,6 +1,6 @@
 # B 方向图标实现证据
 
-源码基线：`cindy/epic-engelbart` @ `a3000c7` 加本次 PR 的未提交改动（PR #3 工作区）。证据 manifest 记录 `sourceTree e1dc2a67…`（只含已跟踪文件）、`sourceDirty=true`、`sourceWorktreeFingerprint`（含未跟踪品牌 PNG 的内容哈希）、`designCurrentHash`。品牌 PNG 在本 PR 里是新增的未跟踪文件，所以提交前只能靠 worktree 指纹追溯；提交后 `check-icon-evidence.py` 会按干净工作区再核一遍。
+源码基线：`cindy/epic-engelbart` @ `a3000c7` 加本次 PR 的未提交改动（PR #3 工作区）。证据 manifest 记录 `sourceTree e1dc2a67…`（只含已跟踪文件）、`sourceDirty=true`、`sourceWorktreeFingerprint`（含未跟踪品牌 PNG 的内容哈希）、`designCurrentHash`。品牌 PNG 在本 PR 里是新增的未跟踪文件，所以生成证据时只能靠 worktree 指纹追溯。`check-icon-evidence.py` 按 manifest 里的 `sourceDirty` 标记报告：标记为 true 就输出一条 WARN 并改为核对指纹存在，这个标记写在证据里，**提交后不会消失**，它说明的是“证据在提交前的工作区生成”，不是当前工作区脏。
 
 Worker A 的早期证据（2026-12-04 12:08，动态字母版）已移到 `logs/worker-a-2026-12-04T12/`，不再代表当前实现。
 
@@ -10,7 +10,7 @@ Worker A 的早期证据（2026-12-04 12:08，动态字母版）已移到 `logs/
 - 尺寸矩阵（同一生产组件 16／20／24／28／32／48pt，深浅背景）：`evidence/icon-matrix-{dark,light}-{window,1x,2x}.png`。`window` 是窗口服务器截图（本机 1 倍屏，真实窗口）；`1x`／`2x` 是 `layer.render(in:)` 离屏渲染，**2x 不是真实 2 倍屏截图**。
 - 28pt 状态行（正常／离线／选中／禁用／错误）在每张矩阵底部。
 - 路由选中／未选中／离线：`route-selected.png`、`route-unselected.png`、`route-offline.png`。
-- 真实窗口交叉验证：`evidence/crosscheck/`（cua-driver 对同一 harness 窗口的独立截图，与自截逐像素相同）。
+- 真实窗口交叉验证：`evidence/crosscheck/`（cua-driver 对 route-selected 场景 harness 窗口的独立截图，与自截 `route-selected.png` 逐像素相同；`pixel-compare.txt` 里另外两行是同一张 cua 图与 unselected/offline 自截的比较，只是跨场景差异，不是交叉验证）。
 - 逐张视觉结论：`visual-observations.json`；放大裁切：`evidence/crops/`。
 - App 图标：`evidence/app-icon/`（16–512px，来自隔离构建的 `.app` 经 `NSWorkspace.icon(forFile:)`）。
 - current HTML 对照：`evidence/html/current/`。
@@ -47,7 +47,7 @@ Worker A 的早期证据（2026-12-04 12:08，动态字母版）已移到 `logs/
 - 生产调用 28pt；`SettingsAgentBrandIcon` 只按规范化 `ClientView.name` 取图，未知回退 `SettingsLetterIcon`。
 - 四个品牌 PNG 来源、尺寸、SHA-256 与许可边界：`docs/ASSETS.md`、`app/Sources/LoopbackApp/Resources/Brand/AgentAssets.json`。Dsh 来自本机正式签名安装包，不再等待用户素材；公开分发仍需各品牌许可。
 - 构建后的 `Loopback_LoopbackApp.bundle` 里五张 PNG 与源码哈希逐一相同；`.app` 的 `codesign --verify --deep --strict` 通过。
-- `check-icon-evidence.py`：110 项 PASS / 0 FAIL，另有一条 WARN 明确说明证据来自未提交工作区。
+- `check-icon-evidence.py`：110 项 PASS / 0 FAIL，另有一条 WARN 说明证据来自提交前的工作区（manifest `sourceDirty=true`，WARN 随证据持久存在，见上）。
 
 ## 实际执行的命令
 
