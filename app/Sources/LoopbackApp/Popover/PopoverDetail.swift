@@ -174,7 +174,7 @@ enum PopoverDetailBuilder {
         }
         if item.round > 1 { result.append(.round(item.round)) }
         if let feedback = item.reworkFeedback, !feedback.isEmpty { result.append(.rework(feedback)) }
-        if let latest = item.submissions.first {
+        if let latest = latestSubmission(item) {
             result.append(.result(summary: latest.summary, files: latest.artifacts, placeholder: nil))
         } else if state == .inProgress {
             result.append(.result(summary: nil, files: [], placeholder: "生成中，完成后出现在这里"))
@@ -221,20 +221,36 @@ enum PopoverDetailBuilder {
         item.origin.sourceType == .feishu && !(item.origin.ref?.messageID ?? "").isEmpty
     }
 
+    /// §11.4 「成果」: shown for the latest submission, whatever the item's state (pending / rework,
+    /// in progress, waiting, done…); text-only submissions count (§4.1.4 "有成果").
+    static func hasResult(_ item: ItemView) -> Bool { !item.submissions.isEmpty }
+
+    /// The submission 「打开成果」 shows: the latest round the ItemView carries (最近 3 轮, 新的在前).
+    static func latestSubmission(_ item: ItemView) -> Submission? { item.submissions.first }
+
+    /// The file 「成果预览」 selects first: a present, previewable one if there is, else the first.
+    static func preferredArtifact(_ item: ItemView) -> ArtifactMeta? {
+        let files = latestSubmission(item)?.artifacts ?? []
+        return files.first { !$0.missing && ArtifactPolicy.actions(for: $0).contains(.quickLook) } ?? files.first
+    }
+
+    /// §11.4 table plus one rule from the user: every state with a result offers 「打开成果」 first,
+    /// so files an agent handed in can be opened before and after review, not only in `awaiting_review`.
     static func buttons(_ item: ItemView) -> (inline: [DetailAction], secondary: DetailAction?, primary: DetailAction?) {
+        let result: [DetailAction] = hasResult(item) ? [.openArtifacts] : []
         let resume: [DetailAction] = item.resume == nil ? [] : [.resume]
         let reply: [DetailAction] = canReplyToSource(item) ? [.replySource] : []
         switch item.state {
         case .pending:
-            return ([.copyClaimCommand, .dismiss], .takeOver, .assign)
+            return (result + [.copyClaimCommand, .dismiss], .takeOver, .assign)
         case .inProgress:
-            return (resume + [.dismiss], .release, nil)
+            return (result + resume + [.dismiss], .release, nil)
         case .waitingInput:
-            return (resume + reply + [.release, .dismiss], .snooze, .answer)
+            return (result + resume + reply + [.release, .dismiss], .snooze, .answer)
         case .awaitingReview:
-            return ([.openArtifacts] + resume + reply + [.snooze], .reject, .accept)
+            return (result + resume + reply + [.snooze], .reject, .accept)
         case .todo:
-            return (reply, .snooze, .accept)
+            return (result + reply, .snooze, .accept)
         case .alertOpen:
             switch item.alert?.code {
             case .clientApproval: return ([.snooze], .rejectClient, .approveClient)
@@ -242,9 +258,9 @@ enum PopoverDetailBuilder {
             case .sourceAuth, nil: return ([.goToConnectors], .snooze, .reauthorize)
             }
         case .snoozed, .waitingOn:
-            return ([], nil, .wake)
+            return (result, nil, .wake)
         case .done, .resolved:
-            return ([], nil, nil)
+            return (result, nil, nil)
         }
     }
 }

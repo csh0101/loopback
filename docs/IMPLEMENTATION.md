@@ -50,6 +50,7 @@
 | §6.5.4 items.artifact_path | 成果未挂接或文件缺失时返回 `NOT_FOUND` | P09 |
 | §6.6 snapshot.meta 的客户端窗口 | store.Client 没有 updated_at；最近 50 条 rejected、expired 按 created_at、approved_at、last_seen_at、offline_since 和已解决审批提醒的时间中最新的一个排序 | P13 评审，AM-019 |
 | §17.5 打开策略 | 静态 UTI 表按扩展名判断；带执行位的文件，以及脚本、SVG、HTML，一律只提供「在访达中显示」 | P09，AM-011 |
+| §11.4、§11.5、§11.6 「打开成果」的入口 | 事项只要有 Submission（纯文字也算，§4.1.4），详情页行内操作第一项就是「打开成果」，不分状态（待领取 / 返工、进行中、等待输入、等待验收、已搁置、已闭环）；面板显示 ItemView 带的最新一轮（最近 3 轮、新的在前），返工中注明「第 N 轮提交的成果，第 M 轮尚未提交」，不翻更早的历史。归档行点击进入详情（「‹」与 Esc 回到归档那一行），有提交的行另有「打开成果」直接开面板。打开只读：不发任何变更方法、不重开事项。每个文件先问 `items.artifact_path`，按钮按真实结果给：`preview` 给 Quick Look 与默认应用，`reveal_only` / 脚本 / HTML / 磁盘上带执行位只给「在访达中显示」；`NOT_FOUND` 把服务端原话（「成果文件缺失」）写在文件行，本机读不到写「无法读取成果文件：文件缺失或没有访问权限」，都没有按钮 | 用户需求 2026-12-02（Agent 恢复时带的文件要能打开） |
 | §7.1 等待命令的时长 | `tasks wait`、`tasks next --wait` 的总时长在命令层计算；transport 在一次 Call 内部的发送前退避与重放共用该 Call 的截止时间（每次 Call 的超时为剩余时长加 10 秒） | P15，AM-014 |
 | §6.5.5 debug.test_item | 手动记录来源按 owner 计算，命令行来源与飞书按 third_party 计算；来源不存在或已移除时返回 `NOT_FOUND` | P07 |
 | §6.5.1 tasks.wait | 不带 task_id 时，指派给本智能体且 round>1 的事项 reason 为 `rework`，其余为 `claimable`；`timeout_s` 缺省为 `rpc.wait_max_seconds`，且不超过它 | P07 |

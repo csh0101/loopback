@@ -194,7 +194,7 @@ struct UISnapshotHarness {
             env.model.setConnectionState(.connected)
             controller.nav = PopoverNavigation()
             controller.dismissSheet()
-            controller.backToList()
+            controller.back()
             controller.expanded = []
             var extra: [String: Any] = [:]
             switch scene {
