@@ -1,0 +1,54 @@
+◇ Test run started.
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "P17 外壳" started.
+◇ Suite "P17 外壳：Popover 真实事件路径" started.
+◇ Test "无法确认旧服务已卸载时中止升级" started.
+◇ Test "RI1 Esc 监听只把 Popover 窗口的 Esc 交给 popoverEscape，消费了才吞掉，外壳自己不收起（AM-034）" started.
+◇ Test "RI1 popoverEscape 指向最新的 PopoverController；控制器释放后 env 不持有它，事件原样放行（AM-034）" started.
+◇ Test "服务已加载时只 kickstart，保留正在运行的任务" started.
+◇ Test "P17-01 安装、升级、单实例与禁用检测" started.
+◇ Test "A-11 暂停领取与来源告警打开各自的设置分区" started.
+◇ Test "设置窗口磨砂：底铺到标题栏，内容避开标题栏，尺寸按标题栏下的布局区" started.
+◇ Test "RI1 生产接线：根列表 Esc 经 closePopover 收起，固定时不收起（AM-034）" started.
+◇ Test "A-11 未运行、禁用、版本不匹配、降级和恢复动作" started.
+◇ Test "外壳主类、Popover 固定策略及设置窗口承载" started.
+◇ Test "实际文件系统执行首次安装、升级和路径权限检查" started.
+◇ Test "RI1 真实事件路径：未固定时详情页 Esc 只退一层、Popover 不关闭，根列表 Esc 才收起，每次按键只处理一次（AM-035）" started.
+◇ Test "P17-03 LaunchAgent 的路径、启动与崩溃恢复参数" started.
+◇ Test "同时启动的实例选出同一位保留者" started.
+◇ Test "A-02 菜单栏数字、动态效果和无障碍名称" started.
+◇ Test "P17-02 bootstrap 被拒后检查准确标签，并停止启动操作" started.
+✔ Test "A-02 菜单栏数字、动态效果和无障碍名称" passed after 0.001 seconds.
+✔ Test "P17-02 bootstrap 被拒后检查准确标签，并停止启动操作" passed after 0.001 seconds.
+✔ Test "同时启动的实例选出同一位保留者" passed after 0.001 seconds.
+✔ Test "P17-01 安装、升级、单实例与禁用检测" passed after 0.001 seconds.
+✔ Test "A-11 未运行、禁用、版本不匹配、降级和恢复动作" passed after 0.001 seconds.
+✔ Test "服务已加载时只 kickstart，保留正在运行的任务" passed after 0.001 seconds.
+✔ Test "A-11 暂停领取与来源告警打开各自的设置分区" passed after 0.001 seconds.
+✔ Test "无法确认旧服务已卸载时中止升级" passed after 0.001 seconds.
+✔ Test "P17-03 LaunchAgent 的路径、启动与崩溃恢复参数" passed after 0.001 seconds.
+✔ Test "实际文件系统执行首次安装、升级和路径权限检查" passed after 0.009 seconds.
+✔ Test "RI1 Esc 监听只把 Popover 窗口的 Esc 交给 popoverEscape，消费了才吞掉，外壳自己不收起（AM-034）" passed after 0.094 seconds.
+✔ Test "RI1 popoverEscape 指向最新的 PopoverController；控制器释放后 env 不持有它，事件原样放行（AM-034）" passed after 0.096 seconds.
+✔ Test "RI1 生产接线：根列表 Esc 经 closePopover 收起，固定时不收起（AM-034）" passed after 0.097 seconds.
+✔ Test "外壳主类、Popover 固定策略及设置窗口承载" passed after 0.157 seconds.
+✔ Test "设置窗口磨砂：底铺到标题栏，内容避开标题栏，尺寸按标题栏下的布局区" passed after 0.368 seconds.
+✔ Suite "P17 外壳" passed after 0.368 seconds.
+✔ Test "RI1 真实事件路径：未固定时详情页 Esc 只退一层、Popover 不关闭，根列表 Esc 才收起，每次按键只处理一次（AM-035）" passed after 2.178 seconds.
+◇ Test "RI1 真实事件路径：固定时 Esc 退层不收起，根列表也不收起（AM-035）" started.
+✔ Test "RI1 真实事件路径：固定时 Esc 退层不收起，根列表也不收起（AM-035）" passed after 2.314 seconds.
+◇ Test "RI1 真实事件路径：Esc 落到 Popover 窗口时 NSPopover 也不关闭（监听放行、未固定）（AM-035）" started.
+✔ Test "RI1 真实事件路径：Esc 落到 Popover 窗口时 NSPopover 也不关闭（监听放行、未固定）（AM-035）" passed after 2.398 seconds.
+◇ Test "RI1 真实事件路径：点击 Popover 自身不收起；点击外部未固定收起、固定不收起（§11.2，AM-035）" started.
+✔ Test "RI1 真实事件路径：点击 Popover 自身不收起；点击外部未固定收起、固定不收起（§11.2，AM-035）" passed after 5.425 seconds.
+◇ Test "RI1 真实事件路径：App 失活（Cmd-Tab、点其他 App）未固定收起、固定不收起（§11.2，AM-035）" started.
+✔ Test "RI1 真实事件路径：App 失活（Cmd-Tab、点其他 App）未固定收起、固定不收起（§11.2，AM-035）" passed after 4.783 seconds.
+◇ Test "RI1 真实事件路径：关闭动画未结束就重新打开，迟到的 popoverDidClose 不拆监听，Esc 仍只处理一次（AM-035）" started.
+✔ Test "RI1 真实事件路径：关闭动画未结束就重新打开，迟到的 popoverDidClose 不拆监听，Esc 仍只处理一次（AM-035）" passed after 3.219 seconds.
+◇ Test "RI1 真实事件路径：关闭动画期间点击菜单栏图标是重新打开，不是再次关闭（AM-036）" started.
+✔ Test "RI1 真实事件路径：关闭动画期间点击菜单栏图标是重新打开，不是再次关闭（AM-036）" passed after 2.588 seconds.
+◇ Test "RI1 真实事件路径：打开动画未结束就收起，之后不会残留「打开」状态与监听（AM-035）" started.
+✔ Test "RI1 真实事件路径：打开动画未结束就收起，之后不会残留「打开」状态与监听（AM-035）" passed after 1.382 seconds.
+✔ Suite "P17 外壳：Popover 真实事件路径" passed after 24.293 seconds.
+✔ Test run with 23 tests in 2 suites passed after 24.293 seconds.

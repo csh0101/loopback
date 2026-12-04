@@ -83,7 +83,7 @@ brand = ROOT / "app/Sources/LoopbackApp/Resources/Brand"
 agent_assets_path = brand / "AgentAssets.json"
 check("Agent icon source manifest exists", agent_assets_path.is_file())
 expected_agents = {
-    "cindy": ("Cindy.png", 512, 512, "6c3bd6ccb99b3b13ebe4fdc1a76635a8f737a3b1f2bb369aba5a7acbeb84037a"),
+    "cindy": ("Cindy.png", 1024, 1024, "bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989"),
     "claude-code": ("ClaudeCode.png", 338, 338, "c7b5642f810adfba78781592d9dec18d7eb376c7ebf403c4d882fb9d39f65408"),
     "codex": ("Codex.png", 180, 180, "20e104394082ee2d501a2bd118ec36b8ae8bcf75c8ab5dee51c3a361e34f6837"),
     "dsh": ("Dsh.png", 1024, 1024, "12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972"),
@@ -104,9 +104,16 @@ if agent_assets_path.is_file():
         source = entry.get("source", {})
         license_info = entry.get("license", {})
         check(f"{client_name} source and usage boundary recorded", bool(source) and bool(license_info.get("notice")))
-    check("Cindy source pins official repository commit and URL", entries.get("cindy", {}).get("source", {}).get("commit") == "8457cd23932e1aa1ff59e932f00f135d82dd2018" and "8457cd23932e1aa1ff59e932f00f135d82dd2018/apps/desktop/resources/app-icons/mark-dark.png" in entries.get("cindy", {}).get("source", {}).get("url", ""))
-    cindy_license = brand / "Cindy-LICENSE.txt"
-    check("Cindy Apache-2.0 license retained", cindy_license.is_file() and entries.get("cindy", {}).get("license", {}).get("spdx") == "Apache-2.0" and cindy_license.is_file() and sha(cindy_license) == "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30")
+    cindy_source = entries.get("cindy", {}).get("source", {})
+    cindy_license = entries.get("cindy", {}).get("license", {})
+    cindy_path = brand / "Cindy.png"
+    check("Cindy official avatar source and exact byte size", cindy_source.get("kind") == "official-repository" and cindy_source.get("project") == "makecindy/cindy" and cindy_source.get("commit") == "8457cd23932e1aa1ff59e932f00f135d82dd2018" and cindy_source.get("url") == "https://raw.githubusercontent.com/makecindy/cindy/8457cd23932e1aa1ff59e932f00f135d82dd2018/apps/desktop/resources/icon-master-1024.png" and cindy_source.get("encoding") == "PNG RGBA 8-bit" and cindy_path.is_file() and cindy_path.stat().st_size == 1542691 and entries.get("cindy", {}).get("bytes") == 1542691)
+    check("Cindy mark-dark Apache attribution removed", not (brand / "Cindy-LICENSE.txt").exists() and cindy_license.get("spdx") is None and cindy_license.get("file") is None and cindy_license.get("notice") == "官方仓库固定 URL/commit 的原始资源；用户 60×60 图仅作对照基准；公开分发许可未核实，旧 mark-dark 的 Apache-2.0 文本不适用" and "mark-dark.png" not in agent_assets_path.read_text(encoding="utf-8"))
+    cindy_preview = entries.get("cindy", {}).get("openDesignPreview", {})
+    cindy_preview_path = ROOT / cindy_preview.get("file", "design/current/resources/cindy-opendesign-preview.png")
+    check("Cindy OpenDesign preview is marked non-production", cindy_preview.get("role") == "OpenDesign preview only; not the production master" and cindy_preview.get("derivation") == "No re-encoding, upscaling or third-party mirror; official alternate indexed-color PNG")
+    check("Cindy OpenDesign preview official source and bytes", cindy_preview.get("source", {}).get("commit") == "8457cd23932e1aa1ff59e932f00f135d82dd2018" and cindy_preview.get("source", {}).get("url") == "https://raw.githubusercontent.com/makecindy/cindy/8457cd23932e1aa1ff59e932f00f135d82dd2018/apps/mobile/assets/icon.png" and cindy_preview_path.is_file() and cindy_preview_path.stat().st_size == 504432 and png_size(cindy_preview_path) == (1024, 1024) and sha(cindy_preview_path) == "f954fa4b955bdb828f0c18745123175d9244f5a0337091ddf51e7922f08ecc42" and cindy_preview.get("sha256") == "f954fa4b955bdb828f0c18745123175d9244f5a0337091ddf51e7922f08ecc42" and cindy_preview.get("bytes") == 504432 and cindy_preview.get("width") == 1024 and cindy_preview.get("height") == 1024)
+    check("Cindy production original remains distinct from preview", cindy_path.is_file() and cindy_path.stat().st_size == 1542691 and sha(cindy_path) == "bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989" and sha(cindy_path) != sha(cindy_preview_path))
     check("Claude general-product scope recorded explicitly", "not a Claude Code-specific icon" in entries.get("claude-code", {}).get("source", {}).get("assetScope", "") and entries.get("claude-code", {}).get("source", {}).get("url") == "https://claude.ai/images/claude_app_icon.png")
     check("OpenAI general-product scope recorded explicitly", "not a Codex-specific icon" in entries.get("codex", {}).get("source", {}).get("assetScope", "") and entries.get("codex", {}).get("source", {}).get("url") == "https://openai.com/apple-touch-icon.png")
     dsh_source = entries.get("dsh", {}).get("source", {})
@@ -144,9 +151,9 @@ check("Editable B source is production-marked", "approved direction B" in svg an
 check("Editable B SVG SHA-256", sha(ROOT / "app/Resources/AppIcon.svg") == "6254ad28beaa884ea39a19b37c7ccc9a875ebc911f8ded010be3b6d141938116")
 assets_doc = (ROOT / "docs/ASSETS.md").read_text(encoding="utf-8")
 check("Official source and personal-use boundary documented", "https://www.larksuite.com/" in assets_doc and "个人自用、非商业" in assets_doc and "9b87226605154fb7b8141a9c94de22e9" in assets_doc)
-check("ASSETS documents all four Agent sources and limits", all(value in assets_doc for value in ["8457cd23932e1aa1ff59e932f00f135d82dd2018", "https://claude.ai/images/claude_app_icon.png", "https://openai.com/apple-touch-icon.png", "NAN929V4UM", "不是 Claude Code 专属", "不是 Codex 专属", "公开下载直链" + "未确认"]))
+check("ASSETS documents all four Agent sources and limits", all(value in assets_doc for value in ["bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989", "c749f73fadba8a0022c9cb67ea5f14197790b25c833c3ca319d457d1484b76c6", "https://claude.ai/images/claude_app_icon.png", "https://openai.com/apple-touch-icon.png", "NAN929V4UM", "不是 Claude Code 专属", "不是 Codex 专属", "公开下载直链未确认", "公开分发许可未核实"]))
 am039 = (ROOT / "design/current/changes/AM-039.md").read_text(encoding="utf-8")
-check("AM-039 withdraws dynamic letters and records per-Agent status", "动态字母方案已按用户验收意见撤回" in am039 and all(name in am039 for name in ["cindy", "claude-code", "codex", "dsh"]))
+check("AM-039 withdraws dynamic letters and records per-Agent status", "动态字母方案已按用户验收意见撤回" in am039 and all(name in am039 for name in ["cindy", "claude-code", "codex", "dsh"]) and "bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989" in am039 and "公开分发许可未核实" in am039)
 
 print(f"SUMMARY fail={len(FAILURES)}")
 if FAILURES:

@@ -1,74 +1,89 @@
-=== 2026-12-04T07:46:28Z check-icon-evidence (final evidence) ===
 [PASS] harness manifest exists
 [PASS] production icon size is 28pt
 [PASS] harness did not launch app or contact daemon
 [PASS] source tree recorded
-[PASS] evidence source is dirty but worktree fingerprint recorded | fingerprint=8de0c29a6b1ea8b1…
-[WARN] evidence source dirty (pre-commit): sourceTree e1dc2a679511e681c49990216ab45a323565668a does not include untracked files; use sourceWorktreeFingerprint
+[PASS] evidence source is dirty but worktree fingerprint recorded | fingerprint=3843becf5dcfd535…
+[WARN] evidence was captured in a dirty (pre-commit) worktree: manifest.sourceDirty=true, sourceTree cf35676ddb7810d43e43996db4a46ca00859507c excludes untracked files; trace via sourceWorktreeFingerprint. This flag is recorded in the evidence and does not clear after commit.
 [PASS] Feishu source fingerprint
 [PASS] App icon source fingerprint
 [PASS] Agent icon mapping covers exactly four normalized clients
-[PASS] cindy runtime resource fingerprint | actual=6c3bd6ccb99b3b13ebe4fdc1a76635a8f737a3b1f2bb369aba5a7acbeb84037a expected=6c3bd6ccb99b3b13ebe4fdc1a76635a8f737a3b1f2bb369aba5a7acbeb84037a
+[PASS] cindy runtime resource fingerprint | actual=bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989 expected=bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989
 [PASS] claude-code runtime resource fingerprint | actual=c7b5642f810adfba78781592d9dec18d7eb376c7ebf403c4d882fb9d39f65408 expected=c7b5642f810adfba78781592d9dec18d7eb376c7ebf403c4d882fb9d39f65408
 [PASS] codex runtime resource fingerprint | actual=20e104394082ee2d501a2bd118ec36b8ae8bcf75c8ab5dee51c3a361e34f6837 expected=20e104394082ee2d501a2bd118ec36b8ae8bcf75c8ab5dee51c3a361e34f6837
 [PASS] dsh runtime resource fingerprint | actual=12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972 expected=12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972
+[PASS] Cindy official source and user-reference boundaries recorded
+[PASS] small-size review recorded in visual-observations.json (16pt and 28pt compared)
 [PASS] gallery-connected native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] gallery-connected point size
-[PASS] gallery-connected PNG hash | actual=5deaba6fd73ea1d15ef316a0720f14ab8a8e4e149a9485452fbdaffad78ff09e expected=5deaba6fd73ea1d15ef316a0720f14ab8a8e4e149a9485452fbdaffad78ff09e
+[PASS] gallery-connected PNG hash | actual=cf41819e36dec455c44fc6ef656ed75102a26fb1a5dcabe70e4c82a6d6802de9 expected=cf41819e36dec455c44fc6ef656ed75102a26fb1a5dcabe70e4c82a6d6802de9
+[PASS] gallery-connected capture has content (not blank) | meanLuma=50.6 maxAlpha=255 lumaRange=252
 [PASS] gallery-offline native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] gallery-offline point size
-[PASS] gallery-offline PNG hash | actual=f67c619bb731ea037b5f6af6e2d0275451c43b8aa54de1c792fd71f8d12788f8 expected=f67c619bb731ea037b5f6af6e2d0275451c43b8aa54de1c792fd71f8d12788f8
+[PASS] gallery-offline PNG hash | actual=632ee7ee8cef4bf67c815edb27bfee9a1e69a85b5fae6fe0c8a75192b4d935b9 expected=632ee7ee8cef4bf67c815edb27bfee9a1e69a85b5fae6fe0c8a75192b4d935b9
+[PASS] gallery-offline capture has content (not blank) | meanLuma=50.7 maxAlpha=255 lumaRange=252
 [PASS] gallery-error native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] gallery-error point size
-[PASS] gallery-error PNG hash | actual=d5a903d2c74c96346f094282beb3c2e50c62d1ff1f2864bacff26c7d8f6a612a expected=d5a903d2c74c96346f094282beb3c2e50c62d1ff1f2864bacff26c7d8f6a612a
+[PASS] gallery-error PNG hash | actual=9f16d2525359f5b8baa25a4210afb4edc1868197fba550d6dc05a6397584cf94 expected=9f16d2525359f5b8baa25a4210afb4edc1868197fba550d6dc05a6397584cf94
+[PASS] gallery-error capture has content (not blank) | meanLuma=50.8 maxAlpha=255 lumaRange=252
 [PASS] gallery-unconfigured native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] gallery-unconfigured point size
-[PASS] gallery-unconfigured PNG hash | actual=6182996c260a1702dfcaf3e4733847fd7a1deaffaa3a82282e3f63acdc389169 expected=6182996c260a1702dfcaf3e4733847fd7a1deaffaa3a82282e3f63acdc389169
+[PASS] gallery-unconfigured PNG hash | actual=b6a56ddd4cc1bf94181aed501fd03244df38381e2899aa25420406c878675225 expected=b6a56ddd4cc1bf94181aed501fd03244df38381e2899aa25420406c878675225
+[PASS] gallery-unconfigured capture has content (not blank) | meanLuma=50.2 maxAlpha=255 lumaRange=252
 [PASS] gallery-disabled native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] gallery-disabled point size
-[PASS] gallery-disabled PNG hash | actual=254b6a2bbcf387315872da3310ec74fb9933f56546ac13c7386f3ac197e2533b expected=254b6a2bbcf387315872da3310ec74fb9933f56546ac13c7386f3ac197e2533b
+[PASS] gallery-disabled PNG hash | actual=c303ec7185d33c91382c8e98560642d932bf72b3a053e9c55aa9143dcc746b6a expected=c303ec7185d33c91382c8e98560642d932bf72b3a053e9c55aa9143dcc746b6a
+[PASS] gallery-disabled capture has content (not blank) | meanLuma=51.4 maxAlpha=255 lumaRange=252
 [PASS] gallery-stale native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] gallery-stale point size
-[PASS] gallery-stale PNG hash | actual=0056644aa8560252893b00b60f77336ee4baa08115477e4cd3b73cae106ea758 expected=0056644aa8560252893b00b60f77336ee4baa08115477e4cd3b73cae106ea758
+[PASS] gallery-stale PNG hash | actual=6c18a018a7f318e294243488d5813181e9c5e507f4ab3c36fb8dd9234d296456 expected=6c18a018a7f318e294243488d5813181e9c5e507f4ab3c36fb8dd9234d296456
+[PASS] gallery-stale capture has content (not blank) | meanLuma=42.5 maxAlpha=255 lumaRange=244
 [PASS] feishu-detail native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] feishu-detail point size
 [PASS] feishu-detail PNG hash | actual=ceb5bf47cf6804d91ec51058bfce72b851f61529162de4e6adf6434a56424c31 expected=ceb5bf47cf6804d91ec51058bfce72b851f61529162de4e6adf6434a56424c31
+[PASS] feishu-detail capture has content (not blank) | meanLuma=49.2 maxAlpha=255 lumaRange=251
 [PASS] feishu-detail-error native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] feishu-detail-error point size
 [PASS] feishu-detail-error PNG hash | actual=9aa678aa04759a22eb3c4fcf68173f84922488f582740c65f27939532bcdad01 expected=9aa678aa04759a22eb3c4fcf68173f84922488f582740c65f27939532bcdad01
+[PASS] feishu-detail-error capture has content (not blank) | meanLuma=49.3 maxAlpha=255 lumaRange=251
 [PASS] agent-detail-offline native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] agent-detail-offline point size
-[PASS] agent-detail-offline PNG hash | actual=b2d0d5d4f2bbf94d0c94a2eccf181ff6936b262aa981079d4475d176dfe3eb29 expected=b2d0d5d4f2bbf94d0c94a2eccf181ff6936b262aa981079d4475d176dfe3eb29
+[PASS] agent-detail-offline PNG hash | actual=c9f112accc92cba21d82122aa02a145095f4f5abe285e08fae126c230a1459c7 expected=c9f112accc92cba21d82122aa02a145095f4f5abe285e08fae126c230a1459c7
+[PASS] agent-detail-offline capture has content (not blank) | meanLuma=41.4 maxAlpha=255 lumaRange=244
 [PASS] route-selected native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] route-selected point size
-[PASS] route-selected PNG hash | actual=e63d9c5e29244b24a387a6fe8fec62e5eaf3f9484f63cb91fb3f24b41888c030 expected=e63d9c5e29244b24a387a6fe8fec62e5eaf3f9484f63cb91fb3f24b41888c030
+[PASS] route-selected PNG hash | actual=f7b5d7f523f9a156af62911d7cbeb79d3b2a83743c3b09b2e49cde9d72be9f3f expected=f7b5d7f523f9a156af62911d7cbeb79d3b2a83743c3b09b2e49cde9d72be9f3f
+[PASS] route-selected capture has content (not blank) | meanLuma=51.2 maxAlpha=255 lumaRange=252
 [PASS] route-unselected native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] route-unselected point size
-[PASS] route-unselected PNG hash | actual=dc2510264e952b94f051d7a2b840733d9d1a8e49a8eebaed64633d8854a3b499 expected=dc2510264e952b94f051d7a2b840733d9d1a8e49a8eebaed64633d8854a3b499
+[PASS] route-unselected PNG hash | actual=c3a72b2bf7a3d34765ee3dbb5699489787190e1caa73de4052609d48320c6036 expected=c3a72b2bf7a3d34765ee3dbb5699489787190e1caa73de4052609d48320c6036
+[PASS] route-unselected capture has content (not blank) | meanLuma=50.3 maxAlpha=255 lumaRange=252
 [PASS] route-offline native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] route-offline point size
-[PASS] route-offline PNG hash | actual=d3fbd65a188b71aa9c211645899c811a8e6a7ad94cf9b5ce7a9aab6810f03aab expected=d3fbd65a188b71aa9c211645899c811a8e6a7ad94cf9b5ce7a9aab6810f03aab
+[PASS] route-offline PNG hash | actual=f48aca85f9960d3b79d2ad063f6c59f66fea7858d2cbdebbd79670ed379ccb88 expected=f48aca85f9960d3b79d2ad063f6c59f66fea7858d2cbdebbd79670ed379ccb88
+[PASS] route-offline capture has content (not blank) | meanLuma=51.1 maxAlpha=255 lumaRange=252
 [PASS] matrix dark native window
-[PASS] matrix dark native hash | actual=a515362a292ef595a87ba718a5cd5192638fa9cee4a61e02cc48f90ab802a6e5 expected=a515362a292ef595a87ba718a5cd5192638fa9cee4a61e02cc48f90ab802a6e5
+[PASS] matrix dark native hash | actual=3fa938fb9b79bd24f2322a1be4e9b8e80521d55266fba68386cdcda17f5b610c expected=3fa938fb9b79bd24f2322a1be4e9b8e80521d55266fba68386cdcda17f5b610c
+[PASS] matrix dark native capture has content (not blank) | meanLuma=37.5 maxAlpha=255 lumaRange=255
 [PASS] matrix dark native point size
 [PASS] matrix dark frame tall enough for 28pt state row
 [PASS] matrix dark 1x
 [PASS] matrix dark 2x
 [PASS] matrix dark 1x recorded size
 [PASS] matrix dark 2x recorded size
-[PASS] matrix dark 1x hash | actual=9eac539423821de82e2943d943016268770b04d342f2b8e15033956dcb7efe16 expected=9eac539423821de82e2943d943016268770b04d342f2b8e15033956dcb7efe16
-[PASS] matrix dark 2x hash | actual=d31b8eb2f42e44eeeb6f2229735bdb631977d61c2c433dc70810c6661f5073aa expected=d31b8eb2f42e44eeeb6f2229735bdb631977d61c2c433dc70810c6661f5073aa
+[PASS] matrix dark 1x hash | actual=1dd871b709b1b343b3e71f948fc3e7dcde155cf858310bed2c966e5bcd46f935 expected=1dd871b709b1b343b3e71f948fc3e7dcde155cf858310bed2c966e5bcd46f935
+[PASS] matrix dark 2x hash | actual=340cf56e37084ed19ba48562b9349b37fa092651f59cbaf34a7a0da7b266cc9b expected=340cf56e37084ed19ba48562b9349b37fa092651f59cbaf34a7a0da7b266cc9b
 [PASS] matrix dark method boundary
 [PASS] matrix light native window
-[PASS] matrix light native hash | actual=856da3f9a4cfab76842e8d049ae30e3ed167ac70b32acd59d0d9d2ff4f4ccf7a expected=856da3f9a4cfab76842e8d049ae30e3ed167ac70b32acd59d0d9d2ff4f4ccf7a
+[PASS] matrix light native hash | actual=02ad79b7ee58f6d877d777c11b48c31fcf634ba166ac635af1ebba111ec81c6d expected=02ad79b7ee58f6d877d777c11b48c31fcf634ba166ac635af1ebba111ec81c6d
+[PASS] matrix light native capture has content (not blank) | meanLuma=225.5 maxAlpha=255 lumaRange=255
 [PASS] matrix light native point size
 [PASS] matrix light frame tall enough for 28pt state row
 [PASS] matrix light 1x
 [PASS] matrix light 2x
 [PASS] matrix light 1x recorded size
 [PASS] matrix light 2x recorded size
-[PASS] matrix light 1x hash | actual=c6e8cfe246bd5432f41c599f3bfe8a710d024507608325adc8db0c7a14273f97 expected=c6e8cfe246bd5432f41c599f3bfe8a710d024507608325adc8db0c7a14273f97
-[PASS] matrix light 2x hash | actual=29ca74e94c8500daab424448208a042fca2b7766855e83597afb8527bb6fd334 expected=29ca74e94c8500daab424448208a042fca2b7766855e83597afb8527bb6fd334
+[PASS] matrix light 1x hash | actual=e99b700c17e147cb3c6894bc15dd8c1387f6204cc58ac5ec8e14c9c27c9b604e expected=e99b700c17e147cb3c6894bc15dd8c1387f6204cc58ac5ec8e14c9c27c9b604e
+[PASS] matrix light 2x hash | actual=567ba4b120d3307a1a56eede89315c40ac9b1a822d5db59e8faef2f8b9f96b48 expected=567ba4b120d3307a1a56eede89315c40ac9b1a822d5db59e8faef2f8b9f96b48
 [PASS] matrix light method boundary
 [PASS] route selected is actually selected
 [PASS] route unselected is clear
@@ -110,5 +125,30 @@
 [PASS] current HTML settings-connectors
 [PASS] current HTML settings-agents
 [PASS] current HTML settings-agents-routing
-SUMMARY pass=110 fail=0
-rc=0
+[PASS] before/after comparison dir with README
+[PASS] before run used e004e21 mark-dark Cindy.png
+[PASS] before run did not launch app or contact daemon
+[PASS] before run covers the same 14 harness entries
+[PASS] before gallery-connected same 760x520 as after
+[PASS] before gallery-offline same 760x520 as after
+[PASS] before gallery-error same 760x520 as after
+[PASS] before gallery-unconfigured same 760x520 as after
+[PASS] before gallery-disabled same 760x520 as after
+[PASS] before gallery-stale same 760x520 as after
+[PASS] before feishu-detail same 760x520 as after
+[PASS] before feishu-detail-error same 760x520 as after
+[PASS] before agent-detail-offline same 760x520 as after
+[PASS] before route-selected same 760x520 as after
+[PASS] before route-unselected same 760x520 as after
+[PASS] before route-offline same 760x520 as after
+[PASS] comparison image cindy-row-dark-window-x4.png
+[PASS] comparison image cindy-row-light-window-x4.png
+[PASS] comparison image cindy-row-dark-offscreen-2x-x2.png
+[PASS] comparison image cindy-16pt-dark-window-x8.png
+[PASS] comparison image cindy-28pt-dark-window-x8.png
+[PASS] comparison image cindy-state-row-x3.png
+[PASS] crosscheck captured the harness process, not Loopback.app | app_name=swiftpm-testing-helper pid=54276
+[PASS] crosscheck screenshot is 760x552 @1x
+[PASS] crosscheck files present
+[PASS] crosscheck cua vs evidence route-selected is pixel-identical
+SUMMARY pass=152 fail=0

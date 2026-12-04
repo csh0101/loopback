@@ -16,8 +16,12 @@ SOURCE_WORKTREE_FP=$( (printf '%s\n' "$SOURCE_DIRTY"; printf '%s\n' "$SOURCE_DIR
 DESIGN_HASH=$(cd "$ROOT/design/current" && find . -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' -o -name '*.json' \) | sort | xargs shasum -a 256 | shasum -a 256 | cut -c1-16)
 FEISHU_SHA=$(shasum -a 256 "$ROOT/app/Sources/LoopbackApp/Resources/Brand/Feishu.png" | awk '{print $1}')
 APP_ICON_SHA=$(shasum -a 256 "$ROOT/app/Resources/AppIcon.png" | awk '{print $1}')
-rm -rf "$OUT"
+# 只清掉本脚本自己生成的东西（场景 PNG、manifest、app-icon/、html/）；crops/、crosscheck/、cindy-before-after/
+# 是人工派生的对照材料，不在这里重生成，留着，免得整目录 rm -rf 把它们一并删掉。
 mkdir -p "$OUT"
+rm -f "$OUT"/*.png "$OUT/manifest.json"
+[ "${SKIP_APP_BUILD:-0}" = 1 ] || rm -rf "$OUT/app-icon"
+[ "${SKIP_HTML:-0}" = 1 ] || rm -rf "$OUT/html"
 
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
   (cd "$ROOT/app" && swift build --build-tests --build-path "$BUILD" \
@@ -26,6 +30,7 @@ fi
 (cd "$ROOT/app" && LOOPBACK_ICON_SNAPSHOT_DIR="$OUT" LOOPBACK_UI_COMMIT="$COMMIT" \
   LOOPBACK_SOURCE_TREE="$SOURCE_TREE" LOOPBACK_SOURCE_DIRTY="$SOURCE_DIRTY_FLAG" LOOPBACK_DESIGN_HASH="$DESIGN_HASH" \
   LOOPBACK_FEISHU_SHA="$FEISHU_SHA" LOOPBACK_APP_ICON_SHA="$APP_ICON_SHA" LOOPBACK_SOURCE_WORKTREE_FP="$SOURCE_WORKTREE_FP" \
+  LOOPBACK_CINDY_SMALL_SIZE_REVIEW="DONE 2026-12-04 Worker B: artifacts/icon-brand-b/visual-observations.json + cindy-before-after/" \
   swift test --skip-build --build-path "$BUILD" --filter IconSnapshotHarness)
 
 if [ "${SKIP_APP_BUILD:-0}" != 1 ]; then

@@ -1,0 +1,14 @@
+◇ Test run started.
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Agent 品牌图标资源与尺寸" started.
+◇ Test "Cindy、Claude Code、Codex、Dsh 按规范化 client name 加载正式 PNG" started.
+◇ Test "Cindy 官方高清头像保持 1024×1024 与 1542691 原字节" started.
+◇ Test "28pt 默认尺寸与未知智能体回退字母的小字号" started.
+◇ Test "飞书官方 PNG 经 SwiftPM Bundle.module 加载" started.
+✔ Test "Cindy、Claude Code、Codex、Dsh 按规范化 client name 加载正式 PNG" passed after 0.010 seconds.
+✔ Test "28pt 默认尺寸与未知智能体回退字母的小字号" passed after 0.010 seconds.
+✔ Test "Cindy 官方高清头像保持 1024×1024 与 1542691 原字节" passed after 0.011 seconds.
+✔ Test "飞书官方 PNG 经 SwiftPM Bundle.module 加载" passed after 0.011 seconds.
+✔ Suite "Agent 品牌图标资源与尺寸" passed after 0.011 seconds.
+✔ Test run with 4 tests in 1 suite passed after 0.011 seconds.

@@ -1,6 +1,6 @@
-# 比较方法：imgdiff <自截 760x520> <cua 窗口图 route-selected.cua-window.png 760x552> 0 32 760 520
-# （A = 自截内容区，B = cua 窗口图裁掉 32pt 标题栏后的内容区）。三行用的是同一张 cua 图，它截的是 route-selected 场景的 harness 窗口（pid 3764，window 5416）。
-route-selected       760x520 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.01%   # 交叉验证：同一窗口、同一场景，cua vs 自截，逐像素相同
-route-unselected     760x520 meanAbsDiff R=4.03 G=2.45 B=2.64  pixelsWithDelta>24=7.03%  # 不是交叉验证：selected 场景的 cua 图 vs unselected 场景的自截，差异来自场景不同（有无选中底板、实心端口、详情条）
-route-offline        760x520 meanAbsDiff R=0.38 G=0.11 B=0.29  pixelsWithDelta>24=1.14%  # 不是交叉验证：selected 场景的 cua 图 vs offline 场景的自截，差异来自场景不同（Codex 选中 + 离线）
-# 只有第一行能证明 harness 标为“真实窗口”的自截就是屏幕上的窗口；后两行仅作参考，未对 unselected/offline 场景做 cua 交叉验证。
+# 比较方法：imgdiff <自截 760x520> <cua 窗口图裁掉顶部 32pt 标题栏后的 760x520>（imgdiff 的 x y w h 参数只裁第二张）。
+# cua 截的是 harness 进程（swiftpm-testing-helper）自己的设置窗口，按 pid 54276 + window_id 5609 限定，session lb-icon-b-em5，只用 get_window_state 截图，没有点击或输入；真实 Loopback.app（pid 95947）未被触碰。
+# 自截 A = 同一次 hold 运行里 harness 自己用 CGWindowListCreateImage 截的 route-selected.png；B = 正式证据 artifacts/icon-brand-b/evidence/route-selected.png（09:36:32Z 重新生成，与 09:13 版逐像素相同）。
+cua vs 自截(同次运行)  760x520 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.01%
+cua vs 正式证据        760x520 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.01%
+自截(同次) vs 正式证据 760x520 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.00%

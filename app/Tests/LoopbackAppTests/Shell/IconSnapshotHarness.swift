@@ -35,15 +35,17 @@ private struct IconEvidenceMatrixView: View {
     let sizes: [CGFloat] = [16, 20, 24, 28, 32, 48]
     static let width: CGFloat = 760
     static let height: CGFloat = 640
+    /// 前后对比用的标题覆盖：同一生产组件、同一份代码，只换 Brand/Cindy.png 资源时，用环境变量标明这一轮是“前”还是“后”。
+    var titleOverride: String? = nil
 
     private var label: Color { light ? Color(hex: 0x17243B) : Color(hex: 0xF5F5F7) }
     private var secondary: Color { light ? Color(hex: 0x5E6470) : Color(hex: 0xA9A9B3) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text("B · 飞书与 Agent 正式品牌图标")
+            Text(titleOverride ?? "B · 飞书与 Agent 正式品牌图标")
                 .font(.system(size: 20, weight: .semibold)).foregroundStyle(label)
-            Text("生产调用 28pt；其余尺寸用于缩放检查。所有图标均由 SwiftUI 实际渲染。")
+            Text("生产调用 28pt；其余尺寸用于缩放检查。Cindy 使用官方 1024px 原件，显示辨识度仍须逐尺寸真实看图。")
                 .font(.system(size: 12)).foregroundStyle(secondary)
             row("飞书") { SettingsFeishuIcon(size: $0) }
             row("Cindy") { SettingsAgentBrandIcon(clientName: "cindy", fallbackLetter: "C", size: $0) }
@@ -130,6 +132,10 @@ struct IconSnapshotHarness {
         let controller = SettingsController(env: env)
         let settings = SettingsWindowController(env: env, section: .connectors, controller: controller) {}
         let window = try #require(settings.window)
+        // 关掉“窗口出现”的缩放动画：本 harness 不跑 NSApp.run()，只转 RunLoop，窗口服务器上的出现动画不会收尾，
+        // 窗口会停在约 0.98 倍（760×552 的窗被报成 744×540），CGWindowListCreateImage 跟着缩，证据就不是 760×520 了。
+        // 这是取证侧设置；真实 App 跑完整事件循环，动画正常结束。captureWindow 还会核对窗口服务器报的 bounds。
+        window.animationBehavior = .none
         window.setFrameOrigin(NSPoint(x: 60, y: 160))
         window.orderFrontRegardless()
         env.isSettingsOpen = true
@@ -214,14 +220,20 @@ struct IconSnapshotHarness {
             ])
         }
 
+        // 交叉验证用：让最后一个场景的窗口多停几秒，好让 cua-driver 按 pid 截同一个窗口（只截，不点）。
+        if let hold = environment["LOOPBACK_ICON_HOLD_SECONDS"], let seconds = Double(hold), seconds > 0 {
+            try await settle(seconds)
+        }
+
         // 同一生产图标组件的深色／浅色矩阵。window 文件保留屏幕原生倍数；1x／2x 是明确标注的离屏渲染。
         for light in [false, true] {
             let name = light ? "light" : "dark"
-            let view = IconEvidenceMatrixView(light: light)
+            let view = IconEvidenceMatrixView(light: light, titleOverride: environment["LOOPBACK_ICON_MATRIX_LABEL"])
             let mw = IconEvidenceMatrixView.width, mh = IconEvidenceMatrixView.height
             let matrixWindow = NSWindow(contentRect: NSRect(x: 90, y: 120, width: mw, height: mh),
                                         styleMask: [.borderless], backing: .buffered, defer: false)
             matrixWindow.isReleasedWhenClosed = false
+            matrixWindow.animationBehavior = .none
             let hosting = NSHostingView(rootView: view)
             hosting.frame = NSRect(x: 0, y: 0, width: mw, height: mh)
             hosting.wantsLayer = true
@@ -258,6 +270,11 @@ struct IconSnapshotHarness {
             "agentIconResources": AgentBrandIconResource.allCases.map(\.rawValue),
             "agentIconMapping": "ClientView.name",
             "agentIconSHA256": agentIconHashes,
+            "cindyAvatarSourcePixels": 1024,
+            "cindyAvatarSourceBytes": 1542691,
+            "cindyUserReferenceSHA256": "c749f73fadba8a0022c9cb67ea5f14197790b25c833c3ca319d457d1484b76c6",
+            // 小尺寸真实看图的结论不在 manifest 里，在 visual-observations.json；这里只记“已做/未做”的指针，由 icon-evidence.sh 传入。
+            "cindySmallSizeReview": environment["LOOPBACK_CINDY_SMALL_SIZE_REVIEW"] ?? "REQUIRED_WORKER_B_REAL_IMAGE_REVIEW",
             "appIconSHA256": environment["LOOPBACK_APP_ICON_SHA"] ?? "unknown",
             "host": ProcessInfo.processInfo.hostName, "screenScale": screen.backingScaleFactor,
             "productionIconSize": 28, "appLaunched": false, "daemonContacted": false,
@@ -316,6 +333,14 @@ struct IconSnapshotHarness {
     }
 
     @MainActor private func captureWindow(_ window: NSWindow, rect: NSRect, to url: URL) throws -> NSSize {
+        // 窗口服务器认定的尺寸必须和 AppKit 的 frame 一致，否则截图像素会被整体缩放（见 animationBehavior 的说明）。
+        if let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(window.windowNumber)) as? [[String: Any]],
+           let b = info.first?[kCGWindowBounds as String] as? NSDictionary {
+            let server = CGSize(width: (b["Width"] as? CGFloat) ?? 0, height: (b["Height"] as? CGFloat) ?? 0)
+            if abs(server.width - window.frame.width) > 0.5 || abs(server.height - window.frame.height) > 0.5 {
+                throw IconHarnessError.windowServerScaleMismatch(server: server, frame: window.frame.size)
+            }
+        }
         guard let image = UISnapshotHarness.capture(windowNumber: window.windowNumber), let cg = image.cgImage else {
             throw IconHarnessError.captureFailed
         }
@@ -385,4 +410,7 @@ struct IconSnapshotHarness {
     }
 }
 
-private enum IconHarnessError: Error { case captureFailed, renderFailed }
+private enum IconHarnessError: Error {
+    case captureFailed, renderFailed
+    case windowServerScaleMismatch(server: CGSize, frame: CGSize)
+}

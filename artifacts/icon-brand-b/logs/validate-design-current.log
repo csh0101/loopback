@@ -1,5 +1,4 @@
-=== 2026-12-04T07:46:27Z validate-design-current --bundle ===
-[PASS] worktree HEAD contains design snapshot baseline | a3000c75e581d066d68e9f1d37c05406df46a81a
+[PASS] worktree HEAD contains design snapshot baseline | e004e21795e024565f37a013605d95db349ae58b
 [PASS] tokens schema
 [PASS] tokens source commit
 [PASS] tokens production viewports
@@ -39,7 +38,8 @@
 [PASS] manifest fixture boundary
 [PASS] manifest Agent icon mapping and per-client status
 [PASS] docs point to current evidence entry
-[PASS] no generated evidence in design source
+[PASS] no generated evidence except marked OpenDesign preview
+[PASS] Cindy OpenDesign preview file present
 [PASS] HTML doctype and language
 [PASS] HTML required nodes
 [PASS] HTML unique IDs | scene-picker,scene-root
@@ -48,7 +48,7 @@
 [PASS] HTML no secret material
 [PASS] app.js offline and no dynamic code
 [PASS] Feishu brand reference is local and present
-[PASS] Agent data URLs embed exact pinned production PNG bytes
+[PASS] Agent data URLs use pinned production bytes or marked preview
 [PASS] app.js maps normalized client names and keeps letter fallback
 [PASS] content/sidebar classes do not collide
 [PASS] icon-only text stays out of visible layout
@@ -62,12 +62,12 @@
 [PASS] Node renders all 12 scenes and markers | rendered 12 scenes
 [PASS] real change packages | 1 package(s);
 [PASS] change package format self-test
-[PASS] OpenDesign bundle size | dist/icon-brand-b/opendesign-current.html 398912 bytes
+[PASS] OpenDesign bundle size | /Users/d-robotics/Library/Application Support/Cindy/owners/29bbe89a59a780fb0ff2/bots/bot_mobile_f5469d432a0c4266fad09846986fe2c2a872235d/workspace/.cindy/receipts/loopback-cindy-avatar-rework-v1/worker-a/opendesign-current.html 977220 bytes
 [PASS] OpenDesign bundle embeds Feishu asset
 [PASS] OpenDesign bundle embeds all four Agent assets
+[PASS] Cindy bundle uses marked preview, not production master
 [PASS] OpenDesign bundle has no external local resource
 [NOT_RUN] GUI and screenshots | Worker A is not permitted to run them; evidence belongs to Worker B
 [NOT_RUN] full Swift build and shared check.sh | deferred to the independent joint review
-SUMMARY pass=67 fail=0 not_run=2
+SUMMARY pass=69 fail=0 not_run=2
 RESULT=PASS
-rc=0

@@ -17,7 +17,7 @@ struct SettingsIconTests {
     @Test("Cindy、Claude Code、Codex、Dsh 按规范化 client name 加载正式 PNG")
     func agentResourcesLoadByNormalizedClientName() throws {
         let expected: [(String, String, Int)] = [
-            ("cindy", "Cindy.png", 512),
+            ("cindy", "Cindy.png", 1024),
             ("claude-code", "ClaudeCode.png", 338),
             ("codex", "Codex.png", 180),
             ("dsh", "Dsh.png", 1024),
@@ -28,6 +28,15 @@ struct SettingsIconTests {
         }
         #expect(AgentBrandIconResource.named("Cindy") == nil)
         #expect(BrandResources.agentImage(named: "unknown-agent") == nil)
+    }
+
+    @Test("Cindy 官方高清头像保持 1024×1024 与 1542691 原字节")
+    func cindyOfficialAvatarBytes() throws {
+        let url = try #require(Bundle.module.url(forResource: "Cindy", withExtension: "png", subdirectory: "Brand"))
+        let data = try Data(contentsOf: url)
+        #expect(data.count == 1542691)
+        let image = try #require(NSImage(data: data))
+        #expect(image.representations.contains { $0.pixelsWide == 1024 && $0.pixelsHigh == 1024 })
     }
 
     @Test("28pt 默认尺寸与未知智能体回退字母的小字号")

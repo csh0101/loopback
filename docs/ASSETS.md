@@ -23,14 +23,18 @@
 
 | 规范化 client name | 生产文件 | 实际来源与范围 | 原始尺寸／SHA-256 |
 | --- | --- | --- | --- |
-| `cindy` | `Cindy.png` | makecindy/cindy 官方仓库 `apps/desktop/resources/app-icons/mark-dark.png`，固定 commit `8457cd23932e1aa1ff59e932f00f135d82dd2018`；[原始 URL](https://raw.githubusercontent.com/makecindy/cindy/8457cd23932e1aa1ff59e932f00f135d82dd2018/apps/desktop/resources/app-icons/mark-dark.png)。仓库为 Apache-2.0，许可证原文保留在 `Cindy-LICENSE.txt`；Cindy 商标仍归其所有者。 | 512×512；`6c3bd6ccb99b3b13ebe4fdc1a76635a8f737a3b1f2bb369aba5a7acbeb84037a` |
+| `cindy` | `Cindy.png` | makecindy/cindy 官方仓库 `apps/desktop/resources/icon-master-1024.png`，固定 commit `8457cd23932e1aa1ff59e932f00f135d82dd2018`；[原始 URL](https://raw.githubusercontent.com/makecindy/cindy/8457cd23932e1aa1ff59e932f00f135d82dd2018/apps/desktop/resources/icon-master-1024.png)。与用户 60×60 参考图同为红底、同一人物和黑猫；用户图 `c749f73fadba8a0022c9cb67ea5f14197790b25c833c3ca319d457d1484b76c6` 仅作视觉对照。原字节未改色、未重绘、未裁切，未做 AI 放大；旧 `mark-dark.png` 与 Apache-2.0 归属已撤回。**公开分发许可未核实**，不能由项目归属推定授权。 | 1024×1024 RGBA 8-bit PNG、1,542,691 bytes；`bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989` |
 | `claude-code` | `ClaudeCode.png` | Anthropic 官方 Claude 产品图标：[claude.ai/images/claude_app_icon.png](https://claude.ai/images/claude_app_icon.png)，来源页 [anthropic.com/claude-code](https://www.anthropic.com/claude-code)。本次检查的 `anthropics/claude-code@310ef75bcc816862fb61543c309ac7a5ebdb15eb` 没有图标文件，官方页面也未提供 Claude Code 专属图标，所以这里明确是 **Claude 通用产品图标，不是 Claude Code 专属图标**。文件未附独立素材许可证。 | 338×338；`c7b5642f810adfba78781592d9dec18d7eb376c7ebf403c4d882fb9d39f65408` |
 | `codex` | `Codex.png` | OpenAI 官方站点图标：[openai.com/apple-touch-icon.png](https://openai.com/apple-touch-icon.png)，来源页 [openai.com/codex](https://openai.com/codex/)。本次检查的 `openai/codex@5a11878364b2e6bf9abcf7be520b71e4da88fd38` 和页面没有独立 Codex 图标文件，所以这里明确是 **OpenAI 通用产品图标，不是 Codex 专属图标**。文件未附独立素材许可证；公开使用时需重新核对 [OpenAI 品牌指南](https://openai.com/brand)。 | 180×180；`20e104394082ee2d501a2bd118ec36b8ae8bcf75c8ab5dee51c3a361e34f6837` |
 | `dsh` | `Dsh.png` | 从本机 DeepSeek Harness 官方签名安装包只读提取，未启动或安装 App：`DeepSeek-Harness-macos-arm64.dmg` 内 `DeepSeek Harness.app/Contents/Resources/icon.png`。安装包 SHA-256 `c3a594d8990e96fb440f5bb63d72414c42c3e27b691b8056822a71ee97816028`；版本 `0.2.2-rc.1`，bundle id `com.deepseek.dsh`，Team ID `NAN929V4UM`。`codesign` 确认签名方为 Hangzhou DeepSeek Artificial Intelligence Co., Ltd，`spctl` 返回 Notarized Developer ID。官方更新源为 <https://download.deepseek.com/dsh-desk/feeds/mac-arm64/>；**公开下载直链未确认**，因此不把本机路径冒充公网 URL。 | 1024×1024；`12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972` |
 
 当前四个图标都有可追溯来源，Dsh 不需要用户再补 SVG／PNG。若后续必须提供公开下载 URL，只需补 Dsh 的直链和品牌许可核对，不应拿其他 DeepSeek 图或重绘图代替。四张图均未裁切、未改色、未重绘；展示时只做等比缩放，离线时去色并降低透明度。
 
-本轮与飞书相同，仅限个人自用、非商业审阅，不对外发布、分发或做品牌背书。公开站点或签名安装包内提供图片，不等于附带独立商标授权；公开发行、分发或商业使用前，必须分别取得 Anthropic、OpenAI、DeepSeek 的品牌许可并重新核对 Cindy 商标条款。
+Cindy 生产主图是官方 1024×1024 RGBA 原件；用户 60×60、8989 bytes 图片只作视觉对照，不进入生产资源。人物头像在 16／20／24／28／32／48pt 下的辨识度仍必须由 Worker B 用真实窗口图判断；源图是 1024px 不代表所有显示尺寸都清晰，静态哈希和资源存在也不等于小尺寸可辨认。
+
+OpenDesign 单文件稿件有 1 MiB 上限，不能靠提高校验上限塞入生产原图。稿件改用同仓库 `apps/mobile/assets/icon.png` 作为**仅 OpenDesign 预览、不是生产主图**：1024×1024 索引色 PNG、504,432 bytes，SHA-256 `f954fa4b955bdb828f0c18745123175d9244f5a0337091ddf51e7922f08ecc42`。它与参考图同一视觉内容，未重新编码、放大或使用第三方镜像；生产 `Cindy.png` 仍保持 RGBA 原字节。
+
+本轮与飞书相同，仅限个人自用、非商业审阅，不对外发布、分发或做品牌背书。公开站点或签名安装包内提供图片，不等于附带独立商标授权；公开发行、分发或商业使用前，必须分别取得 Anthropic、OpenAI、DeepSeek 的品牌许可。Cindy 用户头像还需单独核实公开分发许可，不能由 makecindy/cindy 项目归属推定授权。
 
 ## 回环 App 图标
 

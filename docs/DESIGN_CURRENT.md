@@ -79,7 +79,7 @@ python3 scripts/validate-design-current.py
    python3 scripts/validate-design-current.py --bundle <输出目录>/opendesign-current.html
    ```
 
-   脚本会把 `tokens.css`、`components.css`、`resources/agents.js`、`states/index.js` 和 `js/app.js` 内联到一个 HTML 中，并检查体积不超过 1 MiB。四个 Agent PNG 与飞书都以数据 URL 嵌入，不请求外网。不要把旧 `index.html` 整份交给模型重写。
+   脚本会把 `tokens.css`、`components.css`、`resources/agents.js`、`states/index.js` 和 `js/app.js` 内联到一个 HTML 中，并检查体积不超过 **1 MiB**。四个 Agent 与飞书都以数据 URL 嵌入，不请求外网。Cindy 使用同仓库 `apps/mobile/assets/icon.png` 的 1024×1024 索引色 PNG（504,432 bytes，SHA-256 `f954fa4b955bdb828f0c18745123175d9244f5a0337091ddf51e7922f08ecc42`）作为**仅 OpenDesign 预览、不是生产主图**；生产仍保留 1024×1024 RGBA 原字节，不压缩、不替换。不要把旧 `index.html` 整份交给模型重写。
 
 2. 用 OpenDesign 的建稿能力读取该单文件 HTML（`opendesign_new`，`title` 加 `html`）。后续用 `opendesign_context` 读取当前稿件和批注；需要写回时使用 `opendesign_update` 并带上 `expectedRevision`。工具参数和能力以调用时的实时插件清单为准。
 
@@ -108,6 +108,6 @@ python3 scripts/validate-design-current.py
 
 ## 8. AM-039 图标变更
 
-用户已选择 B 方向。App 图标的可编辑主稿在 `app/Resources/AppIcon.svg`；连接器与智能体的卡片 token、飞书品牌引用和路由状态已同步到当前设计源。动态字母表示已接入 Agent 的方案已撤回，四个 Agent 现在使用可追溯正式图标；Claude Code 和 Codex 明确采用各自通用产品图标，Dsh 使用本机 DeepSeek 官方签名安装包内的图标，当前不需要用户再补图。素材来源及个人自用、非商业边界见 `docs/ASSETS.md`，变更包见 `design/current/changes/AM-039.md`。
+用户已选择 B 方向。App 图标的可编辑主稿在 `app/Resources/AppIcon.svg`；连接器与智能体的卡片 token、飞书品牌引用和路由状态已同步到当前设计源。动态字母表示已接入 Agent 的方案已撤回，四个 Agent 现在使用可追溯正式图标；Cindy 使用 makecindy/cindy commit `8457cd23932e1aa1ff59e932f00f135d82dd2018` 的 `icon-master-1024.png`（1024×1024 RGBA 8-bit PNG，SHA-256 `bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989`），用户 60×60 图仅作视觉对照，未做 AI 放大；Claude Code 和 Codex 明确采用各自通用产品图标，Dsh 使用本机 DeepSeek 官方签名安装包内的图标，当前不需要用户再补图。素材来源及个人自用、非商业边界见 `docs/ASSETS.md`，变更包见 `design/current/changes/AM-039.md`。
 
-第一批 12 场景的既有证据保持原状，不回写旧截图。新增生产窗口与尺寸矩阵由 `app/Tests/LoopbackAppTests/Shell/IconSnapshotHarness.swift` 生成，审阅副本放在 `artifacts/icon-brand-b/evidence/`。OpenDesign 单文件导出会把生产品牌 PNG 内嵌到 HTML；OpenDesign 不会自动回写设计源。
+第一批 12 场景的既有证据保持原状，不回写旧截图；旧 mark-dark 阶段的 Cindy 观察不再作为当前验收结论。新增生产窗口与尺寸矩阵由 `app/Tests/LoopbackAppTests/Shell/IconSnapshotHarness.swift` 生成，Worker B 需要重截 Cindy 相关矩阵和场景。官方 1024px 源图不等于所有显示尺寸都清晰，人物头像的小尺寸辨识度必须逐张看图。OpenDesign 单文件导出会把生产品牌 PNG 内嵌到 HTML；OpenDesign 不会自动回写设计源。

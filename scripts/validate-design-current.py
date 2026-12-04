@@ -12,6 +12,7 @@ import base64
 import hashlib
 import json
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -211,7 +212,10 @@ def validate_states_and_scenes():
     record("manifest Agent icon mapping and per-client status", agent_icons.get("mappingField", "").startswith("ClientView.name") and set(agent_icons.get("clients", {})) == expected_clients and all(str(value).startswith("available") for value in agent_icons.get("clients", {}).values()))
     docs = (ROOT / "docs" / "DESIGN_CURRENT.md").read_text(encoding="utf-8")
     record("docs point to current evidence entry", "dist/design-current-v1/README.md" in docs and "evidence/09d01b8/manifest.json" in docs and "全部 NOT_RUN" not in docs)
-    record("no generated evidence in design source", not list(DESIGN.rglob("*.png")) and not list(DESIGN.rglob("*.jpg")) and not list(DESIGN.rglob("*.log")))
+    preview_path = DESIGN / "resources/cindy-opendesign-preview.png"
+    unexpected_rasters = [str(p) for p in list(DESIGN.rglob("*.png")) + list(DESIGN.rglob("*.jpg")) if p.resolve() != preview_path.resolve()]
+    record("no generated evidence except marked OpenDesign preview", not unexpected_rasters and not list(DESIGN.rglob("*.log")), ", ".join(unexpected_rasters))
+    record("Cindy OpenDesign preview file present", preview_path.is_file())
 
 
 class DesignHTMLParser(HTMLParser):
@@ -272,9 +276,20 @@ def validate_html_and_node():
         asset = agent_icons.get(client_name, {})
         source = asset.get("src", "")
         decoded = base64.b64decode(source.split(",", 1)[1], validate=True) if source.startswith("data:image/png;base64,") else b""
-        if hashlib.sha256(decoded).hexdigest() != entry["sha256"] or asset.get("sha256") != entry["sha256"]:
+        preview = entry.get("openDesignPreview")
+        expected_sha = preview["sha256"] if preview else entry["sha256"]
+        if hashlib.sha256(decoded).hexdigest() != expected_sha or asset.get("sha256") != expected_sha or asset.get("productionSha256") != entry["sha256"]:
             bad_agents.append(client_name)
-    record("Agent data URLs embed exact pinned production PNG bytes", set(agent_icons) == set(production) and not bad_agents, ", ".join(bad_agents))
+        if preview:
+            preview_file = ROOT / preview["file"]
+            data = preview_file.read_bytes() if preview_file.is_file() else b""
+            width, height = struct.unpack(">II", data[16:24]) if data.startswith(b"\x89PNG") else (0, 0)
+            if (not preview_file.is_file() or hashlib.sha256(data).hexdigest() != preview["sha256"]
+                    or (width, height) != (preview["width"], preview["height"]) or len(data) != preview["bytes"]
+                    or preview.get("role") != "OpenDesign preview only; not the production master"
+                    or preview.get("source", {}).get("url") != "https://raw.githubusercontent.com/makecindy/cindy/8457cd23932e1aa1ff59e932f00f135d82dd2018/apps/mobile/assets/icon.png"):
+                bad_agents.append(client_name + ":preview")
+    record("Agent data URLs use pinned production bytes or marked preview", set(agent_icons) == set(production) and not bad_agents, ", ".join(bad_agents))
     record("app.js maps normalized client names and keeps letter fallback", "globalThis.DESIGN_AGENT_ICONS[clientName]" in app and 'data-agent=' in app and 'letter.length > 1 ? "multi-letter"' in app)
 
     components = (DESIGN / "components.css").read_text(encoding="utf-8")
@@ -423,6 +438,12 @@ def bundle(output: Path):
     agent_js = (DESIGN / "resources/agents.js").read_text(encoding="utf-8")
     agent_payload = json.loads(re.search(r"globalThis\.DESIGN_AGENT_ICONS = (\{.*?\});\nif", agent_js, re.S).group(1))
     record("OpenDesign bundle embeds all four Agent assets", all(entry["src"] in html for entry in agent_payload.values()))
+    brand_dir = ROOT / "app/Sources/LoopbackApp/Resources/Brand"
+    production = {entry["normalizedClientName"]: entry for entry in json.loads((brand_dir / "AgentAssets.json").read_text(encoding="utf-8"))["assets"]}
+    cindy_entry = production["cindy"]
+    cindy_preview = cindy_entry.get("openDesignPreview", {})
+    production_cindy_data_url = "data:image/png;base64," + base64.b64encode((brand_dir / "Cindy.png").read_bytes()).decode("ascii")
+    record("Cindy bundle uses marked preview, not production master", agent_payload.get("cindy", {}).get("role") == cindy_preview.get("role") and agent_payload.get("cindy", {}).get("sha256") == cindy_preview.get("sha256") and agent_payload.get("cindy", {}).get("productionSha256") == cindy_entry.get("sha256") and production_cindy_data_url not in html)
     bundle_parser = DesignHTMLParser()
     bundle_parser.feed(html)
     bad_external = [value for _, _, value in bundle_parser.resources if not value.startswith(("#", "data:image/"))]

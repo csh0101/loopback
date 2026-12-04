@@ -1,4 +1,3 @@
-# check.sh started 2026-12-04T07:32:39Z
 ==> gofmt -l
 ok: gofmt -l
 ==> go vet ./...
@@ -16,4 +15,3 @@ ok: swift build --build-tests
 ==> swift test
 ok: swift test
 check: all passed
-rc=0

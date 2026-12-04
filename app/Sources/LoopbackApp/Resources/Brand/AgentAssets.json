@@ -6,20 +6,45 @@
     {
       "normalizedClientName": "cindy",
       "file": "Cindy.png",
-      "width": 512,
-      "height": 512,
-      "sha256": "6c3bd6ccb99b3b13ebe4fdc1a76635a8f737a3b1f2bb369aba5a7acbeb84037a",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 1542691,
+      "sha256": "bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989",
       "source": {
         "kind": "official-repository",
         "project": "makecindy/cindy",
         "commit": "8457cd23932e1aa1ff59e932f00f135d82dd2018",
-        "url": "https://raw.githubusercontent.com/makecindy/cindy/8457cd23932e1aa1ff59e932f00f135d82dd2018/apps/desktop/resources/app-icons/mark-dark.png",
-        "path": "apps/desktop/resources/app-icons/mark-dark.png"
+        "url": "https://raw.githubusercontent.com/makecindy/cindy/8457cd23932e1aa1ff59e932f00f135d82dd2018/apps/desktop/resources/icon-master-1024.png",
+        "path": "apps/desktop/resources/icon-master-1024.png",
+        "encoding": "PNG RGBA 8-bit",
+        "assetScope": "red-background character and black cat; same visual content as the user-provided 60x60 reference"
+      },
+      "userReference": {
+        "managedReference": "cindy-media://blobs/c749f73fadba8a0022c9cb67ea5f14197790b25c833c3ca319d457d1484b76c6.png",
+        "sha256": "c749f73fadba8a0022c9cb67ea5f14197790b25c833c3ca319d457d1484b76c6",
+        "role": "visual-baseline-only; not production artwork"
+      },
+      "openDesignPreview": {
+        "file": "design/current/resources/cindy-opendesign-preview.png",
+        "role": "OpenDesign preview only; not the production master",
+        "derivation": "No re-encoding, upscaling or third-party mirror; official alternate indexed-color PNG",
+        "source": {
+          "kind": "official-repository",
+          "project": "makecindy/cindy",
+          "commit": "8457cd23932e1aa1ff59e932f00f135d82dd2018",
+          "url": "https://raw.githubusercontent.com/makecindy/cindy/8457cd23932e1aa1ff59e932f00f135d82dd2018/apps/mobile/assets/icon.png",
+          "path": "apps/mobile/assets/icon.png",
+          "encoding": "PNG indexed color (256-color palette)"
+        },
+        "width": 1024,
+        "height": 1024,
+        "bytes": 504432,
+        "sha256": "f954fa4b955bdb828f0c18745123175d9244f5a0337091ddf51e7922f08ecc42"
       },
       "license": {
-        "spdx": "Apache-2.0",
-        "file": "Cindy-LICENSE.txt",
-        "notice": "Apache-2.0 covers the repository asset. Cindy names and marks remain with their owner; this personal-use connector does not imply endorsement."
+        "spdx": null,
+        "file": null,
+        "notice": "官方仓库固定 URL/commit 的原始资源；用户 60×60 图仅作对照基准；公开分发许可未核实，旧 mark-dark 的 Apache-2.0 文本不适用"
       }
     },
     {

@@ -12,7 +12,7 @@
 [PASS] iconset icon_256x256@2x.png | (512, 512)
 [PASS] iconset icon_512x512.png | (512, 512)
 [PASS] iconset icon_512x512@2x.png | (1024, 1024)
-[PASS] iconset can be regenerated | 已生成 /var/folders/xn/8l6d5bf121z4d6hfshrd71jm0000gn/T/tmprstuz24y（10 个 PNG）
+[PASS] iconset can be regenerated | 已生成 /var/folders/xn/8l6d5bf121z4d6hfshrd71jm0000gn/T/tmpbc1iedqs（10 个 PNG）
 [PASS] iconset derives from master icon_16x16.png
 [PASS] iconset derives from master icon_16x16@2x.png
 [PASS] iconset derives from master icon_32x32.png
@@ -30,8 +30,8 @@
 [PASS] Agent manifest maps exactly the four normalized client names
 [PASS] Agent manifest uses ClientView.name, never display_name
 [PASS] cindy official PNG exists
-[PASS] cindy source remains 512x512 | (512, 512)
-[PASS] cindy SHA-256 matches pinned source | 6c3bd6ccb99b3b13ebe4fdc1a76635a8f737a3b1f2bb369aba5a7acbeb84037a
+[PASS] cindy source remains 1024x1024 | (1024, 1024)
+[PASS] cindy SHA-256 matches pinned source | bd2ba6074d010fc0682ebbd3a812a5d914a062401fd7e7423e518d5c15637989
 [PASS] cindy manifest file/hash/dimensions agree
 [PASS] cindy source and usage boundary recorded
 [PASS] claude-code official PNG exists
@@ -49,8 +49,11 @@
 [PASS] dsh SHA-256 matches pinned source | 12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972
 [PASS] dsh manifest file/hash/dimensions agree
 [PASS] dsh source and usage boundary recorded
-[PASS] Cindy source pins official repository commit and URL
-[PASS] Cindy Apache-2.0 license retained
+[PASS] Cindy official avatar source and exact byte size
+[PASS] Cindy mark-dark Apache attribution removed
+[PASS] Cindy OpenDesign preview is marked non-production
+[PASS] Cindy OpenDesign preview official source and bytes
+[PASS] Cindy production original remains distinct from preview
 [PASS] Claude general-product scope recorded explicitly
 [PASS] OpenAI general-product scope recorded explicitly
 [PASS] Dsh icon comes from verified DeepSeek-signed installer
@@ -77,9 +80,16 @@ SUMMARY fail=0
 ==> Go 二进制（0.1.0）
 ==> Swift release
 Building for production...
-[3 / 10] LoopbackClient
-[5 / 11] LoopbackClient
-Build complete! (5.03秒)
+[5 / 12] LoopbackClient
+[7 / 13] LoopbackClient
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackClient: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
+[12 / 14] LoopbackClient
+[13 / 16] LoopbackApp-product
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackApp-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/usr/lib' not found
+/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackApp-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
+[15 / 16] LoopbackApp-product
+[16 / 16] LoopbackApp-product
+Build complete! (16.12秒)
 ==> 组装 /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app
 /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app/Contents/Info.plist: OK
 ==> ad-hoc 签名
@@ -89,4 +99,3 @@ Build complete! (5.03秒)
 icon resources ok: Feishu.png, Cindy, ClaudeCode, Codex, Dsh, AppIcon.icns
 0.1.0
 已构建：/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app
-rc=0
