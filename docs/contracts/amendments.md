@@ -450,3 +450,11 @@
 3. **补了两个回归**：App 失活（Cmd-Tab、点其他 App）未固定收起、固定不收——测试进程里不能真的切 App，直接发 `didResignActiveNotification`；打开动画未结束就收起，之后不会残留「打开」状态与监听（AppKit 不会补发迟到的 `popoverDidShow`，已验证）。其他 App 里的点击走全局监听，进程内无法模拟（全局监听只收其他进程的事件，合成事件会真的点到用户桌面），这一条只做了代码核对。
 4. **变异验证**（装回旧行为跑同一组测试）：`.transient` + `popoverShouldClose` + `onExitCommand` 三件一起 → 未固定退层、快速重开、监听放行三组失败；只装回 `onExitCommand` → 同样三组失败（一次按键退两层，`closes` 多 1）；只装回 `.transient` + `popoverShouldClose` → 只有 `behavior == .applicationDefined` 断言失败；只装回旧的监听生命周期 → 只有快速重开失败；去掉鼠标按下处理与失活观察 → 外部点击与失活两组失败。
 5. **表述修正**：根因 1（`.transient` 把到达窗口的 Esc 当关闭请求）在测试进程里复现不了——这里 `NSApp.isActive` 为 false、Popover 窗口 `isKeyWindow` 为 false，`_NSPopoverWindow` 那条路走不到，所以「Esc 到达窗口也不关闭」在测试里只能证明当前实现没有这条路，证明不了旧实现有。这条根因以作者的 Mac 实验为准；`.applicationDefined` 本身是无害的保险，由 `behavior` 断言钉住。
+
+## 主控记录（AM-039，2026-12-04，应用与连接器图标方向 B）
+
+| 事项 | 用户决定 | 落地 |
+|---|---|---|
+| 图标方向 | 最新唯一选择为 B「飞书品牌图形」；此前误选 A 未下发实施 | App 使用 B 的浅色底板、深色回环和蓝色箭头；飞书使用品牌图形；AI Agents 保留动态字母和可辨识度，不混入 A 的玻璃字母方案。 |
+| 飞书素材边界 | 个人自用、非商业；不对外发布、分发或做品牌背书；优先官方可使用素材，不从本机 Lark.app 无来源提取 | `docs/ASSETS.md` 记录 Lark 官方站点及 CDN URL、700×700 原图和 SHA-256；只创建审阅 PR，不合并或发布；公开分发前重新核对品牌指南和素材许可。 |
+| 状态与菜单栏 | 保持 design/current 的深色玻璃；补齐尺寸和已有状态证据；不改菜单栏 | 28pt 浅色图标卡、动态字母、离线灰化、外层选中和整行禁用；错误不改写品牌；`ShellIcon` 资源与几何不变。设计变更见 `design/current/changes/AM-039.md`。 |

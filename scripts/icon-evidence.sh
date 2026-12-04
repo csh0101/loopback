@@ -1,0 +1,38 @@
+#!/bin/bash
+# 生成 B 图标的真实 harness、App 和 design/current 证据。只打开测试进程自己的窗口；
+# 不安装/替换 Loopback.app，不启动或重启当前 App/daemon。
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+OUT=${1:-"$ROOT/artifacts/icon-brand-b/evidence"}
+BUILD="$ROOT/dist/icon-brand-b/.build"
+PLUGIN=/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib
+COMMIT=$(git -C "$ROOT" rev-parse HEAD)
+SOURCE_TREE=$(git -C "$ROOT" write-tree)
+SOURCE_DIRTY=$(git -C "$ROOT" status --porcelain -- app design/current scripts docs SPEC.md)
+SOURCE_DIRTY_FLAG=0; [ -z "$SOURCE_DIRTY" ] || SOURCE_DIRTY_FLAG=1
+DESIGN_HASH=$(cd "$ROOT/design/current" && find . -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' -o -name '*.json' \) | sort | xargs shasum -a 256 | shasum -a 256 | cut -c1-16)
+FEISHU_SHA=$(shasum -a 256 "$ROOT/app/Sources/LoopbackApp/Resources/Brand/Feishu.png" | awk '{print $1}')
+APP_ICON_SHA=$(shasum -a 256 "$ROOT/app/Resources/AppIcon.png" | awk '{print $1}')
+rm -rf "$OUT"
+mkdir -p "$OUT"
+
+if [ "${SKIP_BUILD:-0}" != 1 ]; then
+  (cd "$ROOT/app" && swift build --build-tests --build-path "$BUILD" \
+    -Xswiftc -load-plugin-library -Xswiftc "$PLUGIN")
+fi
+(cd "$ROOT/app" && LOOPBACK_ICON_SNAPSHOT_DIR="$OUT" LOOPBACK_UI_COMMIT="$COMMIT" \
+  LOOPBACK_SOURCE_TREE="$SOURCE_TREE" LOOPBACK_SOURCE_DIRTY="$SOURCE_DIRTY_FLAG" LOOPBACK_DESIGN_HASH="$DESIGN_HASH" \
+  LOOPBACK_FEISHU_SHA="$FEISHU_SHA" LOOPBACK_APP_ICON_SHA="$APP_ICON_SHA" \
+  swift test --skip-build --build-path "$BUILD" --filter IconSnapshotHarness)
+
+if [ "${SKIP_APP_BUILD:-0}" != 1 ]; then
+  "$ROOT/scripts/build-app.sh" --no-install
+fi
+swift "$ROOT/scripts/capture-app-icon.swift" "$ROOT/dist/Loopback.app" "$OUT/app-icon" app-icon
+
+if [ "${SKIP_HTML:-0}" != 1 ]; then
+  "$ROOT/scripts/prototype-shots.sh" --out "$OUT/html" --commit "$COMMIT" \
+    --scenes settings-connectors,settings-agents,settings-agents-routing --sources current
+fi
+python3 "$ROOT/scripts/check-icon-evidence.py" "$OUT"
+echo "B icon evidence: $OUT"

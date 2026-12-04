@@ -104,3 +104,9 @@ python3 scripts/validate-design-current.py
 `settings-agents-routing` 的 Agent 选中子状态仍为 NOT_RUN（进程内 AX 树为空），旧原型另有 5 个状态 NOT_RUN。系统材质、字体光栅、标题栏、Quick Look、系统权限和真实外部链接仍需真实环境复核。第二批场景（其余表单、全部系统提醒、连接禁用/版本不匹配、归档、快速记录、回复来源等）尚未纳入这 12 个场景。像素阈值未凭空设定，`scenes.json` 中保留为 null，等待设计侧根据现有像素差数据人工确定。App 与 HTML 的合成 fixture 是两套独立数据，对照图只比布局与组件形态，不作为内容一致性证据。
 
 完整 Swift 构建和共享检查已由联合独立复核运行并通过，不属于 Worker A 的静态校验入口。
+
+## 8. AM-039 图标变更
+
+用户已选择 B 方向。App 图标的可编辑主稿在 `app/Resources/AppIcon.svg`；连接器与智能体的卡片 token、飞书品牌引用和路由状态已同步到当前设计源。素材来源及个人自用、非商业边界见 `docs/ASSETS.md`，变更包见 `design/current/changes/AM-039.md`。
+
+第一批 12 场景的既有证据保持原状，不回写旧截图。新增生产窗口与尺寸矩阵由 `app/Tests/LoopbackAppTests/Shell/IconSnapshotHarness.swift` 生成，审阅副本放在 `artifacts/icon-brand-b/evidence/`。OpenDesign 单文件导出会把生产品牌 PNG 内嵌到 HTML；OpenDesign 不会自动回写设计源。

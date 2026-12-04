@@ -313,6 +313,7 @@ globalThis.DESIGN_STATES = {
           {
             "name": "飞书",
             "letter": "飞",
+            "icon": "feishu",
             "status": "connected",
             "statusTitle": "已连接",
             "detail": "最近事件 2 分钟前",
@@ -384,12 +385,14 @@ globalThis.DESIGN_STATES = {
         {
           "id": "src_manual",
           "name": "手动记录",
-          "letter": "手"
+          "letter": "手",
+          "type": "manual"
         },
         {
           "id": "src_feishu",
           "name": "飞书",
-          "letter": "飞"
+          "letter": "飞",
+          "type": "feishu"
         }
       ],
       "routeAgents": [
@@ -877,17 +880,20 @@ globalThis.DESIGN_STATES = {
         {
           "id": "src_manual",
           "name": "手动记录",
-          "letter": "手"
+          "letter": "手",
+          "type": "manual"
         },
         {
           "id": "src_feishu",
           "name": "飞书",
-          "letter": "飞"
+          "letter": "飞",
+          "type": "feishu"
         },
         {
           "id": "src_cli_cli_ci_bot",
           "name": "CI 机器人",
-          "letter": "CI"
+          "letter": "CI",
+          "type": "cli"
         }
       ],
       "routeAgents": [

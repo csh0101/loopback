@@ -157,22 +157,6 @@ struct SettingsStatusBadge: View {
     }
 }
 
-/// 圆形字母头像（原型 `.gic`）。
-struct SettingsLetterIcon: View {
-    let letter: String
-    var dimmed = false
-    @Environment(\.popoverPalette) private var palette
-
-    var body: some View {
-        Text(verbatim: letter)
-            .font(.system(size: PopoverMetrics.textSM, weight: .semibold))
-            .foregroundStyle(dimmed ? palette.meta : palette.fg)
-            .frame(width: 28, height: 28)
-            .background(Circle().fill(dimmed ? palette.groupBg : palette.accentTint))
-            .accessibilityHidden(true)
-    }
-}
-
 /// 普通按钮与主按钮：系统样式，固定高度。
 struct SettingsButton: View {
     enum Kind { case normal, primary, quiet, danger, warning }

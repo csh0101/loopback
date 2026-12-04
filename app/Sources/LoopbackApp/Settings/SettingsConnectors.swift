@@ -112,6 +112,8 @@ struct SettingsConnectorItem: Equatable, Identifiable {
     /// 状态下面的那行：最近活动或一句描述。
     let detail: String
     let action: SettingsConnectorAction
+    /// 只改变字母卡的视觉状态；连接状态仍由现有文字和按钮表达。
+    var dimmed = false
 
     var line: String { status.map { "\($0.title) · \(detail)" } ?? detail }
     var accessibilityLabel: String { SettingsAccessibility.manage(name) }
@@ -189,7 +191,8 @@ enum SettingsConnectorBuilder {
         for client in agents where matches(client.displayName, .executor) {
             gallery.connected.append(SettingsConnectorItem(
                 id: .agent(clientID: client.id), name: client.displayName, letter: client.letter, kind: .executor,
-                status: .connected, detail: activity(client, now: now, calendar: calendar), action: .manage))
+                status: .connected, detail: activity(client, now: now, calendar: calendar), action: .manage,
+                dimmed: client.online == false))
         }
         gallery.needsHandling = gallery.connected.filter { $0.status?.needsHandling == true }.count
 

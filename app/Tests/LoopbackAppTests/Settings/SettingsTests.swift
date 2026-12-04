@@ -216,6 +216,7 @@ struct SettingsTests {
         let snapshot = Fixture.snapshot(sources: [unconfigured], clients: [offline])
         let gallery = SettingsConnectorBuilder.gallery(snapshot: snapshot, query: "", category: .all, feishuTesting: false, now: Fixture.now.date!, calendar: calendar)
         #expect(gallery.connected.map(\.detail) == ["离线 · 最近活动 5 分钟前"])
+        #expect(gallery.connected.first?.dimmed == true)
         #expect(gallery.available.map(\.action) == [.connect])
         #expect(gallery.available.first?.name == "飞书")
         #expect(gallery.summary == "已连接 1 个")

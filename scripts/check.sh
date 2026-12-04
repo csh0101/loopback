@@ -52,6 +52,7 @@ step "gofmt -l" gofmt_clean
 step "go vet ./..." bash -c "cd '$ROOT/server' && go vet ./..."
 step "go test -race ./...（不含 TestFull_）" bash -c "cd '$ROOT/server' && go test -race -count=1 -skip '^TestFull_' ./..."
 step "scripts/layering.sh" "$ROOT/scripts/layering.sh"
+step "icon resources" python3 "$ROOT/scripts/check-icon-resources.py"
 step "swift build" bash -c "cd '$ROOT/app' && swift build"
 step "swift build --build-tests" swift_build_tests
 step "swift test" bash -c "cd '$ROOT/app' && swift test --skip-build"

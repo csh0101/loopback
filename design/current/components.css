@@ -181,8 +181,13 @@ code { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
 .category-pills span { padding: 0 6px; border-radius: 980px; background: rgba(255, 255, 255, var(--design-opacity-hover)); color: var(--design-color-fg2); font-size: var(--design-text-sm); line-height: 22px; }
 .connector-item, .approval-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 0.5px solid rgba(255, 255, 255, var(--design-opacity-sep)); }
 .connector-item:last-child, .approval-row:last-child { border-bottom: 0; }
-.letter-icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--design-color-accent-tint); color: var(--design-color-accent-text); font-size: var(--design-text-sm); font-weight: 600; }
-.letter-icon.offline { background: rgba(255, 255, 255, var(--design-opacity-group-bg)); color: var(--design-color-meta); }
+.letter-icon { display: inline-flex; align-items: center; justify-content: center; width: var(--design-connector-icon-size); height: var(--design-connector-icon-size); flex: none; border: 0.5px solid var(--design-color-connector-card-border); border-radius: var(--design-radius-connector-icon); background: linear-gradient(to bottom right, var(--design-color-connector-card-top), var(--design-color-connector-card-bottom)); color: var(--design-color-connector-glyph); box-shadow: 0 0.5px 0.5px var(--design-color-connector-card-border); font-size: var(--design-text-sm); font-weight: 600; }
+.letter-icon.multi-letter { font-size: var(--design-text-connector-multi); letter-spacing: -0.2px; }
+.letter-icon.offline { background: linear-gradient(to bottom right, var(--design-color-connector-card-dimmed-top), var(--design-color-connector-card-dimmed-bottom)); color: var(--design-color-connector-glyph-dimmed); }
+.brand-icon { padding: 3px; }
+.brand-icon img { width: 100%; height: 100%; object-fit: contain; }
+.brand-icon.offline img { filter: grayscale(1); opacity: 0.62; }
+.connector-item.unavailable { opacity: var(--design-opacity-stale); }
 .connector-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .connector-copy strong { color: var(--design-color-fg); font-size: var(--design-text-md); font-weight: 500; }
 .connector-copy span { color: var(--design-color-muted); font-size: var(--design-text-sm); }
@@ -214,7 +219,12 @@ code { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
 .route-port { width: var(--design-route-port-size); height: var(--design-route-port-size); flex: none; padding: 0; border: 1.5px solid var(--design-color-fg2); border-radius: 50%; background: transparent; }
 .route-port.selected { border-color: var(--design-color-accent); background: var(--design-color-accent); }
 .route-port:hover { border-color: var(--design-color-accent); }
-.route-agent-row .letter-icon { width: 28px; height: 28px; border-radius: 50%; }
+.route-agent-chip { position: relative; display: inline-flex; align-items: center; gap: 6px; height: var(--design-route-agent-chip-height); padding: 0 6px; border-radius: var(--design-radius-sm); }
+.route-agent-row.selected .route-agent-chip { background: var(--design-color-selection); }
+.route-agent-chip::after { content: ""; position: absolute; right: 4px; bottom: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--design-color-success-text); }
+.route-agent-row.offline .route-agent-chip::after { background: var(--design-color-meta); }
+.route-agent-row.offline .route-name { color: var(--design-color-muted); }
+.route-agent-row .letter-icon { width: var(--design-connector-icon-size); height: var(--design-connector-icon-size); border-radius: var(--design-radius-connector-icon); }
 .agent-strip { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px 14px; border-radius: var(--design-radius-md); background: var(--design-color-accent-tint); }
 .agent-strip > div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
 .agent-strip strong { color: var(--design-color-fg); font-size: var(--design-text-md); font-weight: 600; }

@@ -169,7 +169,11 @@ struct SettingsRouteGraphView: View {
 
     private func sourceRow(_ source: SettingsRouteSource) -> some View {
         HStack(spacing: 8) {
-            SettingsLetterIcon(letter: source.letter)
+            if source.type == .feishu {
+                SettingsFeishuIcon()
+            } else {
+                SettingsLetterIcon(letter: source.letter)
+            }
             Text(verbatim: source.name).font(.system(size: PopoverMetrics.textMD)).foregroundStyle(palette.fg).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 4)
             Button("发一条测试事项") { controller.sendTestItem(source) }

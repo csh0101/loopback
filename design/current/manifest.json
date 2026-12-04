@@ -85,7 +85,8 @@
       "id": "settings-connectors",
       "sources": [
         "app/Sources/LoopbackApp/Settings/SettingsConnectors.swift",
-        "app/Sources/LoopbackApp/Settings/SettingsConnectorsView.swift"
+        "app/Sources/LoopbackApp/Settings/SettingsConnectorsView.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsConnectorIcon.swift"
       ],
       "scenes": [
         "settings-connectors"
@@ -95,7 +96,8 @@
       "id": "settings-agents",
       "sources": [
         "app/Sources/LoopbackApp/Settings/SettingsAgentsView.swift",
-        "app/Sources/LoopbackApp/Settings/SettingsRoutes.swift"
+        "app/Sources/LoopbackApp/Settings/SettingsRoutes.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsConnectorIcon.swift"
       ],
       "scenes": [
         "settings-agents"
@@ -115,11 +117,22 @@
       "id": "settings-agents-routing",
       "sources": [
         "app/Sources/LoopbackApp/Settings/SettingsRouteGraphView.swift",
-        "app/Sources/LoopbackApp/Settings/SettingsRoutes.swift"
+        "app/Sources/LoopbackApp/Settings/SettingsRoutes.swift",
+        "app/Sources/LoopbackApp/Settings/SettingsConnectorIcon.swift"
       ],
       "scenes": [
         "settings-agents-routing"
       ]
+    },
+    {
+      "id": "app-icon",
+      "sources": [
+        "app/Resources/AppIcon.svg",
+        "app/Resources/Info.plist",
+        "scripts/render-app-icon.sh",
+        "scripts/build-app.sh"
+      ],
+      "scenes": []
     }
   ],
   "tokens": {

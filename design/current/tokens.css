@@ -34,6 +34,13 @@
   --design-color-notification-background: #1C1C28;
   --design-color-scrim: rgba(0, 0, 0, 0.35);
   --design-color-backdrop: #141B27;
+  --design-color-connector-card-top: #FFFFFF;
+  --design-color-connector-card-bottom: #E8EDF5;
+  --design-color-connector-card-dimmed-top: #D4D7DE;
+  --design-color-connector-card-dimmed-bottom: #B9BEC8;
+  --design-color-connector-glyph: #17243B;
+  --design-color-connector-glyph-dimmed: #5E6470;
+  --design-color-connector-card-border: rgba(23, 36, 59, 0.12);
   --design-popover-width: 372px;
   --design-popover-height: 424px;
   --design-popover-screen-inset: 48px;
@@ -44,6 +51,9 @@
   --design-radius-sm: 10px;
   --design-radius-md: 14px;
   --design-radius-lg: 22px;
+  --design-text-connector-multi: 10.5px;
+  --design-connector-icon-size: 28px;
+  --design-radius-connector-icon: 8px;
   --design-motion-fast: 150ms;
   --design-motion-base: 220ms;
   --design-motion-curve: cubic-bezier(0.28, 0, 0.22, 1);

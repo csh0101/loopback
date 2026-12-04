@@ -177,6 +177,7 @@ docs/IMPLEMENTATION.md  docs/contracts/amendments.md
   |---|---|
   | `CFBundleIdentifier` | `dev.loopback.app` |
   | `CFBundleName` | 回环 |
+  | `CFBundleIconFile` | `AppIcon`（AM-039） |
   | `CFBundleShortVersionString` / `CFBundleVersion` | 版本号 |
   | `LSUIElement` | `true`（不在 Dock 显示） |
   | `LSMinimumSystemVersion` | `14.0` |
@@ -1439,6 +1440,7 @@ else: advance_watermark_only(m)
 - 「已连接」区：飞书（已配置时）、命令行来源、已批准的智能体。每项显示状态（「已连接」「已暂停」「需重新授权」「需要处理」「连接中断」「测试中」）和最近活动，按钮「管理」；需要处理时按钮变为黄色的「重新授权」或「处理」。
 - 「可添加」区：飞书（未配置时），按钮「连接」打开配置卡片。
 - 「即将支持」区：微信、Slack、钉钉（消息来源），邮件、提醒事项（这台 Mac），均禁用。每项下方显示原型里的一行描述，例如「把 @ 和关键词消息转成事项」「读取需要回复的邮件」。
+- 图标（AM-039）：飞书使用 `docs/ASSETS.md` 登记的官方品牌图形；智能体保留动态字母。图标为 28pt、8pt 连续圆角浅色卡片；离线使用灰色卡片，选中由外层蓝色底板表达，禁用整行降透明度，错误不改写品牌颜色。菜单栏单色模板图不复用这些彩色资源。
 - 没有匹配项时显示「没有找到匹配的连接器」和「换个关键词，或切换分类试试」。
 - **飞书卡片**：
   - 状态标记；

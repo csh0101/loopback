@@ -8,6 +8,7 @@ change-package format. Use --bundle to emit one self-contained OpenDesign HTML f
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 import subprocess
@@ -248,6 +249,9 @@ def validate_html_and_node():
     app = (DESIGN / "js" / "app.js").read_text(encoding="utf-8")
     forbidden_js = ["fetch(", "XMLHttpRequest", "WebSocket", "localStorage", "eval(", "new Function"]
     record("app.js offline and no dynamic code", not [x for x in forbidden_js if x in app])
+    brand_relative = "../../app/Sources/LoopbackApp/Resources/Brand/Feishu.png"
+    brand_file = ROOT / "app/Sources/LoopbackApp/Resources/Brand/Feishu.png"
+    record("Feishu brand reference is local and present", brand_relative in app and brand_file.is_file())
 
     components = (DESIGN / "components.css").read_text(encoding="utf-8")
     record("content/sidebar classes do not collide", "<section class=\"settings-section\">" not in app and ".settings-block" in components and ".settings-section { display: flex" in components)
@@ -374,11 +378,16 @@ def bundle(output: Path):
         html = html.replace(f'<script defer src="{name}"></script>', f"<script>\n{js}\n</script>")
     html = re.sub(r'<header class="scene-controls">.*?</header>', '<select id="scene-picker" aria-label="设计场景" hidden></select>', html, flags=re.S)
     html = re.sub(r'<p class="scene-note">.*?</p>', "", html, flags=re.S)
+    # design/current 不保存 PNG；只有导出单文件稿件时，把生产品牌资源内嵌进去供 OpenDesign 离线显示。
+    brand_relative = "../../app/Sources/LoopbackApp/Resources/Brand/Feishu.png"
+    brand_data = base64.b64encode((ROOT / "app/Sources/LoopbackApp/Resources/Brand/Feishu.png").read_bytes()).decode("ascii")
+    html = html.replace(brand_relative, "data:image/png;base64," + brand_data)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(html, encoding="utf-8")
     size = output.stat().st_size
     record("OpenDesign bundle size", size <= 1048576, f"{output} {size} bytes")
-    record("OpenDesign bundle has no external local resource", not re.search(r'(?:src|href)="(?!#)[^"]+"', html))
+    record("OpenDesign bundle embeds Feishu asset", "data:image/png;base64," in html and brand_relative not in html)
+    record("OpenDesign bundle has no external local resource", not re.search(r'(?:src|href)="(?!#|data:image/)[^"]+"', html))
 
 
 def main():

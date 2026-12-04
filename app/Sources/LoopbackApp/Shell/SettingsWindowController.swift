@@ -24,11 +24,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let env: AppEnvironment
     private let sectionModel: SettingsSectionModel
     private let onClose: @MainActor () -> Void
+    /// 图标／路由预览 harness 使用同一实例驱动生产视图；生产调用不传，仍由窗口自行创建。
+    let settingsController: SettingsController
 
-    init(env: AppEnvironment, section: SettingsSection, onClose: @escaping @MainActor () -> Void) {
+    init(env: AppEnvironment, section: SettingsSection, controller: SettingsController? = nil,
+         onClose: @escaping @MainActor () -> Void) {
         self.env = env
         self.sectionModel = SettingsSectionModel(section)
         self.onClose = onClose
+        let resolvedController = controller ?? SettingsController(env: env)
+        self.settingsController = resolvedController
 
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: Self.contentSize),
@@ -52,7 +57,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             set: { [weak self] newValue in self?.sectionModel.section = newValue }
         )
         let hosting = NSHostingController(
-            rootView: SettingsRootView(env: env, section: binding)
+            rootView: SettingsRootView(env: env, section: binding, controller: resolvedController)
                 .preferredColorScheme(.dark)
         )
         hosting.view.appearance = NSAppearance(named: .darkAqua)
