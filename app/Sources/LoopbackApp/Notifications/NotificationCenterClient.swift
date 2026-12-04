@@ -1,5 +1,5 @@
 import Foundation
-import UserNotifications
+@preconcurrency import UserNotifications
 import LoopbackClient
 
 /// App 看到的通知授权状态（§12.1）。系统的 authorized、provisional、ephemeral 都算「允许」。
