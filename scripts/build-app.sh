@@ -32,7 +32,7 @@ SWIFT_BUILD_DIR=$(cd "$ROOT/app" && swift build -c release --show-bin-path)
 SWIFT_BIN="$SWIFT_BUILD_DIR/LoopbackApp"
 SWIFT_RESOURCE_BUNDLE="$SWIFT_BUILD_DIR/Loopback_LoopbackApp.bundle"
 [ -x "$SWIFT_BIN" ] || { echo "缺少 Swift 可执行文件：$SWIFT_BIN" >&2; exit 1; }
-[ -f "$SWIFT_RESOURCE_BUNDLE/Contents/Resources/Brand/Feishu.png" ] || {
+[ -f "$SWIFT_RESOURCE_BUNDLE/Contents/Resources/Brand/Feishu.png" ] || [ -f "$SWIFT_RESOURCE_BUNDLE/Brand/Feishu.png" ] || {
   echo "缺少 SwiftPM 品牌资源包：$SWIFT_RESOURCE_BUNDLE" >&2; exit 1;
 }
 
