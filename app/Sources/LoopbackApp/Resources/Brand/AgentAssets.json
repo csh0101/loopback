@@ -1,0 +1,91 @@
+{
+  "schema": "loopback.agent-icon-resources/1",
+  "retrievedAt": "2026-12-04",
+  "mappingField": "ClientView.name (normalized protocol client name; never display_name)",
+  "assets": [
+    {
+      "normalizedClientName": "cindy",
+      "file": "Cindy.png",
+      "width": 512,
+      "height": 512,
+      "sha256": "6c3bd6ccb99b3b13ebe4fdc1a76635a8f737a3b1f2bb369aba5a7acbeb84037a",
+      "source": {
+        "kind": "official-repository",
+        "project": "makecindy/cindy",
+        "commit": "8457cd23932e1aa1ff59e932f00f135d82dd2018",
+        "url": "https://raw.githubusercontent.com/makecindy/cindy/8457cd23932e1aa1ff59e932f00f135d82dd2018/apps/desktop/resources/app-icons/mark-dark.png",
+        "path": "apps/desktop/resources/app-icons/mark-dark.png"
+      },
+      "license": {
+        "spdx": "Apache-2.0",
+        "file": "Cindy-LICENSE.txt",
+        "notice": "Apache-2.0 covers the repository asset. Cindy names and marks remain with their owner; this personal-use connector does not imply endorsement."
+      }
+    },
+    {
+      "normalizedClientName": "claude-code",
+      "file": "ClaudeCode.png",
+      "width": 338,
+      "height": 338,
+      "sha256": "c7b5642f810adfba78781592d9dec18d7eb376c7ebf403c4d882fb9d39f65408",
+      "source": {
+        "kind": "official-product-asset",
+        "page": "https://www.anthropic.com/claude-code",
+        "url": "https://claude.ai/images/claude_app_icon.png",
+        "repositoryChecked": "anthropics/claude-code@310ef75bcc816862fb61543c309ac7a5ebdb15eb (no icon/logo asset found)",
+        "assetScope": "Claude general product icon; not a Claude Code-specific icon"
+      },
+      "license": {
+        "spdx": null,
+        "file": null,
+        "notice": "Official Claude product asset; no separate icon license was published with the file. Anthropic trademarks remain with Anthropic. Redistribution or non-personal use requires Anthropic brand permission."
+      }
+    },
+    {
+      "normalizedClientName": "codex",
+      "file": "Codex.png",
+      "width": 180,
+      "height": 180,
+      "sha256": "20e104394082ee2d501a2bd118ec36b8ae8bcf75c8ab5dee51c3a361e34f6837",
+      "source": {
+        "kind": "official-site-asset",
+        "page": "https://openai.com/codex/",
+        "url": "https://openai.com/apple-touch-icon.png",
+        "repositoryChecked": "openai/codex@5a11878364b2e6bf9abcf7be520b71e4da88fd38 (no standalone Codex icon found)",
+        "assetScope": "OpenAI general product icon; not a Codex-specific icon"
+      },
+      "license": {
+        "spdx": null,
+        "file": null,
+        "brandGuidelines": "https://openai.com/brand",
+        "notice": "Official OpenAI site asset; no separate icon license was published with the file. OpenAI trademarks remain with OpenAI. Redistribution or non-personal use requires OpenAI brand permission."
+      }
+    },
+    {
+      "normalizedClientName": "dsh",
+      "file": "Dsh.png",
+      "width": 1024,
+      "height": 1024,
+      "sha256": "12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972",
+      "source": {
+        "kind": "official-signed-local-installer",
+        "localPath": "/Users/d-robotics/Downloads/DSH-setup-20261106/DeepSeek-Harness-macos-arm64.dmg",
+        "installerSHA256": "c3a594d8990e96fb440f5bb63d72414c42c3e27b691b8056822a71ee97816028",
+        "internalPath": "DeepSeek Harness.app/Contents/Resources/icon.png",
+        "version": "0.2.2-rc.1",
+        "bundleIdentifier": "com.deepseek.dsh",
+        "teamIdentifier": "NAN929V4UM",
+        "signingAuthority": "Developer ID Application: Hangzhou DeepSeek Artificial Intelligence Co., Ltd (NAN929V4UM)",
+        "notarized": true,
+        "updateFeed": "https://download.deepseek.com/dsh-desk/feeds/mac-arm64/",
+        "publicDownloadURLConfirmed": false,
+        "assetScope": "DeepSeek Harness application icon"
+      },
+      "license": {
+        "spdx": null,
+        "file": null,
+        "notice": "Extracted read-only from the locally installed-source DMG. codesign verifies Hangzhou DeepSeek Artificial Intelligence Co., Ltd and spctl reports Notarized Developer ID. DeepSeek marks remain with their owner; redistribution or non-personal use requires DeepSeek brand permission."
+      }
+    }
+  ]
+}

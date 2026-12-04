@@ -209,7 +209,7 @@ struct SettingsRouteGraphView: View {
     private func agentChipLabel(_ agent: SettingsRouteAgent, selected: Bool) -> some View {
         HStack(spacing: 6) {
             ZStack(alignment: .bottomTrailing) {
-                SettingsLetterIcon(letter: agent.letter, dimmed: !agent.online)
+                SettingsAgentBrandIcon(clientName: agent.clientName, fallbackLetter: agent.letter, dimmed: !agent.online)
                 // 原型 `.adot` 的描边（box-shadow 用了渐变变量）在浏览器里整条失效，所以这里也不画。
                 Circle().fill(agent.online ? palette.successText : palette.meta).frame(width: 7, height: 7)
             }

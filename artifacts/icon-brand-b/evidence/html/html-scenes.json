@@ -1,14 +1,14 @@
 {
   "schema": "loopback-design-current/html-scenes/1",
-  "commit": "9efa0eddad503b31d3f25ef7c8434816d954d7d6",
-  "designCurrentHash": "2589cdee680189d9",
+  "commit": "a3000c75e581d066d68e9f1d37c05406df46a81a",
+  "designCurrentHash": "31af7e8ed0d088cc",
   "browser": "ego-browser (Chromium) via CDP Page.captureScreenshot clip scale=1",
-  "finishedAt": "2026-12-04T04:05:55.280Z",
+  "finishedAt": "2026-12-04T07:31:16.901Z",
   "scenes": [
     {
       "scene": "settings-connectors",
       "source": "current",
-      "commit": "9efa0eddad503b31d3f25ef7c8434816d954d7d6",
+      "commit": "a3000c75e581d066d68e9f1d37c05406df46a81a",
       "status": "PASS",
       "note": "",
       "url": "file:///Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/design/current/index.html?scene=settings-connectors",
@@ -17,13 +17,13 @@
       "width": 760,
       "height": 520,
       "dpr": 1,
-      "bytes": 168408,
-      "designCurrentHash": "2589cdee680189d9"
+      "bytes": 171494,
+      "designCurrentHash": "31af7e8ed0d088cc"
     },
     {
       "scene": "settings-agents",
       "source": "current",
-      "commit": "9efa0eddad503b31d3f25ef7c8434816d954d7d6",
+      "commit": "a3000c75e581d066d68e9f1d37c05406df46a81a",
       "status": "PASS",
       "note": "",
       "url": "file:///Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/design/current/index.html?scene=settings-agents",
@@ -32,13 +32,13 @@
       "width": 760,
       "height": 520,
       "dpr": 1,
-      "bytes": 159283,
-      "designCurrentHash": "2589cdee680189d9"
+      "bytes": 161777,
+      "designCurrentHash": "31af7e8ed0d088cc"
     },
     {
       "scene": "settings-agents-routing",
       "source": "current",
-      "commit": "9efa0eddad503b31d3f25ef7c8434816d954d7d6",
+      "commit": "a3000c75e581d066d68e9f1d37c05406df46a81a",
       "status": "PASS",
       "note": "",
       "url": "file:///Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/design/current/index.html?scene=settings-agents-routing",
@@ -47,8 +47,8 @@
       "width": 760,
       "height": 520,
       "dpr": 1,
-      "bytes": 148050,
-      "designCurrentHash": "2589cdee680189d9"
+      "bytes": 150257,
+      "designCurrentHash": "31af7e8ed0d088cc"
     }
   ]
 }

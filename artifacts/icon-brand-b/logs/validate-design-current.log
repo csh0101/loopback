@@ -1,4 +1,5 @@
-[PASS] worktree HEAD contains design snapshot baseline | 9efa0eddad503b31d3f25ef7c8434816d954d7d6
+=== 2026-12-04T07:46:27Z validate-design-current --bundle ===
+[PASS] worktree HEAD contains design snapshot baseline | a3000c75e581d066d68e9f1d37c05406df46a81a
 [PASS] tokens schema
 [PASS] tokens source commit
 [PASS] tokens production viewports
@@ -19,6 +20,7 @@
 [PASS] awaiting review fixture
 [PASS] snooze current options
 [PASS] connectors fixture
+[PASS] connectors include all four normalized Agent clients
 [PASS] pending approval fixture
 [PASS] notifications fixture
 [PASS] executor offline fixture
@@ -27,6 +29,7 @@
 [PASS] missing artifact fixture
 [PASS] not running fixture
 [PASS] routing fixture
+[PASS] routing includes all four normalized Agent clients
 [PASS] manifest schema
 [PASS] manifest source commit
 [PASS] manifest scenes exact
@@ -34,6 +37,7 @@
 [PASS] manifest evidence separation
 [PASS] manifest components and scene mappings
 [PASS] manifest fixture boundary
+[PASS] manifest Agent icon mapping and per-client status
 [PASS] docs point to current evidence entry
 [PASS] no generated evidence in design source
 [PASS] HTML doctype and language
@@ -44,21 +48,26 @@
 [PASS] HTML no secret material
 [PASS] app.js offline and no dynamic code
 [PASS] Feishu brand reference is local and present
+[PASS] Agent data URLs embed exact pinned production PNG bytes
+[PASS] app.js maps normalized client names and keeps letter fallback
 [PASS] content/sidebar classes do not collide
 [PASS] icon-only text stays out of visible layout
 [PASS] stale list has explicit opacity rule
 [PASS] sheet is blurred and close is icon-only
 [PASS] detail body scrolls below fixed actions
 [PASS] route wires use legal coordinates
+[PASS] node syntax resources/agents.js
 [PASS] node syntax states/index.js
 [PASS] node syntax js/app.js
 [PASS] Node renders all 12 scenes and markers | rendered 12 scenes
 [PASS] real change packages | 1 package(s);
 [PASS] change package format self-test
-[PASS] OpenDesign bundle size | dist/icon-brand-b/opendesign-current.html 101254 bytes
+[PASS] OpenDesign bundle size | dist/icon-brand-b/opendesign-current.html 398912 bytes
 [PASS] OpenDesign bundle embeds Feishu asset
+[PASS] OpenDesign bundle embeds all four Agent assets
 [PASS] OpenDesign bundle has no external local resource
 [NOT_RUN] GUI and screenshots | Worker A is not permitted to run them; evidence belongs to Worker B
 [NOT_RUN] full Swift build and shared check.sh | deferred to the independent joint review
-SUMMARY pass=60 fail=0 not_run=2
+SUMMARY pass=67 fail=0 not_run=2
 RESULT=PASS
+rc=0

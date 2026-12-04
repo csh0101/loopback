@@ -2,7 +2,7 @@ import AppKit
 import Testing
 @testable import LoopbackApp
 
-@Suite("B 图标资源与尺寸")
+@Suite("Agent 品牌图标资源与尺寸")
 @MainActor
 struct SettingsIconTests {
     @Test("飞书官方 PNG 经 SwiftPM Bundle.module 加载")
@@ -14,7 +14,23 @@ struct SettingsIconTests {
         #expect(image.representations.contains { $0.pixelsWide == 700 && $0.pixelsHigh == 700 })
     }
 
-    @Test("28pt 默认尺寸与动态字母的小字号")
+    @Test("Cindy、Claude Code、Codex、Dsh 按规范化 client name 加载正式 PNG")
+    func agentResourcesLoadByNormalizedClientName() throws {
+        let expected: [(String, String, Int)] = [
+            ("cindy", "Cindy.png", 512),
+            ("claude-code", "ClaudeCode.png", 338),
+            ("codex", "Codex.png", 180),
+            ("dsh", "Dsh.png", 1024),
+        ]
+        for (clientName, fileName, pixels) in expected {
+            let image = try #require(BrandResources.agentImage(named: clientName), "缺少 \(fileName)")
+            #expect(image.representations.contains { $0.pixelsWide == pixels && $0.pixelsHigh == pixels })
+        }
+        #expect(AgentBrandIconResource.named("Cindy") == nil)
+        #expect(BrandResources.agentImage(named: "unknown-agent") == nil)
+    }
+
+    @Test("28pt 默认尺寸与未知智能体回退字母的小字号")
     func metrics() {
         #expect(SettingsIconMetrics.size == 28)
         #expect(SettingsIconMetrics.cornerRadius(for: 28) == 8)

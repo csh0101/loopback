@@ -5,6 +5,34 @@ import SwiftUI
 enum BrandResources {
     static let feishuURL = Bundle.module.url(forResource: "Feishu", withExtension: "png", subdirectory: "Brand")
     static let feishuImage: NSImage? = feishuURL.flatMap { NSImage(contentsOf: $0) }
+
+    /// 只按协议里的规范化 `name` 取图，不读取 `display_name`。
+    static func agentImage(named clientName: String) -> NSImage? {
+        guard let resource = AgentBrandIconResource.named(clientName) else { return nil }
+        let url = Bundle.module.url(forResource: resource.fileName, withExtension: "png", subdirectory: "Brand")
+        return url.flatMap { NSImage(contentsOf: $0) }
+    }
+}
+
+/// 已接入智能体的正式图标资源。来源、哈希与使用边界见 `Resources/Brand/AgentAssets.json` 和 docs/ASSETS.md。
+enum AgentBrandIconResource: String, CaseIterable {
+    case cindy
+    case claudeCode = "claude-code"
+    case codex
+    case dsh
+
+    var fileName: String {
+        switch self {
+        case .cindy: return "Cindy"
+        case .claudeCode: return "ClaudeCode"
+        case .codex: return "Codex"
+        case .dsh: return "Dsh"
+        }
+    }
+
+    static func named(_ clientName: String) -> AgentBrandIconResource? {
+        self.init(rawValue: clientName)
+    }
 }
 
 enum SettingsIconMetrics {
@@ -52,6 +80,30 @@ struct SettingsLetterIcon: View {
     }
 }
 
+/// 智能体品牌图标。仅规范化 client name 命中资源表时显示品牌图；未知智能体仍用动态字母。
+struct SettingsAgentBrandIcon: View {
+    let clientName: String
+    let fallbackLetter: String
+    var dimmed = false
+    var size: CGFloat = SettingsIconMetrics.size
+
+    var body: some View {
+        if let image = BrandResources.agentImage(named: clientName) {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFit()
+                .padding(size * 0.11)
+                .grayscale(dimmed ? 1 : 0)
+                .opacity(dimmed ? 0.62 : 1)
+                .frame(width: size, height: size)
+                .background(SettingsIconCard(size: size, dimmed: dimmed))
+                .accessibilityHidden(true)
+        } else {
+            SettingsLetterIcon(letter: fallbackLetter, dimmed: dimmed, size: size)
+        }
+    }
+}
+
 /// 飞书官方品牌图形，源文件与使用边界见 docs/ASSETS.md。加载失败时仍显示可访问名称旁边的字母卡。
 struct SettingsFeishuIcon: View {
     var dimmed = false
@@ -74,13 +126,15 @@ struct SettingsFeishuIcon: View {
     }
 }
 
-/// 画廊按连接器身份选择品牌图形；其他来源和智能体继续使用动态字母。
+/// 画廊按连接器身份选择品牌图形；来源和未知智能体继续使用动态字母。
 struct SettingsConnectorItemIcon: View {
     let item: SettingsConnectorItem
 
     var body: some View {
         if item.id == .feishu {
             SettingsFeishuIcon()
+        } else if let clientName = item.clientName {
+            SettingsAgentBrandIcon(clientName: clientName, fallbackLetter: item.letter, dimmed: item.dimmed)
         } else {
             SettingsLetterIcon(letter: item.letter, dimmed: item.dimmed)
         }

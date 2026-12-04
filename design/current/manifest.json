@@ -125,6 +125,21 @@
       ]
     },
     {
+      "id": "agent-brand-icons",
+      "sources": [
+        "app/Sources/LoopbackApp/Resources/Brand/AgentAssets.json",
+        "app/Sources/LoopbackApp/Settings/SettingsConnectorIcon.swift",
+        "design/current/resources/agents.js",
+        "design/current/tools/sync_agent_icons.py",
+        "docs/ASSETS.md"
+      ],
+      "scenes": [
+        "settings-connectors",
+        "settings-agents",
+        "settings-agents-routing"
+      ]
+    },
+    {
       "id": "app-icon",
       "sources": [
         "app/Resources/AppIcon.svg",
@@ -147,6 +162,21 @@
     "browserModule": "states/index.js",
     "fixturePolicy": "synthetic only; no real credentials, leases, user content or running-service state"
   },
+  "agentIcons": {
+    "mappingField": "ClientView.name (normalized protocol client name)",
+    "productionManifest": "app/Sources/LoopbackApp/Resources/Brand/AgentAssets.json",
+    "browserModule": "resources/agents.js",
+    "buildCommand": "python3 design/current/tools/sync_agent_icons.py",
+    "packaging": "inline PNG data URLs; no network and no PNG evidence in design/current",
+    "clients": {
+      "cindy": "available",
+      "claude-code": "available-claude-general-product-icon",
+      "codex": "available-openai-general-product-icon",
+      "dsh": "available-official-signed-local-installer"
+    },
+    "unknownFallback": "dynamic letter",
+    "usageBoundary": "docs/ASSETS.md"
+  },
   "validation": {
     "entry": "scripts/validate-design-current.py",
     "scope": [
@@ -155,6 +185,7 @@
       "fixture-semantics",
       "html-structure",
       "node-render",
+      "agent-icon-resources",
       "change-package-format"
     ],
     "doesNotRun": [

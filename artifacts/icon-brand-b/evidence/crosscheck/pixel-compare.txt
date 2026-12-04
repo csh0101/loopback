@@ -1,0 +1,3 @@
+route-selected       760x520 meanAbsDiff R=0.00 G=0.00 B=0.00  pixelsWithDelta>24=0.01%
+route-unselected     760x520 meanAbsDiff R=4.03 G=2.45 B=2.64  pixelsWithDelta>24=7.03%
+route-offline        760x520 meanAbsDiff R=0.38 G=0.11 B=0.29  pixelsWithDelta>24=1.14%

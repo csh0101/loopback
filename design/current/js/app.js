@@ -184,7 +184,15 @@
     return `<div class="settings-surface" data-scene="${esc(id)}">${sidebar(scene.selectedSection)}<main class="settings-main">${content}</main></div>`;
   }
 
+  function agentIcon(clientName, letter, offline = false) {
+    const asset = clientName && globalThis.DESIGN_AGENT_ICONS ? globalThis.DESIGN_AGENT_ICONS[clientName] : null;
+    if (!asset) return "";
+    return `<span class="letter-icon brand-icon agent-brand-icon ${offline ? "offline" : ""}" data-agent="${esc(clientName)}" aria-hidden="true"><img src="${asset.src}" alt=""></span>`;
+  }
+
   function connectorIcon(item, offline = false) {
+    const branded = item.clientName ? agentIcon(item.clientName, item.letter, offline) : "";
+    if (branded) return branded;
     if (item.icon === "feishu" || item.type === "feishu") {
       return `<span class="letter-icon brand-icon ${offline ? "offline" : ""}" aria-hidden="true"><img src="../../app/Sources/LoopbackApp/Resources/Brand/Feishu.png" alt=""></span>`;
     }

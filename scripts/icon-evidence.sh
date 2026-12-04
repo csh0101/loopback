@@ -10,6 +10,9 @@ COMMIT=$(git -C "$ROOT" rev-parse HEAD)
 SOURCE_TREE=$(git -C "$ROOT" write-tree)
 SOURCE_DIRTY=$(git -C "$ROOT" status --porcelain -- app design/current scripts docs SPEC.md)
 SOURCE_DIRTY_FLAG=0; [ -z "$SOURCE_DIRTY" ] || SOURCE_DIRTY_FLAG=1
+# git write-tree 只覆盖已跟踪文件；未跟踪的品牌 PNG 不在里面。对 git status --porcelain 列出的每个文件
+# （含未跟踪）再算内容哈希，合成 worktree 指纹，让未提交状态下的证据也能追溯到确切内容。
+SOURCE_WORKTREE_FP=$( (printf '%s\n' "$SOURCE_DIRTY"; printf '%s\n' "$SOURCE_DIRTY" | awk '{print $2}' | while read -r f; do [ -f "$ROOT/$f" ] && shasum -a 256 "$ROOT/$f"; done) | shasum -a 256 | cut -c1-64)
 DESIGN_HASH=$(cd "$ROOT/design/current" && find . -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' -o -name '*.json' \) | sort | xargs shasum -a 256 | shasum -a 256 | cut -c1-16)
 FEISHU_SHA=$(shasum -a 256 "$ROOT/app/Sources/LoopbackApp/Resources/Brand/Feishu.png" | awk '{print $1}')
 APP_ICON_SHA=$(shasum -a 256 "$ROOT/app/Resources/AppIcon.png" | awk '{print $1}')
@@ -22,7 +25,7 @@ if [ "${SKIP_BUILD:-0}" != 1 ]; then
 fi
 (cd "$ROOT/app" && LOOPBACK_ICON_SNAPSHOT_DIR="$OUT" LOOPBACK_UI_COMMIT="$COMMIT" \
   LOOPBACK_SOURCE_TREE="$SOURCE_TREE" LOOPBACK_SOURCE_DIRTY="$SOURCE_DIRTY_FLAG" LOOPBACK_DESIGN_HASH="$DESIGN_HASH" \
-  LOOPBACK_FEISHU_SHA="$FEISHU_SHA" LOOPBACK_APP_ICON_SHA="$APP_ICON_SHA" \
+  LOOPBACK_FEISHU_SHA="$FEISHU_SHA" LOOPBACK_APP_ICON_SHA="$APP_ICON_SHA" LOOPBACK_SOURCE_WORKTREE_FP="$SOURCE_WORKTREE_FP" \
   swift test --skip-build --build-path "$BUILD" --filter IconSnapshotHarness)
 
 if [ "${SKIP_APP_BUILD:-0}" != 1 ]; then

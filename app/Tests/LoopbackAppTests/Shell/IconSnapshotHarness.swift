@@ -29,46 +29,50 @@ private enum IconScene: String, CaseIterable {
     }
 }
 
-/// B 方案的证据视图只复用生产图标组件；浅色背景不表示设置窗口新增浅色主题。
+/// Agent 品牌图标证据视图只复用生产图标组件；浅色背景不表示设置窗口新增浅色主题。
 private struct IconEvidenceMatrixView: View {
     let light: Bool
     let sizes: [CGFloat] = [16, 20, 24, 28, 32, 48]
+    static let width: CGFloat = 760
+    static let height: CGFloat = 640
 
     private var label: Color { light ? Color(hex: 0x17243B) : Color(hex: 0xF5F5F7) }
     private var secondary: Color { light ? Color(hex: 0x5E6470) : Color(hex: 0xA9A9B3) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text("B · 飞书品牌图形 + 动态智能体字母")
+            Text("B · 飞书与 Agent 正式品牌图标")
                 .font(.system(size: 20, weight: .semibold)).foregroundStyle(label)
             Text("生产调用 28pt；其余尺寸用于缩放检查。所有图标均由 SwiftUI 实际渲染。")
                 .font(.system(size: 12)).foregroundStyle(secondary)
             row("飞书") { SettingsFeishuIcon(size: $0) }
-            row("Cindy") { SettingsLetterIcon(letter: "C", size: $0) }
-            row("Codex") { SettingsLetterIcon(letter: "Cx", size: $0) }
-            row("Claude") { SettingsLetterIcon(letter: "CC", size: $0) }
+            row("Cindy") { SettingsAgentBrandIcon(clientName: "cindy", fallbackLetter: "C", size: $0) }
+            row("Codex") { SettingsAgentBrandIcon(clientName: "codex", fallbackLetter: "Cx", size: $0) }
+            row("Claude Code") { SettingsAgentBrandIcon(clientName: "claude-code", fallbackLetter: "CC", size: $0) }
+            row("Dsh") { SettingsAgentBrandIcon(clientName: "dsh", fallbackLetter: "Dsh", size: $0) }
             VStack(alignment: .leading, spacing: 8) {
                 Text("28pt 状态").font(.system(size: 12, weight: .semibold)).foregroundStyle(secondary)
                 HStack(spacing: 22) {
-                    state("正常") { SettingsLetterIcon(letter: "C") }
-                    state("离线") { SettingsLetterIcon(letter: "C", dimmed: true) }
+                    state("正常") { SettingsAgentBrandIcon(clientName: "cindy", fallbackLetter: "C") }
+                    state("离线") { SettingsAgentBrandIcon(clientName: "cindy", fallbackLetter: "C", dimmed: true) }
                     state("选中") {
-                        SettingsLetterIcon(letter: "C")
+                        SettingsAgentBrandIcon(clientName: "cindy", fallbackLetter: "C")
                             .padding(3)
                             .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0x0071E3).opacity(0.18)))
                     }
-                    state("禁用") { SettingsLetterIcon(letter: "C").opacity(0.55) }
+                    state("禁用") { SettingsAgentBrandIcon(clientName: "cindy", fallbackLetter: "C").opacity(0.55) }
                     HStack(spacing: 8) {
                         SettingsFeishuIcon()
                         Text("需要处理").font(.system(size: 12)).foregroundStyle(light ? Color(hex: 0x9A6700) : Color(hex: 0xFFD60A))
                     }
                 }
             }
-            Text("错误继续由状态文字和按钮表达，不改写飞书品牌颜色。菜单栏不参与本次资源复用。")
+            Text("离线只去色并降透明度，品牌形状仍须可辨认。错误继续由状态文字和按钮表达；菜单栏不参与本次资源复用。")
                 .font(.system(size: 11)).foregroundStyle(secondary)
         }
         .padding(24)
-        .frame(width: 760, height: 500, alignment: .topLeading)
+        // 640 高：五条尺寸行 + 28pt 状态行（正常／离线／选中／禁用／错误）必须完整落在截图里；500 时状态行会被裁掉。
+        .frame(width: 760, height: IconEvidenceMatrixView.height, alignment: .topLeading)
         .background(light ? Color(hex: 0xE7E9EE) : Color(hex: 0x141B27))
         .environment(\.popoverPalette, .standard)
         .preferredColorScheme(light ? .light : .dark)
@@ -76,7 +80,7 @@ private struct IconEvidenceMatrixView: View {
 
     private func row<Content: View>(_ title: String, @ViewBuilder icon: @escaping (CGFloat) -> Content) -> some View {
         HStack(spacing: 16) {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(label).frame(width: 62, alignment: .leading)
+            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(label).frame(width: 84, alignment: .leading)
             ForEach(sizes, id: \.self) { size in
                 VStack(spacing: 5) {
                     icon(size)
@@ -95,7 +99,7 @@ private struct IconEvidenceMatrixView: View {
     }
 }
 
-@Suite("B 图标真实预览 harness", .serialized)
+@Suite("Agent 品牌图标真实预览 harness", .serialized)
 struct IconSnapshotHarness {
     @Test("生产设置窗口与图标尺寸／背景矩阵")
     @MainActor func captureIcons() async throws {
@@ -103,6 +107,14 @@ struct IconSnapshotHarness {
         guard let dir = environment["LOOPBACK_ICON_SNAPSHOT_DIR"] else { return }
         _ = NSApplication.shared
         _ = try #require(BrandResources.feishuImage)
+        for resource in AgentBrandIconResource.allCases {
+            _ = try #require(BrandResources.agentImage(named: resource.rawValue), "缺少 \(resource.fileName).png")
+        }
+        var agentIconHashes: [String: String] = [:]
+        for resource in AgentBrandIconResource.allCases {
+            let url = try #require(Bundle.module.url(forResource: resource.fileName, withExtension: "png", subdirectory: "Brand"))
+            agentIconHashes[resource.rawValue] = try sha256(url)
+        }
         let fm = FileManager.default
         let out = URL(fileURLWithPath: dir, isDirectory: true)
         try fm.createDirectory(at: out, withIntermediateDirectories: true)
@@ -156,11 +168,11 @@ struct IconSnapshotHarness {
                 break
             }
             try await settle(1.0)
+            // 滚动位置是场景的一部分：disabled 看底部的「即将支持」行，其余都从顶部截，避免继承上一个场景的滚动位置。
             var scrollEvidence = "not-requested"
             if scene == .galleryDisabled {
                 scrollEvidence = scrollSettings(window, toBottom: true) ? "bottom" : "FAIL"
-            }
-            if scene == .feishuDetail || scene == .feishuDetailError {
+            } else {
                 scrollEvidence = scrollSettings(window, toBottom: false) ? "top" : "FAIL"
             }
             try await settle(0.2)
@@ -206,28 +218,30 @@ struct IconSnapshotHarness {
         for light in [false, true] {
             let name = light ? "light" : "dark"
             let view = IconEvidenceMatrixView(light: light)
-            let matrixWindow = NSWindow(contentRect: NSRect(x: 90, y: 180, width: 760, height: 500),
+            let mw = IconEvidenceMatrixView.width, mh = IconEvidenceMatrixView.height
+            let matrixWindow = NSWindow(contentRect: NSRect(x: 90, y: 120, width: mw, height: mh),
                                         styleMask: [.borderless], backing: .buffered, defer: false)
             matrixWindow.isReleasedWhenClosed = false
             let hosting = NSHostingView(rootView: view)
-            hosting.frame = NSRect(x: 0, y: 0, width: 760, height: 500)
+            hosting.frame = NSRect(x: 0, y: 0, width: mw, height: mh)
             hosting.wantsLayer = true
             matrixWindow.contentView = hosting
             matrixWindow.orderFrontRegardless()
             try await settle(0.4)
             let native = out.appendingPathComponent("icon-matrix-\(name)-window.png")
-            let nativeSize = try captureWindow(matrixWindow, rect: NSRect(x: 0, y: 0, width: 760, height: 500), to: native)
+            let nativeSize = try captureWindow(matrixWindow, rect: NSRect(x: 0, y: 0, width: mw, height: mh), to: native)
             let oneX = out.appendingPathComponent("icon-matrix-\(name)-1x.png")
-            try render(view: hosting, scale: 1, to: oneX)
+            let size1x = try render(view: hosting, scale: 1, to: oneX)
             let twoX = out.appendingPathComponent("icon-matrix-\(name)-2x.png")
-            try render(view: hosting, scale: 2, to: twoX)
+            let size2x = try render(view: hosting, scale: 2, to: twoX)
             records.append([
                 "scene": "icon-matrix-\(name)", "file": native.lastPathComponent,
                 "width": nativeSize.width, "height": nativeSize.height, "sha256": try sha256(native),
                 "scale": screen.backingScaleFactor, "method": "生产图标组件 + CGWindowListCreateImage（屏幕原生倍数）",
-                "file1x": oneX.lastPathComponent, "width1x": 760, "height1x": 500, "sha2561x": try sha256(oneX),
+                "pointWidth": mw, "pointHeight": mh,
+                "file1x": oneX.lastPathComponent, "width1x": size1x.width, "height1x": size1x.height, "sha2561x": try sha256(oneX),
                 "method1x": "NSHostingView.layer.render(in:) @1x（离屏）",
-                "file2x": twoX.lastPathComponent, "width2x": 1520, "height2x": 1000, "sha2562x": try sha256(twoX),
+                "file2x": twoX.lastPathComponent, "width2x": size2x.width, "height2x": size2x.height, "sha2562x": try sha256(twoX),
                 "method2x": "NSHostingView.layer.render(in:) @2x（离屏 2 倍补充，不是 2 倍屏截图）",
             ])
             matrixWindow.orderOut(nil)
@@ -237,8 +251,13 @@ struct IconSnapshotHarness {
             "schema": "loopback-icon-evidence/1", "commit": commit, "source": "IconSnapshotHarness",
             "sourceTree": environment["LOOPBACK_SOURCE_TREE"] ?? "unknown",
             "sourceDirty": (environment["LOOPBACK_SOURCE_DIRTY"] ?? "1") == "1",
+            // git write-tree 只覆盖已跟踪文件；未跟踪的品牌 PNG 由 sourceWorktreeFingerprint（含未跟踪文件的内容哈希）覆盖。
+            "sourceWorktreeFingerprint": environment["LOOPBACK_SOURCE_WORKTREE_FP"] ?? "unknown",
             "designCurrentHash": environment["LOOPBACK_DESIGN_HASH"] ?? "unknown",
             "feishuSHA256": environment["LOOPBACK_FEISHU_SHA"] ?? "unknown",
+            "agentIconResources": AgentBrandIconResource.allCases.map(\.rawValue),
+            "agentIconMapping": "ClientView.name",
+            "agentIconSHA256": agentIconHashes,
             "appIconSHA256": environment["LOOPBACK_APP_ICON_SHA"] ?? "unknown",
             "host": ProcessInfo.processInfo.hostName, "screenScale": screen.backingScaleFactor,
             "productionIconSize": 28, "appLaunched": false, "daemonContacted": false,
@@ -254,6 +273,23 @@ struct IconSnapshotHarness {
         let base = UISnapshotFixtures.snapshot(t, fixture: .base)
         var clients = base.clients
         var sources = base.sources
+        // 本 harness 自带 Claude Code／Dsh，避免把品牌图标资源耦合进共享快照夹具。
+        if clients["claude-code"] == nil {
+            var claude = t.clientAgent
+            claude.id = "cli_icon_claude_code"; claude.name = "claude-code"
+            claude.displayName = "Claude Code"; claude.letter = "CC"
+            claude.online = true; claude.heldCount = 0; claude.trackedOpenCount = 0
+            claude.createdAt = Time(Date().addingTimeInterval(-86400)); claude.approvedAt = Time(Date().addingTimeInterval(-86300))
+            clients["claude-code"] = claude
+        }
+        if clients["dsh"] == nil {
+            var dsh = t.clientAgent
+            dsh.id = "cli_icon_dsh"; dsh.name = "dsh"
+            dsh.displayName = "Dsh"; dsh.letter = "Dsh"
+            dsh.online = true; dsh.heldCount = 0; dsh.trackedOpenCount = 0
+            dsh.createdAt = Time(Date().addingTimeInterval(-86400)); dsh.approvedAt = Time(Date().addingTimeInterval(-86300))
+            clients["dsh"] = dsh
+        }
         if [.galleryOffline, .agentDetailOffline].contains(scene), var cindy = clients[UISnapshotFixtures.cindyID] {
             cindy.online = false
             cindy.lastSeenAt = Time(Date().addingTimeInterval(-3600))
@@ -297,7 +333,8 @@ struct IconSnapshotHarness {
         SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined()
     }
 
-    @MainActor private func render(view: NSView, scale: CGFloat, to url: URL) throws {
+    @MainActor @discardableResult
+    private func render(view: NSView, scale: CGFloat, to url: URL) throws -> NSSize {
         view.layoutSubtreeIfNeeded()
         guard let layer = view.layer else { throw IconHarnessError.renderFailed }
         // 只放大 CGContext 会把 1x layer 位图放大；同步整棵 layer 树的 contentsScale 才是真 2x。
@@ -319,6 +356,7 @@ struct IconSnapshotHarness {
         context.flushGraphics()
         guard let png = rep.representation(using: .png, properties: [:]) else { throw IconHarnessError.renderFailed }
         try png.write(to: url)
+        return NSSize(width: rep.pixelsWide, height: rep.pixelsHigh)
     }
 
     @MainActor private func scrollSettings(_ window: NSWindow, toBottom: Bool) -> Bool {
@@ -330,7 +368,9 @@ struct IconSnapshotHarness {
         }
         walk(root)
         guard let scroll = found, let document = scroll.documentView else { return false }
-        let y = toBottom ? max(0, document.bounds.height - scroll.contentView.bounds.height) : 0
+        // 顶部要停在 contentInsets 之上（y = -insets.top）：滚到 0 会把「连接应用」标题顶出内容区上沿，被裁掉半个字。
+        let top = -scroll.contentInsets.top
+        let y = toBottom ? max(top, document.bounds.height - scroll.contentView.bounds.height + scroll.contentInsets.bottom) : top
         scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
         scroll.reflectScrolledClipView(scroll.contentView)
         return true

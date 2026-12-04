@@ -184,9 +184,9 @@ code { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
 .letter-icon { display: inline-flex; align-items: center; justify-content: center; width: var(--design-connector-icon-size); height: var(--design-connector-icon-size); flex: none; border: 0.5px solid var(--design-color-connector-card-border); border-radius: var(--design-radius-connector-icon); background: linear-gradient(to bottom right, var(--design-color-connector-card-top), var(--design-color-connector-card-bottom)); color: var(--design-color-connector-glyph); box-shadow: 0 0.5px 0.5px var(--design-color-connector-card-border); font-size: var(--design-text-sm); font-weight: 600; }
 .letter-icon.multi-letter { font-size: var(--design-text-connector-multi); letter-spacing: -0.2px; }
 .letter-icon.offline { background: linear-gradient(to bottom right, var(--design-color-connector-card-dimmed-top), var(--design-color-connector-card-dimmed-bottom)); color: var(--design-color-connector-glyph-dimmed); }
-.brand-icon { padding: 3px; }
-.brand-icon img { width: 100%; height: 100%; object-fit: contain; }
-.brand-icon.offline img { filter: grayscale(1); opacity: 0.62; }
+.brand-icon, .agent-brand-icon { padding: 3px; }
+.brand-icon img, .agent-brand-icon img { width: 100%; height: 100%; object-fit: contain; }
+.brand-icon.offline img, .agent-brand-icon.offline img { filter: grayscale(1); opacity: 0.62; }
 .connector-item.unavailable { opacity: var(--design-opacity-stale); }
 .connector-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .connector-copy strong { color: var(--design-color-fg); font-size: var(--design-text-md); font-weight: 500; }

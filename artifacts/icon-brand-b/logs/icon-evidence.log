@@ -1,66 +1,20 @@
 Building for debugging...
-[Planning deferred tasks]
-[63 / 118]
-[64 / 119] LoopbackClient
-[75 / 190]
-[80 / 190]
-[84 / 190]
-[85 / 190]
-[89 / 190]
-[92 / 190]
-[98 / 190]
-[100 / 190]
-[101 / 190]
-[102 / 190]
-[109 / 190]
-[110 / 190]
-[115 / 190]
-[116 / 190]
-[118 / 190]
-[120 / 190]
-[122 / 190]
-[135 / 190] LoopbackClient
-[147 / 192] LoopbackClient
-[147 / 192] LoopbackApp-product
-[167 / 282]
-[176 / 282]
-/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackClient: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
-[186 / 283] LoopbackClient-product
-[189 / 283]
-[195 / 283]
-[200 / 283] LoopbackClientTests-product
-[202 / 295]
-[214 / 295] LoopbackClientTests-product
-[218 / 295]
-[220 / 295]
-[222 / 295] LoopbackClientTests-product
-[228 / 295]
-/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/SocketTransportWriteTests.swift:71:31: warning: 'as' test is always true
- 69 |             do {
- 70 |                 try transport.write(Data("x".utf8))
- 71 |             } catch let error as SocketTransportError {
-    |                               `- warning: 'as' test is always true
- 72 |                 thrown = error
- 73 |                 break
-
-/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Tests/LoopbackClientTests/SocketTransportWriteTests.swift:140:25: warning: mutation of captured var 'failures' in concurrently-executing code [#]
-1142 |         #expect(c.connectorDetail == .cli(sourceID: "src_cli_cli_git", clientID: "cli_git"))
-1143 |         #expect(c.feishuSecretDraft == "")
-
-[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
-[308 / 312] LoopbackAppTests-product
+[1 / 1]
+[2 / 8] LoopbackAppTests-product
+[4 / 10] LoopbackAppTests-product
 /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackAppTests-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/usr/lib' not found
 /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/app/Package.swift: LoopbackAppTests-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
-Build complete! (30.65秒)
+[9 / 11] LoopbackAppTests-product
+Build complete! (2.26秒)
 ◇ Test run started.
 ↳ Testing Library Version: 2084
 ↳ Target Platform: arm64e-apple-macos14.0
-◇ Suite "B 图标真实预览 harness" started.
+◇ Suite "Agent 品牌图标真实预览 harness" started.
 ◇ Test "生产设置窗口与图标尺寸／背景矩阵" started.
 B icon evidence: 14 entries at /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/artifacts/icon-brand-b/evidence
-✔ Test "生产设置窗口与图标尺寸／背景矩阵" passed after 18.522 seconds.
-✔ Suite "B 图标真实预览 harness" passed after 18.522 seconds.
-✔ Test run with 1 test in 1 suite passed after 18.522 seconds.
+✔ Test "生产设置窗口与图标尺寸／背景矩阵" passed after 18.325 seconds.
+✔ Suite "Agent 品牌图标真实预览 harness" passed after 18.325 seconds.
+✔ Test run with 1 test in 1 suite passed after 18.325 seconds.
 [PASS] AppIcon master exists
 [PASS] AppIcon master is 1024x1024 | (1024, 1024)
 [PASS] AppIcon master SHA-256 matches approved B
@@ -75,7 +29,7 @@ B icon evidence: 14 entries at /Users/d-robotics/Projects/loopback/.cindy-worktr
 [PASS] iconset icon_256x256@2x.png | (512, 512)
 [PASS] iconset icon_512x512.png | (512, 512)
 [PASS] iconset icon_512x512@2x.png | (1024, 1024)
-[PASS] iconset can be regenerated | 已生成 /var/folders/xn/8l6d5bf121z4d6hfshrd71jm0000gn/T/tmps6sijbrq（10 个 PNG）
+[PASS] iconset can be regenerated | 已生成 /var/folders/xn/8l6d5bf121z4d6hfshrd71jm0000gn/T/tmpigp45fnb（10 个 PNG）
 [PASS] iconset derives from master icon_16x16.png
 [PASS] iconset derives from master icon_16x16@2x.png
 [PASS] iconset derives from master icon_32x32.png
@@ -89,108 +43,165 @@ B icon evidence: 14 entries at /Users/d-robotics/Projects/loopback/.cindy-worktr
 [PASS] Feishu official PNG exists
 [PASS] Feishu source remains 700x700 | (700, 700)
 [PASS] Feishu source SHA-256 matches docs | a99925e6db13b5a72c64dde7ec4d9b63b8af6d84ec2e5fd2e7c975d00a519c3c
+[PASS] Agent icon source manifest exists
+[PASS] Agent manifest maps exactly the four normalized client names
+[PASS] Agent manifest uses ClientView.name, never display_name
+[PASS] cindy official PNG exists
+[PASS] cindy source remains 512x512 | (512, 512)
+[PASS] cindy SHA-256 matches pinned source | 6c3bd6ccb99b3b13ebe4fdc1a76635a8f737a3b1f2bb369aba5a7acbeb84037a
+[PASS] cindy manifest file/hash/dimensions agree
+[PASS] cindy source and usage boundary recorded
+[PASS] claude-code official PNG exists
+[PASS] claude-code source remains 338x338 | (338, 338)
+[PASS] claude-code SHA-256 matches pinned source | c7b5642f810adfba78781592d9dec18d7eb376c7ebf403c4d882fb9d39f65408
+[PASS] claude-code manifest file/hash/dimensions agree
+[PASS] claude-code source and usage boundary recorded
+[PASS] codex official PNG exists
+[PASS] codex source remains 180x180 | (180, 180)
+[PASS] codex SHA-256 matches pinned source | 20e104394082ee2d501a2bd118ec36b8ae8bcf75c8ab5dee51c3a361e34f6837
+[PASS] codex manifest file/hash/dimensions agree
+[PASS] codex source and usage boundary recorded
+[PASS] dsh official PNG exists
+[PASS] dsh source remains 1024x1024 | (1024, 1024)
+[PASS] dsh SHA-256 matches pinned source | 12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972
+[PASS] dsh manifest file/hash/dimensions agree
+[PASS] dsh source and usage boundary recorded
+[PASS] Cindy source pins official repository commit and URL
+[PASS] Cindy Apache-2.0 license retained
+[PASS] Claude general-product scope recorded explicitly
+[PASS] OpenAI general-product scope recorded explicitly
+[PASS] Dsh icon comes from verified DeepSeek-signed installer
+[PASS] Dsh public-download uncertainty is explicit
+[PASS] Brand directory contains only approved PNG resources
 [PASS] CFBundleIconFile=AppIcon
 [PASS] LSUIElement remains true
 [PASS] SwiftPM copies Brand resources
 [PASS] Brand image loads from Bundle.module
-[PASS] Dynamic letter icons remain
-[PASS] Gallery and Feishu detail use B icons
-[PASS] Feishu route uses brand icon
+[PASS] Agent brand icons load by normalized client name
+[PASS] Unknown agents keep dynamic letter fallback
+[PASS] Connector models carry ClientView.name
+[PASS] Gallery, pending, detail and routes use Agent brand icons
+[PASS] Feishu detail and route keep existing brand icon
 [PASS] Menu bar icon stays independent
 [PASS] Build emits AppIcon.icns and resource bundle
+[PASS] Build resource verification includes every Agent icon
 [PASS] Editable B source is production-marked
 [PASS] Editable B SVG SHA-256
 [PASS] Official source and personal-use boundary documented
+[PASS] ASSETS documents all four Agent sources and limits
+[PASS] AM-039 withdraws dynamic letters and records per-Agent status
 SUMMARY fail=0
 ==> Go 二进制（0.1.0）
 ==> Swift release
 Building for production...
-[Planning deferred tasks]
-[3 / 10] LoopbackClient
-[5 / 11] LoopbackClient
-Build complete! (4.80秒)
+Build complete! (0.15秒)
 ==> 组装 /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app
 /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app/Contents/Info.plist: OK
 ==> ad-hoc 签名
 /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app/Contents/Resources/bin/loopbackd: replacing existing signature
 /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app/Contents/Resources/bin/loopbackctl: replacing existing signature
 /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app: replacing existing signature
-icon resources ok: Feishu.png, AppIcon.icns
+icon resources ok: Feishu.png, Cindy, ClaudeCode, Codex, Dsh, AppIcon.icns
 0.1.0
 已构建：/Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app
 captured 6 sizes from /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/dist/Loopback.app
 [ego-browser:notice] Ego Lite update is available (current 0.6.3.17). Finish the current browser task, then ask the user before running `ego-browser upgrade`; re-read the ego-browser Skill afterward.
-{"taskSpaceId":32,"page":"p1"}
-{"scene":"settings-connectors","source":"current","commit":"9efa0eddad503b31d3f25ef7c8434816d954d7d6","status":"PASS","note":"","url":"file:///Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/design/current/index.html?scene=settings-connectors","selector":".settings-surface","file":"current/settings-connectors.settings.png","width":760,"height":520,"dpr":1,"bytes":168408,"designCurrentHash":"2589cdee680189d9"}
-{"scene":"settings-agents","source":"current","commit":"9efa0eddad503b31d3f25ef7c8434816d954d7d6","status":"PASS","note":"","url":"file:///Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/design/current/index.html?scene=settings-agents","selector":".settings-surface","file":"current/settings-agents.settings.png","width":760,"height":520,"dpr":1,"bytes":159283,"designCurrentHash":"2589cdee680189d9"}
-{"scene":"settings-agents-routing","source":"current","commit":"9efa0eddad503b31d3f25ef7c8434816d954d7d6","status":"PASS","note":"","url":"file:///Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/design/current/index.html?scene=settings-agents-routing","selector":".settings-surface","file":"current/settings-agents-routing.settings.png","width":760,"height":520,"dpr":1,"bytes":148050,"designCurrentHash":"2589cdee680189d9"}
+{"taskSpaceId":35,"page":"p1"}
+{"scene":"settings-connectors","source":"current","commit":"a3000c75e581d066d68e9f1d37c05406df46a81a","status":"PASS","note":"","url":"file:///Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/design/current/index.html?scene=settings-connectors","selector":".settings-surface","file":"current/settings-connectors.settings.png","width":760,"height":520,"dpr":1,"bytes":171494,"designCurrentHash":"31af7e8ed0d088cc"}
+{"scene":"settings-agents","source":"current","commit":"a3000c75e581d066d68e9f1d37c05406df46a81a","status":"PASS","note":"","url":"file:///Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/design/current/index.html?scene=settings-agents","selector":".settings-surface","file":"current/settings-agents.settings.png","width":760,"height":520,"dpr":1,"bytes":161777,"designCurrentHash":"31af7e8ed0d088cc"}
+{"scene":"settings-agents-routing","source":"current","commit":"a3000c75e581d066d68e9f1d37c05406df46a81a","status":"PASS","note":"","url":"file:///Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/design/current/index.html?scene=settings-agents-routing","selector":".settings-surface","file":"current/settings-agents-routing.settings.png","width":760,"height":520,"dpr":1,"bytes":150257,"designCurrentHash":"31af7e8ed0d088cc"}
 # html shots: PASS=3 NOT_RUN=0 FAIL=0
 
 [PASS] harness manifest exists
 [PASS] production icon size is 28pt
 [PASS] harness did not launch app or contact daemon
 [PASS] source tree recorded
-[PASS] evidence source was clean
+[PASS] evidence source is dirty but worktree fingerprint recorded | fingerprint=8de0c29a6b1ea8b1…
+[WARN] evidence source dirty (pre-commit): sourceTree e1dc2a679511e681c49990216ab45a323565668a does not include untracked files; use sourceWorktreeFingerprint
 [PASS] Feishu source fingerprint
 [PASS] App icon source fingerprint
+[PASS] Agent icon mapping covers exactly four normalized clients
+[PASS] cindy runtime resource fingerprint | actual=6c3bd6ccb99b3b13ebe4fdc1a76635a8f737a3b1f2bb369aba5a7acbeb84037a expected=6c3bd6ccb99b3b13ebe4fdc1a76635a8f737a3b1f2bb369aba5a7acbeb84037a
+[PASS] claude-code runtime resource fingerprint | actual=c7b5642f810adfba78781592d9dec18d7eb376c7ebf403c4d882fb9d39f65408 expected=c7b5642f810adfba78781592d9dec18d7eb376c7ebf403c4d882fb9d39f65408
+[PASS] codex runtime resource fingerprint | actual=20e104394082ee2d501a2bd118ec36b8ae8bcf75c8ab5dee51c3a361e34f6837 expected=20e104394082ee2d501a2bd118ec36b8ae8bcf75c8ab5dee51c3a361e34f6837
+[PASS] dsh runtime resource fingerprint | actual=12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972 expected=12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972
 [PASS] gallery-connected native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] gallery-connected point size
-[PASS] gallery-connected PNG hash | actual=59b71bacfa6a2bc05b9b6398c0eb7f782b29a48ab8d5cceaf9e8db40567fb675 expected=59b71bacfa6a2bc05b9b6398c0eb7f782b29a48ab8d5cceaf9e8db40567fb675
+[PASS] gallery-connected PNG hash | actual=5deaba6fd73ea1d15ef316a0720f14ab8a8e4e149a9485452fbdaffad78ff09e expected=5deaba6fd73ea1d15ef316a0720f14ab8a8e4e149a9485452fbdaffad78ff09e
 [PASS] gallery-offline native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] gallery-offline point size
-[PASS] gallery-offline PNG hash | actual=bae40e2ab004b24c8012e4ca1c53f99be780a7adeec5536c77c4c5bf305d421a expected=bae40e2ab004b24c8012e4ca1c53f99be780a7adeec5536c77c4c5bf305d421a
+[PASS] gallery-offline PNG hash | actual=f67c619bb731ea037b5f6af6e2d0275451c43b8aa54de1c792fd71f8d12788f8 expected=f67c619bb731ea037b5f6af6e2d0275451c43b8aa54de1c792fd71f8d12788f8
 [PASS] gallery-error native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] gallery-error point size
-[PASS] gallery-error PNG hash | actual=9ff6508b939549ed442b0e7a337a47b005a1f37ce3502c88ecde7f4db44e303c expected=9ff6508b939549ed442b0e7a337a47b005a1f37ce3502c88ecde7f4db44e303c
+[PASS] gallery-error PNG hash | actual=d5a903d2c74c96346f094282beb3c2e50c62d1ff1f2864bacff26c7d8f6a612a expected=d5a903d2c74c96346f094282beb3c2e50c62d1ff1f2864bacff26c7d8f6a612a
 [PASS] gallery-unconfigured native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] gallery-unconfigured point size
-[PASS] gallery-unconfigured PNG hash | actual=d1cd494315d3a62db94e3c614125ddd1ca117bfc345966c024589092baf525d8 expected=d1cd494315d3a62db94e3c614125ddd1ca117bfc345966c024589092baf525d8
+[PASS] gallery-unconfigured PNG hash | actual=6182996c260a1702dfcaf3e4733847fd7a1deaffaa3a82282e3f63acdc389169 expected=6182996c260a1702dfcaf3e4733847fd7a1deaffaa3a82282e3f63acdc389169
 [PASS] gallery-disabled native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] gallery-disabled point size
-[PASS] gallery-disabled PNG hash | actual=e41cb35c922be552a57de1ed041f10ebe8dabae9989642f0b8d0ebd222aa1e4e expected=e41cb35c922be552a57de1ed041f10ebe8dabae9989642f0b8d0ebd222aa1e4e
+[PASS] gallery-disabled PNG hash | actual=254b6a2bbcf387315872da3310ec74fb9933f56546ac13c7386f3ac197e2533b expected=254b6a2bbcf387315872da3310ec74fb9933f56546ac13c7386f3ac197e2533b
 [PASS] gallery-stale native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] gallery-stale point size
-[PASS] gallery-stale PNG hash | actual=2979227b8e2b166088d918a3bae887e9853226d2431f9257f4f59b9b950cace6 expected=2979227b8e2b166088d918a3bae887e9853226d2431f9257f4f59b9b950cace6
+[PASS] gallery-stale PNG hash | actual=0056644aa8560252893b00b60f77336ee4baa08115477e4cd3b73cae106ea758 expected=0056644aa8560252893b00b60f77336ee4baa08115477e4cd3b73cae106ea758
 [PASS] feishu-detail native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] feishu-detail point size
-[PASS] feishu-detail PNG hash | actual=0f16b0161e394435ff89c571be49f9a0a2339431c96ab4bce54caf0d71b10951 expected=0f16b0161e394435ff89c571be49f9a0a2339431c96ab4bce54caf0d71b10951
+[PASS] feishu-detail PNG hash | actual=ceb5bf47cf6804d91ec51058bfce72b851f61529162de4e6adf6434a56424c31 expected=ceb5bf47cf6804d91ec51058bfce72b851f61529162de4e6adf6434a56424c31
 [PASS] feishu-detail-error native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] feishu-detail-error point size
-[PASS] feishu-detail-error PNG hash | actual=8231877f831ae370ad81ae9ee096f53065b83b7a3a4befaf196934c8f2a83d4e expected=8231877f831ae370ad81ae9ee096f53065b83b7a3a4befaf196934c8f2a83d4e
+[PASS] feishu-detail-error PNG hash | actual=9aa678aa04759a22eb3c4fcf68173f84922488f582740c65f27939532bcdad01 expected=9aa678aa04759a22eb3c4fcf68173f84922488f582740c65f27939532bcdad01
 [PASS] agent-detail-offline native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] agent-detail-offline point size
-[PASS] agent-detail-offline PNG hash | actual=7af1ea83b091e72de273600117f48d6d68fdbc0ad8faf73f31153addd5151d14 expected=7af1ea83b091e72de273600117f48d6d68fdbc0ad8faf73f31153addd5151d14
+[PASS] agent-detail-offline PNG hash | actual=b2d0d5d4f2bbf94d0c94a2eccf181ff6936b262aa981079d4475d176dfe3eb29 expected=b2d0d5d4f2bbf94d0c94a2eccf181ff6936b262aa981079d4475d176dfe3eb29
 [PASS] route-selected native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] route-selected point size
-[PASS] route-selected PNG hash | actual=ce102f95dad298751cd9ea117600b4bccaa5131522eff9cf7d9dcb6b0905e4ee expected=ce102f95dad298751cd9ea117600b4bccaa5131522eff9cf7d9dcb6b0905e4ee
+[PASS] route-selected PNG hash | actual=e63d9c5e29244b24a387a6fe8fec62e5eaf3f9484f63cb91fb3f24b41888c030 expected=e63d9c5e29244b24a387a6fe8fec62e5eaf3f9484f63cb91fb3f24b41888c030
 [PASS] route-unselected native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] route-unselected point size
-[PASS] route-unselected PNG hash | actual=15d7a1b533ad6d9b6a12bc42d2bda9e25a4bb924f923abfa5551dc665f099940 expected=15d7a1b533ad6d9b6a12bc42d2bda9e25a4bb924f923abfa5551dc665f099940
+[PASS] route-unselected PNG hash | actual=dc2510264e952b94f051d7a2b840733d9d1a8e49a8eebaed64633d8854a3b499 expected=dc2510264e952b94f051d7a2b840733d9d1a8e49a8eebaed64633d8854a3b499
 [PASS] route-offline native pixels | actual=(760, 520) expected=(760, 520)
 [PASS] route-offline point size
-[PASS] route-offline PNG hash | actual=798e8b9ecc720d2a8c2850c9ae0175e54d6674808463ba30711a6e099e2c77cd expected=798e8b9ecc720d2a8c2850c9ae0175e54d6674808463ba30711a6e099e2c77cd
+[PASS] route-offline PNG hash | actual=d3fbd65a188b71aa9c211645899c811a8e6a7ad94cf9b5ce7a9aab6810f03aab expected=d3fbd65a188b71aa9c211645899c811a8e6a7ad94cf9b5ce7a9aab6810f03aab
 [PASS] matrix dark native window
-[PASS] matrix dark native hash | actual=399cbd16947c448d6d288951337c211000ef6cfba3f0af887d9a164325ba2bcb expected=399cbd16947c448d6d288951337c211000ef6cfba3f0af887d9a164325ba2bcb
+[PASS] matrix dark native hash | actual=a515362a292ef595a87ba718a5cd5192638fa9cee4a61e02cc48f90ab802a6e5 expected=a515362a292ef595a87ba718a5cd5192638fa9cee4a61e02cc48f90ab802a6e5
+[PASS] matrix dark native point size
+[PASS] matrix dark frame tall enough for 28pt state row
 [PASS] matrix dark 1x
 [PASS] matrix dark 2x
-[PASS] matrix dark 1x hash | actual=c45bac4527375ab68f226073d2e752e2d1e5fc7ad46ee48dd64ae09bef1057d7 expected=c45bac4527375ab68f226073d2e752e2d1e5fc7ad46ee48dd64ae09bef1057d7
-[PASS] matrix dark 2x hash | actual=9752dbcd549d247f9b77d93879ffcfbbb53a3b72abc793f5a03de64616a68089 expected=9752dbcd549d247f9b77d93879ffcfbbb53a3b72abc793f5a03de64616a68089
+[PASS] matrix dark 1x recorded size
+[PASS] matrix dark 2x recorded size
+[PASS] matrix dark 1x hash | actual=9eac539423821de82e2943d943016268770b04d342f2b8e15033956dcb7efe16 expected=9eac539423821de82e2943d943016268770b04d342f2b8e15033956dcb7efe16
+[PASS] matrix dark 2x hash | actual=d31b8eb2f42e44eeeb6f2229735bdb631977d61c2c433dc70810c6661f5073aa expected=d31b8eb2f42e44eeeb6f2229735bdb631977d61c2c433dc70810c6661f5073aa
 [PASS] matrix dark method boundary
 [PASS] matrix light native window
-[PASS] matrix light native hash | actual=0ac4d861538ce161faa4fb01ab9dacaf4c708ad44c34a40a63fab415b830aba6 expected=0ac4d861538ce161faa4fb01ab9dacaf4c708ad44c34a40a63fab415b830aba6
+[PASS] matrix light native hash | actual=856da3f9a4cfab76842e8d049ae30e3ed167ac70b32acd59d0d9d2ff4f4ccf7a expected=856da3f9a4cfab76842e8d049ae30e3ed167ac70b32acd59d0d9d2ff4f4ccf7a
+[PASS] matrix light native point size
+[PASS] matrix light frame tall enough for 28pt state row
 [PASS] matrix light 1x
 [PASS] matrix light 2x
-[PASS] matrix light 1x hash | actual=14f9fc36ac7f549408dd82e5c2986eefa024f06d54611901c60bcc12251151f8 expected=14f9fc36ac7f549408dd82e5c2986eefa024f06d54611901c60bcc12251151f8
-[PASS] matrix light 2x hash | actual=5e9d4466ac9b842453c846af8895e3eab1a937e52175b3bca67e9a345a7ea664 expected=5e9d4466ac9b842453c846af8895e3eab1a937e52175b3bca67e9a345a7ea664
+[PASS] matrix light 1x recorded size
+[PASS] matrix light 2x recorded size
+[PASS] matrix light 1x hash | actual=c6e8cfe246bd5432f41c599f3bfe8a710d024507608325adc8db0c7a14273f97 expected=c6e8cfe246bd5432f41c599f3bfe8a710d024507608325adc8db0c7a14273f97
+[PASS] matrix light 2x hash | actual=29ca74e94c8500daab424448208a042fca2b7766855e83597afb8527bb6fd334 expected=29ca74e94c8500daab424448208a042fca2b7766855e83597afb8527bb6fd334
 [PASS] matrix light method boundary
 [PASS] route selected is actually selected
 [PASS] route unselected is clear
 [PASS] route offline uses offline Codex
-[PASS] gallery offline dims dynamic letters
+[PASS] gallery offline dims agent icons
 [PASS] gallery error fixture
 [PASS] gallery unconfigured fixture
 [PASS] gallery stale is stale
 [PASS] disabled scene scrolled to rows
+[PASS] gallery-connected starts at top (no inherited scroll)
+[PASS] gallery-offline starts at top (no inherited scroll)
+[PASS] gallery-error starts at top (no inherited scroll)
+[PASS] gallery-unconfigured starts at top (no inherited scroll)
+[PASS] gallery-stale starts at top (no inherited scroll)
+[PASS] feishu-detail starts at top (no inherited scroll)
+[PASS] feishu-detail-error starts at top (no inherited scroll)
+[PASS] agent-detail-offline starts at top (no inherited scroll)
+[PASS] route-selected starts at top (no inherited scroll)
+[PASS] route-unselected starts at top (no inherited scroll)
+[PASS] route-offline starts at top (no inherited scroll)
 [PASS] feishu-detail opened and at top
 [PASS] feishu-detail-error opened and at top
 [PASS] offline agent detail opened
@@ -201,7 +212,7 @@ captured 6 sizes from /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-
 [PASS] App icon 32px
 [PASS] App icon 32px SHA-256 | actual=5631e8e5646605721e3a8472dc4ae42eecc1d6e9443b120bd0173291ecc65fe2 expected=5631e8e5646605721e3a8472dc4ae42eecc1d6e9443b120bd0173291ecc65fe2
 [PASS] App icon 64px
-[PASS] App icon 64px SHA-256 | actual=c8c2b0b68730cda27fd6e9f06c292820c7ded2dd775e9b5518c83c69fe990ca1 expected=c8c2b0b68730cda27fd6e9f06c292820c7ded2dd775e9b5518c83c69fe990ca1
+[PASS] App icon 64px SHA-256 | actual=d28567daaa27c7707d473e2549e0450789daf6875205500a4150672f0e02804f expected=d28567daaa27c7707d473e2549e0450789daf6875205500a4150672f0e02804f
 [PASS] App icon 128px
 [PASS] App icon 128px SHA-256 | actual=cf5a7eab7f05fd040f17f2e5ac2efcc5684f24b2f0b8f41a8cf86f18d7a09fde expected=cf5a7eab7f05fd040f17f2e5ac2efcc5684f24b2f0b8f41a8cf86f18d7a09fde
 [PASS] App icon 256px
@@ -212,5 +223,5 @@ captured 6 sizes from /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-
 [PASS] current HTML settings-connectors
 [PASS] current HTML settings-agents
 [PASS] current HTML settings-agents-routing
-SUMMARY pass=86 fail=0
+SUMMARY pass=110 fail=0
 B icon evidence: /Users/d-robotics/Projects/loopback/.cindy-worktrees/epic-engelbart/artifacts/icon-brand-b/evidence

@@ -1,0 +1,49 @@
+{
+  "schema": "loopback-icon-evidence/visual-observations/1",
+  "reviewer": "Worker B (em5lthmmecbnclbzlweevcke)",
+  "method": "逐张用图像查看 evidence/ 下全部 24 张 PNG（12 场景 + 6 矩阵 + 6 App 图标 + 3 HTML current），另用 evidence/crops/ 的最近邻放大看真实窗口 1x 下 16pt／28pt／状态行的像素结构。只判断“是不是品牌图、彼此能否区分、16px 糊不糊、状态清不清楚”；不做像素级阈值判定。",
+  "viewedAt": "2026-12-04T07:22–07:45Z",
+  "evidenceFinishedAt": "2026-12-04T07:31:10Z",
+  "sourceWorktreeFingerprint": "8de0c29a6b1ea8b1",
+  "designCurrentHash": "31af7e8ed0d088cc",
+  "screen": {"scale": 1, "note": "本机 1 倍屏；window 文件是窗口服务器截图，1x／2x 矩阵是 layer.render 离屏，2x 不代表真实 Retina"},
+  "summary": {
+    "brandIdentity": "四个 Agent 在生产 28pt 下全部是正式品牌图，彼此可区分，没有一个是通用字母卡；未知智能体（CI 机器人、微信等）仍按设计回退为字母卡。",
+    "at16pt": "真实 1x 下 16pt：Cindy 红标可见；Codex 结形只剩轮廓但可认；Claude Code 橙色星芒糊成橙点但颜色独特；Dsh 鲸鱼只剩黑色小团，最弱。16pt 不是生产尺寸，生产 28pt 全部清晰。离屏 2x 下 16pt 全部清晰。",
+    "states": "离线 = 去色 + 0.62 透明，Cindy 的灰标对比最弱但仍可认；选中 = 外层蓝色底板 + 实心端口；禁用 = 0.55 透明仍带色；错误由黄色状态文字和「处理」按钮表达，品牌图不变；stale 整区禁用降透明。",
+    "notRun": ["真实 2 倍屏（Retina）截图", "增强对比度", "真实飞书错误", "公开发行／分发授权"]
+  },
+  "images": {
+    "gallery-connected.png": {"looked": true, "realWindow": true, "observations": ["已连接 6：飞书品牌鸟、CI 机器人字母卡（未知智能体回退，预期）、Cindy 黑底红标、Claude Code 橙色星芒、Codex 结形（离线灰）、Dsh 鲸鱼。", "四个 Agent 在 28pt 下一眼能分开：形状与颜色都不同。", "Codex 在基础夹具里就是离线，所以这张“正常画廊”里 Codex 是灰的，不是错误。"]},
+    "gallery-offline.png": {"looked": true, "realWindow": true, "observations": ["Cindy 也变灰：黑方块变中灰，红色标变成略浅的灰，形状还在但对比弱（放大 4 倍能看清是“方块里有个折角标”）。", "Codex 灰色结形仍清楚；Claude Code／Dsh／飞书不变。", "状态文字仍写“已连接 · 离线”，这是既有文案，不在本 PR 范围。"]},
+    "gallery-error.png": {"looked": true, "realWindow": true, "observations": ["飞书行黄色“需要处理”+「⚠ 处理」按钮，标题“已连接 6 个 · 1 个需要处理”；飞书品牌图没有变红、没有重绘。", "Agent 行不受影响。"]},
+    "gallery-unconfigured.png": {"looked": true, "realWindow": true, "observations": ["飞书移到“可添加 1”，品牌图 +「连接」按钮；已连接变 5。"]},
+    "gallery-disabled.png": {"looked": true, "realWindow": true, "observations": ["滚到底，“即将支持 5”五行（微信／Slack／钉钉／邮件／提醒事项）整行 0.55 透明，图标是字母卡（未知来源回退）。", "上方 Agent 品牌图保持正常。"]},
+    "gallery-stale.png": {"looked": true, "realWindow": true, "observations": ["从顶部截，整个设置内容区（含全部品牌图）禁用并降到 0.55，侧栏不受影响；品牌图仍隐约可认。"]},
+    "feishu-detail.png": {"looked": true, "realWindow": true, "observations": ["“‹ 连接应用”返回入口完整可见（修了 harness 的 contentInsets 后不再被上沿裁掉）；飞书详情头部 28pt 品牌图 + “● 已连接”绿标。", "App ID 显示合成值 cli_a1b2c3，Secret 行只写“已保存，留空表示不修改”，没有真实凭据。"]},
+    "feishu-detail-error.png": {"looked": true, "realWindow": true, "observations": ["品牌图不变，badge 变黄色“● 需要处理”；其余同上。"]},
+    "agent-detail-offline.png": {"looked": true, "realWindow": true, "observations": ["Cindy 详情头部灰化的黑方块红标（红标在灰色下对比弱）、状态“离线”、“● 连接中断”灰点、“最近活动 1 小时前”。"]},
+    "route-selected.png": {"looked": true, "realWindow": true, "observations": ["Cindy 头像有外层蓝色选中底板，Cindy 端口实心蓝，两条连线（手动记录、飞书 → Cindy）落在端口上；下方 Cindy 详情条。", "Claude Code 橙、Codex 灰（离线）、Dsh 鲸鱼，未选中；飞书来源图标是品牌鸟。", "这张与 cua-driver 对同一窗口的独立截图逐像素相同（evidence/crosscheck/pixel-compare.txt：meanAbsDiff 0.00）。"]},
+    "route-unselected.png": {"looked": true, "realWindow": true, "observations": ["没有选中底板、没有实心端口、没有详情条；四个品牌头像照常显示。"]},
+    "route-offline.png": {"looked": true, "realWindow": true, "observations": ["Codex 被选中（外层底板）同时离线：结形灰化、名字变灰、详情条“Codex 离线 · 最近活动 2 小时前”。离线和选中两种状态叠加时仍分得清。"]},
+    "icon-matrix-dark-window.png": {"looked": true, "realWindow": true, "observations": ["真实窗口 1x，760×640：飞书／Cindy／Codex／Claude Code／Dsh 五行 × 16／20／24／28／32／48pt，底部 28pt 状态行（正常／离线／选中／禁用／飞书+需要处理）完整可见。", "28pt 及以上全部清晰；20pt 可认；16pt 见 summary.at16pt。", "浅色卡片在深色背景上有 0.12 深色描边，卡片边界清楚。"]},
+    "icon-matrix-dark-1x.png": {"looked": true, "realWindow": false, "method": "layer.render 离屏 @1x", "observations": ["与真实窗口版肉眼一致（1 倍屏上离屏 1x 本就应一致）。"]},
+    "icon-matrix-dark-2x.png": {"looked": true, "realWindow": false, "method": "layer.render 离屏 @2x（1520×1280）", "observations": ["全部尺寸清晰，16pt@2x 等于 32px：Codex 结形、Dsh 鲸鱼都能看清细节。", "这不是真实 2 倍屏截图，不能替代 Retina 验收。"]},
+    "icon-matrix-light-window.png": {"looked": true, "realWindow": true, "observations": ["浅色 #E7E9EE 背景：白→浅蓝渐变卡片对比低，靠描边区分边界；Codex／Dsh 黑色图形在浅卡片上清楚；选中底板在浅色下是淡蓝色，可见。", "浅色只是图标背景压力测试，生产设置窗口固定深色。"]},
+    "icon-matrix-light-1x.png": {"looked": true, "realWindow": false, "method": "layer.render 离屏 @1x", "observations": ["与浅色真实窗口版一致。"]},
+    "icon-matrix-light-2x.png": {"looked": true, "realWindow": false, "method": "layer.render 离屏 @2x", "observations": ["全部清晰；Claude Code 自带的米色底与我们的浅色卡片形成双层边框，是素材本身的底色，不是渲染错误。"]},
+    "app-icon/app-icon-16.png": {"looked": true, "magnified": "crops/app-icon-16-x8-sips.png", "observations": ["16px（放大 8 倍看）：深色回环 + 蓝色箭头仍能认出是“C 加箭头”，细节按 16px 的正常水平丢失。"]},
+    "app-icon/app-icon-32.png": {"looked": true, "magnified": "crops/app-icon-32-64-x4-nearest.png", "observations": ["32px：回环和箭头清楚。"]},
+    "app-icon/app-icon-64.png": {"looked": true, "magnified": "crops/app-icon-32-64-x4-nearest.png", "observations": ["64px：清楚，圆角与浅色底板完整。"]},
+    "app-icon/app-icon-128.png": {"looked": true, "observations": ["浅色圆角底板、深色回环、蓝色箭头，与 AM-039 描述一致，没有第三方品牌元素。"]},
+    "app-icon/app-icon-256.png": {"looked": false, "observations": ["同一 .icns 的确定性降采样，未单独查看；以元数据哈希为准。"]},
+    "app-icon/app-icon-512.png": {"looked": true, "observations": ["与 128 一致，边缘干净，无锯齿。"]},
+    "html/current/settings-connectors.settings.png": {"looked": true, "source": "design/current（ego-browser + CDP，scale 1）", "observations": ["与 App 同一套品牌 PNG：飞书、CI 字母、Claude Code、Cindy、Codex、Dsh；排序按 HTML 夹具的最近活动时间，与 App 不同。"]},
+    "html/current/settings-agents.settings.png": {"looked": true, "source": "design/current", "observations": ["四个品牌头像；Cindy 选中底板 + 详情条。"]},
+    "html/current/settings-agents-routing.settings.png": {"looked": true, "source": "design/current", "observations": ["四个品牌头像；Cindy 选中；三条连线落在端口。"]},
+    "crosscheck/route-selected.cua-window.png": {"looked": true, "realWindow": true, "method": "cua-driver get_window_state，session lb-icon-b-em5，pid 限定为 harness 进程（swiftpm-testing-helper），max_image_dimension=0", "observations": ["760×552 含标题栏“智能体接入”；内容区与 harness 自截 route-selected.png 逐像素相同（meanAbsDiff 0.00，>24 像素 0.01%）。", "证明 harness 标为“真实窗口”的截图就是屏幕上那个窗口，不是离屏渲染。"]}
+  },
+  "incidents": [
+    {"what": "第一次 cua 交叉验证时用 list_windows 按窗口标题找“智能体接入”，没有限定 pid，截到了用户正在运行的真实 Loopback.app（pid 95947）的设置窗口。", "handling": "发现后立即删除该截图和返回 JSON，没有用它做任何判断；改为按 harness 进程 pid（^/Library/…/swiftpm-testing-helper）限定后重做。期间没有点击、输入或连接真实 App。"}
+  ]
+}

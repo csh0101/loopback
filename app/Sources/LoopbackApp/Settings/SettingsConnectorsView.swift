@@ -406,8 +406,9 @@ extension SettingsConnectorsPage {
                     backToGallery
                     SettingsGroup {
                         HStack(spacing: 10) {
-                            SettingsLetterIcon(letter: controller.snapshot.clients[detail.clientID]?.letter ?? String(detail.name.prefix(1)),
-                                               dimmed: !detail.online)
+                            SettingsAgentBrandIcon(clientName: detail.clientName,
+                                                   fallbackLetter: controller.snapshot.clients[detail.clientID]?.letter ?? String(detail.name.prefix(1)),
+                                                   dimmed: !detail.online)
                             Text(verbatim: detail.name).font(.system(size: PopoverMetrics.textLG, weight: .semibold)).foregroundStyle(palette.fg)
                             Spacer()
                             SettingsStatusBadge(status: detail.online ? .connected : .disconnected)

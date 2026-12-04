@@ -144,6 +144,7 @@ struct SettingsRouteSource: Equatable, Identifiable {
 /// 路由图右栏的智能体（§10：已批准的智能体，带状态点的头像，离线变暗）。
 struct SettingsRouteAgent: Equatable, Identifiable {
     let id: String
+    let clientName: String
     let name: String
     let letter: String
     let online: Bool
@@ -184,7 +185,7 @@ enum SettingsRouteBuilder {
             .map { client in
                 let busy = running.contains(client.id) || waiting.contains(client.id)
                 return SettingsRouteAgent(
-                    id: client.id, name: client.displayName, letter: client.letter, online: client.online != false,
+                    id: client.id, clientName: client.name, name: client.displayName, letter: client.letter, online: client.online != false,
                     activity: client.online == false ? "离线" : busy ? "处理中" : "空闲",
                     heldCount: client.heldCount,
                     lastActivity: client.lastSeenAt?.date.map { PopoverText.relative($0, now: now, calendar: calendar) } ?? "还没有记录"
@@ -250,6 +251,8 @@ struct SettingsAgentStrip: Equatable {
 struct SettingsPendingApproval: Equatable, Identifiable {
     let id: String
     let name: String
+    /// 注册时的规范化 `name`，仅用于选择品牌图标。
+    let clientName: String
     /// 注册时的 `name`，与显示名相同时不重复显示。
     let loginName: String?
     /// 「智能体」或「命令行来源」。
@@ -265,7 +268,7 @@ struct SettingsPendingApproval: Equatable, Identifiable {
 
     static func make(_ client: ClientView, snapshot: LoopbackSnapshot? = nil, now: Date, calendar: Calendar = .current) -> SettingsPendingApproval {
         let hint = snapshot.flatMap { SettingsSimilarName.similarClient(client, in: $0)?.hint }
-        return SettingsPendingApproval(id: client.id, name: client.displayName,
+        return SettingsPendingApproval(id: client.id, name: client.displayName, clientName: client.name,
                                       loginName: client.name == client.displayName ? nil : client.name,
                                       kindLabel: SettingsConnectorKind.kindLabel(client.kind),
                                       firstSeen: client.createdAt.date.map { "首次出现 \(PopoverText.relative($0, now: now, calendar: calendar))" } ?? "首次出现 —",

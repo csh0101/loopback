@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import re
 import subprocess
@@ -167,7 +168,9 @@ def validate_states_and_scenes():
     snooze = fixtures["popover-sheet-snooze"]
     record("snooze current options", [o["title"] for o in snooze["snooze"]["options"]] == ["10 分钟后", "1 小时后", "明天"] and "今晚" not in snooze["snooze"]["options"][0]["label"])
     connectors = fixtures["settings-connectors"]["gallery"]
-    record("connectors fixture", len(connectors["connected"]) == 3 and len(connectors["comingSoon"]) == 5)
+    record("connectors fixture", len(connectors["connected"]) == 6 and len(connectors["comingSoon"]) == 5)
+    expected_clients = {"cindy", "claude-code", "codex", "dsh"}
+    record("connectors include all four normalized Agent clients", {item.get("clientName") for item in connectors["connected"] if item.get("clientName")} == expected_clients)
     agents = fixtures["settings-agents"]
     record("pending approval fixture", agents["pendingApprovals"] and agents["pendingApprovals"][0]["name"] == "ci-bot")
     notifications = fixtures["settings-notifications"]
@@ -184,6 +187,7 @@ def validate_states_and_scenes():
     record("not running fixture", not_running["connection"]["state"] == "notRunning" and not_running["stale"] and not_running["items"])
     routing = fixtures["settings-agents-routing"]
     record("routing fixture", len(routing["routes"]) >= 2 and routing["selectedEndpoint"] and routing["testHighlight"]["active"])
+    record("routing includes all four normalized Agent clients", {agent["clientName"] for agent in routing["routeAgents"]} == expected_clients)
 
     manifest = load_json(DESIGN / "manifest.json")
     record("manifest schema", manifest.get("schema") == "loopback.design.manifest/1")
@@ -203,6 +207,8 @@ def validate_states_and_scenes():
                 bad_components.append(f"{component['id']}: unknown scene {sid}")
     record("manifest components and scene mappings", not bad_components and len(component_ids) == len(set(component_ids)), "; ".join(bad_components[:8]))
     record("manifest fixture boundary", manifest["fixtureBoundary"]["contentAligned"] is False and manifest["fixtureBoundary"]["app"]["owner"] == "Worker B" and manifest["fixtureBoundary"]["html"]["owner"] == "Worker A")
+    agent_icons = manifest.get("agentIcons", {})
+    record("manifest Agent icon mapping and per-client status", agent_icons.get("mappingField", "").startswith("ClientView.name") and set(agent_icons.get("clients", {})) == expected_clients and all(str(value).startswith("available") for value in agent_icons.get("clients", {}).values()))
     docs = (ROOT / "docs" / "DESIGN_CURRENT.md").read_text(encoding="utf-8")
     record("docs point to current evidence entry", "dist/design-current-v1/README.md" in docs and "evidence/09d01b8/manifest.json" in docs and "全部 NOT_RUN" not in docs)
     record("no generated evidence in design source", not list(DESIGN.rglob("*.png")) and not list(DESIGN.rglob("*.jpg")) and not list(DESIGN.rglob("*.log")))
@@ -252,6 +258,24 @@ def validate_html_and_node():
     brand_relative = "../../app/Sources/LoopbackApp/Resources/Brand/Feishu.png"
     brand_file = ROOT / "app/Sources/LoopbackApp/Resources/Brand/Feishu.png"
     record("Feishu brand reference is local and present", brand_relative in app and brand_file.is_file())
+    agent_js_path = DESIGN / "resources/agents.js"
+    agent_js = agent_js_path.read_text(encoding="utf-8")
+    match = re.search(r"globalThis\.DESIGN_AGENT_ICONS = (\{.*?\});\nif", agent_js, re.S)
+    try:
+        agent_icons = json.loads(match.group(1)) if match else {}
+    except json.JSONDecodeError:
+        agent_icons = {}
+    bad_agents = []
+    brand_dir = ROOT / "app/Sources/LoopbackApp/Resources/Brand"
+    production = {entry["normalizedClientName"]: entry for entry in json.loads((brand_dir / "AgentAssets.json").read_text(encoding="utf-8"))["assets"]}
+    for client_name, entry in production.items():
+        asset = agent_icons.get(client_name, {})
+        source = asset.get("src", "")
+        decoded = base64.b64decode(source.split(",", 1)[1], validate=True) if source.startswith("data:image/png;base64,") else b""
+        if hashlib.sha256(decoded).hexdigest() != entry["sha256"] or asset.get("sha256") != entry["sha256"]:
+            bad_agents.append(client_name)
+    record("Agent data URLs embed exact pinned production PNG bytes", set(agent_icons) == set(production) and not bad_agents, ", ".join(bad_agents))
+    record("app.js maps normalized client names and keeps letter fallback", "globalThis.DESIGN_AGENT_ICONS[clientName]" in app and 'data-agent=' in app and 'letter.length > 1 ? "multi-letter"' in app)
 
     components = (DESIGN / "components.css").read_text(encoding="utf-8")
     record("content/sidebar classes do not collide", "<section class=\"settings-section\">" not in app and ".settings-block" in components and ".settings-section { display: flex" in components)
@@ -261,7 +285,7 @@ def validate_html_and_node():
     record("detail body scrolls below fixed actions", ".popover-content.detail-scroll { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden;" in components and ".detail-body { flex: 1; min-height: 0; overflow-y: auto;" in components and "detailBody.scrollTop = detailBody.scrollHeight" in app)
     record("route wires use legal coordinates", "viewBox=\"0 0 300" not in app and "preserveAspectRatio=\"none\"" not in app and "function layoutRouteWires" in app and "getBoundingClientRect" in app and "dom-rect-pixels" in app and "data-wire-geometry=\"grid-user-units\"" in app and all("%" not in d for d in re.findall(r'\bd="([^"]*)"', app)))
 
-    for script in ("states/index.js", "js/app.js"):
+    for script in ("resources/agents.js", "states/index.js", "js/app.js"):
         proc = subprocess.run(["node", "--check", str(DESIGN / script)], capture_output=True, text=True)
         record(f"node syntax {script}", proc.returncode == 0, (proc.stderr or proc.stdout).strip())
 
@@ -269,6 +293,7 @@ def validate_html_and_node():
     checks = {s["id"]: s["htmlMarkers"] for s in scenes["scenes"]}
     script = """
 const app = require(process.argv[1]);
+globalThis.DESIGN_AGENT_ICONS = require(process.argv[4]);
 const checks = JSON.parse(process.argv[2]);
 const expected = JSON.parse(process.argv[3]);
 const problems = [];
@@ -276,10 +301,17 @@ if (JSON.stringify(Object.keys(app.SCENE_META)) !== JSON.stringify(expected)) pr
 for (const [id, markers] of Object.entries(checks)) {
   const html = app.renderScene(id);
   if (!html.includes(`data-scene-root="${id}"`)) problems.push(id + ': missing scene root');
-  if (/undefined|NaN|\\[object Object\\]/.test(html)) problems.push(id + ': bad render value');
+  if (/undefined|NaN|\\[object Object\\]/.test(html.replace(/data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/g, 'DATA_URL'))) problems.push(id + ': bad render value');
   for (const marker of markers) if (!html.includes(marker)) problems.push(id + ': missing marker ' + marker);
 }
 if (problems.length) { console.error(problems.join('\\n')); process.exit(1); }
+for (const id of ['settings-connectors', 'settings-agents', 'settings-agents-routing']) {
+  const html = app.renderScene(id);
+  for (const client of ['cindy', 'claude-code', 'codex', 'dsh']) {
+    if (!html.includes(`data-agent="${client}"`)) problems.push(id + ': missing brand icon ' + client);
+  }
+}
+if (!app.renderScene('settings-connectors').includes('>CI<')) problems.push('unknown source lost dynamic letter fallback');
 for (const id of ['settings-notifications', 'settings-agents', 'settings-agents-routing']) {
   const html = app.renderScene(id);
   const inputs = (html.match(/role="switch"/g) || []).length;
@@ -300,9 +332,10 @@ for (const match of routing.matchAll(/class="route-wire[^"]*"[^>]*\bd="([^"]*)"/
 }
 const snooze = app.renderScene('popover-sheet-snooze');
 if (snooze.indexOf('popover-statusbar') > snooze.indexOf('sheet-scrim')) problems.push('snooze: sheet is inside the scroll content instead of above the statusbar');
+if (problems.length) { console.error(problems.join('\\n')); process.exit(1); }
 console.log('rendered ' + Object.keys(checks).length + ' scenes');
 """
-    proc = subprocess.run(["node", "-e", script, str(DESIGN / "js" / "app.js"), json.dumps(checks, ensure_ascii=False), json.dumps(EXPECTED_SCENES)], capture_output=True, text=True)
+    proc = subprocess.run(["node", "-e", script, str(DESIGN / "js" / "app.js"), json.dumps(checks, ensure_ascii=False), json.dumps(EXPECTED_SCENES), str(DESIGN / "resources/agents.js")], capture_output=True, text=True)
     record("Node renders all 12 scenes and markers", proc.returncode == 0, (proc.stderr or proc.stdout).strip())
 
 
@@ -373,12 +406,12 @@ def bundle(output: Path):
     for name in ("tokens.css", "components.css"):
         css = (DESIGN / name).read_text(encoding="utf-8")
         html = html.replace(f'<link rel="stylesheet" href="{name}">', f"<style>\n{css}\n</style>")
-    for name in ("states/index.js", "js/app.js"):
+    for name in ("resources/agents.js", "states/index.js", "js/app.js"):
         js = (DESIGN / name).read_text(encoding="utf-8")
         html = html.replace(f'<script defer src="{name}"></script>', f"<script>\n{js}\n</script>")
     html = re.sub(r'<header class="scene-controls">.*?</header>', '<select id="scene-picker" aria-label="设计场景" hidden></select>', html, flags=re.S)
     html = re.sub(r'<p class="scene-note">.*?</p>', "", html, flags=re.S)
-    # design/current 不保存 PNG；只有导出单文件稿件时，把生产品牌资源内嵌进去供 OpenDesign 离线显示。
+    # design/current 不保存 PNG 证据；Agent 数据 URL 已由资源模块内嵌，飞书在导出时内嵌。
     brand_relative = "../../app/Sources/LoopbackApp/Resources/Brand/Feishu.png"
     brand_data = base64.b64encode((ROOT / "app/Sources/LoopbackApp/Resources/Brand/Feishu.png").read_bytes()).decode("ascii")
     html = html.replace(brand_relative, "data:image/png;base64," + brand_data)
@@ -387,7 +420,13 @@ def bundle(output: Path):
     size = output.stat().st_size
     record("OpenDesign bundle size", size <= 1048576, f"{output} {size} bytes")
     record("OpenDesign bundle embeds Feishu asset", "data:image/png;base64," in html and brand_relative not in html)
-    record("OpenDesign bundle has no external local resource", not re.search(r'(?:src|href)="(?!#|data:image/)[^"]+"', html))
+    agent_js = (DESIGN / "resources/agents.js").read_text(encoding="utf-8")
+    agent_payload = json.loads(re.search(r"globalThis\.DESIGN_AGENT_ICONS = (\{.*?\});\nif", agent_js, re.S).group(1))
+    record("OpenDesign bundle embeds all four Agent assets", all(entry["src"] in html for entry in agent_payload.values()))
+    bundle_parser = DesignHTMLParser()
+    bundle_parser.feed(html)
+    bad_external = [value for _, _, value in bundle_parser.resources if not value.startswith(("#", "data:image/"))]
+    record("OpenDesign bundle has no external local resource", not bad_external, ", ".join(bad_external))
 
 
 def main():

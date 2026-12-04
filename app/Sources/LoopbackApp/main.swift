@@ -16,11 +16,12 @@ if CommandLine.arguments.contains("--version") {
 if CommandLine.arguments.contains("--verify-icon-resources") {
     guard let brand = BrandResources.feishuURL,
           BrandResources.feishuImage != nil,
+          AgentBrandIconResource.allCases.allSatisfy({ BrandResources.agentImage(named: $0.rawValue) != nil }),
           let appIcon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns") else {
         fputs("icon resources unavailable\n", stderr)
         exit(1)
     }
-    print("icon resources ok: \(brand.lastPathComponent), \(appIcon.lastPathComponent)")
+    print("icon resources ok: \(brand.lastPathComponent), \(AgentBrandIconResource.allCases.map(\.fileName).joined(separator: ", ")), \(appIcon.lastPathComponent)")
     exit(0)
 }
 

@@ -34,6 +34,16 @@ globalThis.DESIGN_STATES = {
       "heldCount": 0,
       "lastSeenAt": "2026-12-03T21:50:00+08:00"
     },
+    "dsh": {
+      "id": "cli_dsh",
+      "name": "dsh",
+      "displayName": "Dsh",
+      "letter": "Dsh",
+      "state": "approved",
+      "online": true,
+      "heldCount": 0,
+      "lastSeenAt": "2026-12-03T21:45:00+08:00"
+    },
     "ciBot": {
       "id": "cli_ci_bot",
       "name": "ci-bot",
@@ -308,7 +318,7 @@ globalThis.DESIGN_STATES = {
     "settings-connectors": {
       "selectedSection": "connectors",
       "gallery": {
-        "summary": "已连接 3 个",
+        "summary": "已连接 6 个",
         "connected": [
           {
             "name": "飞书",
@@ -328,11 +338,39 @@ globalThis.DESIGN_STATES = {
             "action": "管理"
           },
           {
+            "name": "Claude Code",
+            "letter": "CC",
+            "clientName": "claude-code",
+            "status": "connected",
+            "statusTitle": "已连接",
+            "detail": "最近活动 11 分钟前",
+            "action": "管理"
+          },
+          {
             "name": "Cindy",
             "letter": "C",
+            "clientName": "cindy",
             "status": "connected",
             "statusTitle": "已连接",
             "detail": "最近活动 5 分钟前",
+            "action": "管理"
+          },
+          {
+            "name": "Codex",
+            "letter": "Cx",
+            "clientName": "codex",
+            "status": "connected",
+            "statusTitle": "已连接",
+            "detail": "最近活动 3 分钟前",
+            "action": "管理"
+          },
+          {
+            "name": "Dsh",
+            "letter": "Dsh",
+            "clientName": "dsh",
+            "status": "connected",
+            "statusTitle": "已连接",
+            "detail": "最近活动 15 分钟前",
             "action": "管理"
           }
         ],
@@ -398,6 +436,7 @@ globalThis.DESIGN_STATES = {
       "routeAgents": [
         {
           "id": "cli_cindy",
+          "clientName": "cindy",
           "name": "Cindy",
           "letter": "C",
           "online": true,
@@ -405,10 +444,27 @@ globalThis.DESIGN_STATES = {
         },
         {
           "id": "cli_codex",
+          "clientName": "codex",
           "name": "Codex",
           "letter": "Cx",
           "online": true,
           "statusLine": "空闲 · 最近活动 3 分钟前"
+        },
+        {
+          "id": "cli_claude",
+          "clientName": "claude-code",
+          "name": "Claude Code",
+          "letter": "CC",
+          "online": true,
+          "statusLine": "空闲 · 最近活动 11 分钟前"
+        },
+        {
+          "id": "cli_dsh",
+          "clientName": "dsh",
+          "name": "Dsh",
+          "letter": "Dsh",
+          "online": true,
+          "statusLine": "空闲 · 最近活动 15 分钟前"
         }
       ],
       "routes": [
@@ -899,6 +955,7 @@ globalThis.DESIGN_STATES = {
       "routeAgents": [
         {
           "id": "cli_cindy",
+          "clientName": "cindy",
           "name": "Cindy",
           "letter": "C",
           "online": true,
@@ -906,6 +963,7 @@ globalThis.DESIGN_STATES = {
         },
         {
           "id": "cli_codex",
+          "clientName": "codex",
           "name": "Codex",
           "letter": "Cx",
           "online": true,
@@ -913,10 +971,19 @@ globalThis.DESIGN_STATES = {
         },
         {
           "id": "cli_claude",
+          "clientName": "claude-code",
           "name": "Claude Code",
           "letter": "CC",
           "online": true,
           "statusLine": "空闲 · 最近活动 11 分钟前"
+        },
+        {
+          "id": "cli_dsh",
+          "clientName": "dsh",
+          "name": "Dsh",
+          "letter": "Dsh",
+          "online": true,
+          "statusLine": "空闲 · 最近活动 15 分钟前"
         }
       ],
       "routes": [

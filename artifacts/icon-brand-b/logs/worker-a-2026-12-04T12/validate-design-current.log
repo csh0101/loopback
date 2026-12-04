@@ -1,0 +1,64 @@
+[PASS] worktree HEAD contains design snapshot baseline | 9efa0eddad503b31d3f25ef7c8434816d954d7d6
+[PASS] tokens schema
+[PASS] tokens source commit
+[PASS] tokens production viewports
+[PASS] token count | 89 tokens
+[PASS] token source literals
+[PASS] tokens JSON/CSS values
+[PASS] tokens CSS has no undeclared values
+[PASS] components.css token references
+[PASS] components.css has no raw colors
+[PASS] states schema
+[PASS] states source commit
+[PASS] scene IDs exact and ordered
+[PASS] all 12 scenes required
+[PASS] scenes production viewports
+[PASS] states contain exact scene set
+[PASS] states JS matches JSON
+[PASS] scene definitions and sources
+[PASS] awaiting review fixture
+[PASS] snooze current options
+[PASS] connectors fixture
+[PASS] pending approval fixture
+[PASS] notifications fixture
+[PASS] executor offline fixture
+[PASS] rework fixture
+[PASS] third-party unassigned fixture
+[PASS] missing artifact fixture
+[PASS] not running fixture
+[PASS] routing fixture
+[PASS] manifest schema
+[PASS] manifest source commit
+[PASS] manifest scenes exact
+[PASS] manifest production viewports
+[PASS] manifest evidence separation
+[PASS] manifest components and scene mappings
+[PASS] manifest fixture boundary
+[PASS] docs point to current evidence entry
+[PASS] no generated evidence in design source
+[PASS] HTML doctype and language
+[PASS] HTML required nodes
+[PASS] HTML unique IDs | scene-picker,scene-root
+[PASS] HTML no inline event handlers
+[PASS] HTML local and offline resources
+[PASS] HTML no secret material
+[PASS] app.js offline and no dynamic code
+[PASS] Feishu brand reference is local and present
+[PASS] content/sidebar classes do not collide
+[PASS] icon-only text stays out of visible layout
+[PASS] stale list has explicit opacity rule
+[PASS] sheet is blurred and close is icon-only
+[PASS] detail body scrolls below fixed actions
+[PASS] route wires use legal coordinates
+[PASS] node syntax states/index.js
+[PASS] node syntax js/app.js
+[PASS] Node renders all 12 scenes and markers | rendered 12 scenes
+[PASS] real change packages | 1 package(s);
+[PASS] change package format self-test
+[PASS] OpenDesign bundle size | dist/icon-brand-b/opendesign-current.html 101254 bytes
+[PASS] OpenDesign bundle embeds Feishu asset
+[PASS] OpenDesign bundle has no external local resource
+[NOT_RUN] GUI and screenshots | Worker A is not permitted to run them; evidence belongs to Worker B
+[NOT_RUN] full Swift build and shared check.sh | deferred to the independent joint review
+SUMMARY pass=60 fail=0 not_run=2
+RESULT=PASS

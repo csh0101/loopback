@@ -106,6 +106,8 @@ struct SettingsConnectorItem: Equatable, Identifiable {
     let id: SettingsConnectorID
     let name: String
     let letter: String
+    /// 协议里的规范化客户端名；仅已接入智能体用于选择品牌图标，来源为 nil。
+    let clientName: String?
     let kind: SettingsConnectorKind
     /// nil 表示「可添加」或「即将支持」。
     let status: SettingsConnectorStatus?
@@ -177,20 +179,20 @@ enum SettingsConnectorBuilder {
         if let feishu, feishu.sourceStatus != .unconfigured, matches(feishu.displayName, .messageSource) {
             let status = SettingsConnectorStatus.from(feishu.sourceStatus, testing: feishuTesting)
             gallery.connected.append(SettingsConnectorItem(
-                id: .feishu, name: feishu.displayName, letter: feishu.letter, kind: .messageSource, status: status,
+                id: .feishu, name: feishu.displayName, letter: feishu.letter, clientName: nil, kind: .messageSource, status: status,
                 detail: "最近事件 \(lastEvent(feishu.lastEventAt, now: now, calendar: calendar))", action: action(for: status)))
         }
         for source in sources where source.type == .cli && matches(source.displayName, .messageSource) {
             let status = SettingsConnectorStatus.from(source.sourceStatus, testing: false)
             let clientID = String(source.id.dropFirst("src_cli_".count))
             gallery.connected.append(SettingsConnectorItem(
-                id: .cli(sourceID: source.id, clientID: clientID), name: source.displayName, letter: source.letter,
+                id: .cli(sourceID: source.id, clientID: clientID), name: source.displayName, letter: source.letter, clientName: nil,
                 kind: .messageSource, status: status,
                 detail: "最近投递 \(lastEvent(source.lastEventAt, now: now, calendar: calendar))", action: action(for: status)))
         }
         for client in agents where matches(client.displayName, .executor) {
             gallery.connected.append(SettingsConnectorItem(
-                id: .agent(clientID: client.id), name: client.displayName, letter: client.letter, kind: .executor,
+                id: .agent(clientID: client.id), name: client.displayName, letter: client.letter, clientName: client.name, kind: .executor,
                 status: .connected, detail: activity(client, now: now, calendar: calendar), action: .manage,
                 dimmed: client.online == false))
         }
@@ -201,14 +203,14 @@ enum SettingsConnectorBuilder {
         let feishuLetter = feishu?.letter ?? "飞"
         if feishu?.sourceStatus == .unconfigured || feishu == nil, matches(feishuName, .messageSource) {
             gallery.available.append(SettingsConnectorItem(
-                id: .feishu, name: feishuName, letter: feishuLetter, kind: .messageSource, status: nil,
+                id: .feishu, name: feishuName, letter: feishuLetter, clientName: nil, kind: .messageSource, status: nil,
                 detail: "配置后，飞书里的 @ 和收藏会变成事项", action: .connect))
         }
 
         // 即将支持。
         gallery.comingSoon = SettingsComingSoon.all.filter { matches($0.name, $0.kind) }.map {
             SettingsConnectorItem(id: .agent(clientID: "coming-\($0.id)"),
-                                  name: $0.name, letter: $0.letter, kind: $0.kind, status: nil, detail: $0.description,
+                                  name: $0.name, letter: $0.letter, clientName: nil, kind: $0.kind, status: nil, detail: $0.description,
                                   action: .unavailable)
         }
         return gallery
@@ -373,6 +375,7 @@ struct SettingsCLISourceDetail: Equatable {
 /// 智能体详情（§11.9「智能体详情」）。
 struct SettingsAgentDetail: Equatable {
     var clientID: String
+    var clientName: String
     var name: String
     var online: Bool
     var statusText: String
@@ -382,7 +385,7 @@ struct SettingsAgentDetail: Equatable {
 
     static func make(_ client: ClientView, now: Date, calendar: Calendar = .current) -> SettingsAgentDetail {
         SettingsAgentDetail(
-            clientID: client.id, name: client.displayName, online: client.online != false,
+            clientID: client.id, clientName: client.name, name: client.displayName, online: client.online != false,
             statusText: client.online == false ? "离线" : "在线",
             lastActivity: SettingsConnectorBuilder.lastEvent(client.lastSeenAt, now: now, calendar: calendar),
             trackedOpenCount: client.trackedOpenCount

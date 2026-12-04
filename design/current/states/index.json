@@ -6,6 +6,7 @@
     "cindy": {"id": "cli_cindy", "name": "cindy", "displayName": "Cindy", "letter": "C", "state": "approved", "online": true, "heldCount": 2, "lastSeenAt": "2026-12-03T21:56:00+08:00"},
     "codex": {"id": "cli_codex", "name": "codex", "displayName": "Codex", "letter": "Cx", "state": "approved", "online": true, "heldCount": 1, "lastSeenAt": "2026-12-03T21:58:00+08:00"},
     "claude": {"id": "cli_claude", "name": "claude-code", "displayName": "Claude Code", "letter": "CC", "state": "approved", "online": true, "heldCount": 0, "lastSeenAt": "2026-12-03T21:50:00+08:00"},
+    "dsh": {"id": "cli_dsh", "name": "dsh", "displayName": "Dsh", "letter": "Dsh", "state": "approved", "online": true, "heldCount": 0, "lastSeenAt": "2026-12-03T21:45:00+08:00"},
     "ciBot": {"id": "cli_ci_bot", "name": "ci-bot", "displayName": "CI 机器人", "letter": "CI", "state": "pending", "online": null, "heldCount": 0, "lastSeenAt": null}
   },
   "sources": {
@@ -50,10 +51,13 @@
     },
     "settings-connectors": {
       "selectedSection": "connectors",
-      "gallery": {"summary": "已连接 3 个", "connected": [
+      "gallery": {"summary": "已连接 6 个", "connected": [
         {"name": "飞书", "letter": "飞", "icon": "feishu", "status": "connected", "statusTitle": "已连接", "detail": "最近事件 2 分钟前", "action": "管理"},
         {"name": "CI 机器人", "letter": "CI", "status": "paused", "statusTitle": "已暂停", "detail": "最近投递 还没有记录", "action": "管理"},
-        {"name": "Cindy", "letter": "C", "status": "connected", "statusTitle": "已连接", "detail": "最近活动 5 分钟前", "action": "管理"}
+        {"name": "Claude Code", "letter": "CC", "clientName": "claude-code", "status": "connected", "statusTitle": "已连接", "detail": "最近活动 11 分钟前", "action": "管理"},
+        {"name": "Cindy", "letter": "C", "clientName": "cindy", "status": "connected", "statusTitle": "已连接", "detail": "最近活动 5 分钟前", "action": "管理"},
+        {"name": "Codex", "letter": "Cx", "clientName": "codex", "status": "connected", "statusTitle": "已连接", "detail": "最近活动 3 分钟前", "action": "管理"},
+        {"name": "Dsh", "letter": "Dsh", "clientName": "dsh", "status": "connected", "statusTitle": "已连接", "detail": "最近活动 15 分钟前", "action": "管理"}
       ], "available": [], "comingSoon": [
         {"name": "微信", "letter": "微", "description": "把聊天和群里的消息转成事项", "action": "unavailable"},
         {"name": "Slack", "letter": "S", "description": "把 @ 和关键词消息转成事项", "action": "unavailable"},
@@ -66,7 +70,7 @@
       "selectedSection": "agents",
       "pendingApprovals": [{"name": "ci-bot", "kindLabel": "命令行来源", "metaLine": "命令行来源 · ci-bot · 首次出现 昨天 16:00", "similarHint": null}],
       "routeSources": [{"id": "src_manual", "name": "手动记录", "letter": "手", "type": "manual"}, {"id": "src_feishu", "name": "飞书", "letter": "飞", "type": "feishu"}],
-      "routeAgents": [{"id": "cli_cindy", "name": "Cindy", "letter": "C", "online": true, "statusLine": "处理中 · 2 件事项 · 最近活动 5 分钟前"}, {"id": "cli_codex", "name": "Codex", "letter": "Cx", "online": true, "statusLine": "空闲 · 最近活动 3 分钟前"}],
+      "routeAgents": [{"id": "cli_cindy", "clientName": "cindy", "name": "Cindy", "letter": "C", "online": true, "statusLine": "处理中 · 2 件事项 · 最近活动 5 分钟前"}, {"id": "cli_codex", "clientName": "codex", "name": "Codex", "letter": "Cx", "online": true, "statusLine": "空闲 · 最近活动 3 分钟前"}, {"id": "cli_claude", "clientName": "claude-code", "name": "Claude Code", "letter": "CC", "online": true, "statusLine": "空闲 · 最近活动 11 分钟前"}, {"id": "cli_dsh", "clientName": "dsh", "name": "Dsh", "letter": "Dsh", "online": true, "statusLine": "空闲 · 最近活动 15 分钟前"}],
       "routes": [{"sourceId": "src_manual", "clientId": "cli_cindy"}, {"sourceId": "src_feishu", "clientId": "cli_cindy"}],
       "selectedSourceId": null,
       "selectedAgentId": "cli_cindy",
@@ -166,9 +170,10 @@
       "pendingApprovals": [],
       "routeSources": [{"id": "src_manual", "name": "手动记录", "letter": "手", "type": "manual"}, {"id": "src_feishu", "name": "飞书", "letter": "飞", "type": "feishu"}, {"id": "src_cli_cli_ci_bot", "name": "CI 机器人", "letter": "CI", "type": "cli"}],
       "routeAgents": [
-        {"id": "cli_cindy", "name": "Cindy", "letter": "C", "online": true, "statusLine": "处理中 · 2 件事项 · 最近活动 5 分钟前"},
-        {"id": "cli_codex", "name": "Codex", "letter": "Cx", "online": true, "statusLine": "空闲 · 最近活动 3 分钟前"},
-        {"id": "cli_claude", "name": "Claude Code", "letter": "CC", "online": true, "statusLine": "空闲 · 最近活动 11 分钟前"}
+        {"id": "cli_cindy", "clientName": "cindy", "name": "Cindy", "letter": "C", "online": true, "statusLine": "处理中 · 2 件事项 · 最近活动 5 分钟前"},
+        {"id": "cli_codex", "clientName": "codex", "name": "Codex", "letter": "Cx", "online": true, "statusLine": "空闲 · 最近活动 3 分钟前"},
+        {"id": "cli_claude", "clientName": "claude-code", "name": "Claude Code", "letter": "CC", "online": true, "statusLine": "空闲 · 最近活动 11 分钟前"},
+        {"id": "cli_dsh", "clientName": "dsh", "name": "Dsh", "letter": "Dsh", "online": true, "statusLine": "空闲 · 最近活动 15 分钟前"}
       ],
       "routes": [{"sourceId": "src_manual", "clientId": "cli_cindy"}, {"sourceId": "src_feishu", "clientId": "cli_cindy"}, {"sourceId": "src_cli_cli_ci_bot", "clientId": "cli_codex"}],
       "selectedSourceId": "src_feishu",

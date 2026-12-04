@@ -80,14 +80,14 @@ add("color.notificationBackground", "#1C1C28", "--design-color-notification-back
 add("color.scrim", "rgba(0, 0, 0, 0.35)", "--design-color-scrim", src(ROOTVIEW, 44, "Color.black.opacity(0.35)"))
 add("color.backdrop", "#141B27", "--design-color-backdrop", src(INDEX, 89, "--desk-bg: #141b27", True))
 
-# Direction B connector cards: brand artwork stays unchanged; dynamic letters use the same light surface.
-add("color.connectorCardTop", "#FFFFFF", "--design-color-connector-card-top", src(ICON, 28, "Color(hex: 0xFFFFFF)"))
-add("color.connectorCardBottom", "#E8EDF5", "--design-color-connector-card-bottom", src(ICON, 28, "Color(hex: 0xE8EDF5)"))
-add("color.connectorCardDimmedTop", "#D4D7DE", "--design-color-connector-card-dimmed-top", src(ICON, 27, "Color(hex: 0xD4D7DE)"))
-add("color.connectorCardDimmedBottom", "#B9BEC8", "--design-color-connector-card-dimmed-bottom", src(ICON, 27, "Color(hex: 0xB9BEC8)"))
-add("color.connectorGlyph", "#17243B", "--design-color-connector-glyph", src(ICON, 48, "0x17243B"))
-add("color.connectorGlyphDimmed", "#5E6470", "--design-color-connector-glyph-dimmed", src(ICON, 48, "0x5E6470"))
-add("color.connectorCardBorder", "rgba(23, 36, 59, 0.12)", "--design-color-connector-card-border", src(ICON, 33, "Color(hex: 0x17243B).opacity"))
+# Agent brand images and unknown dynamic letters share the same light surface.
+add("color.connectorCardTop", "#FFFFFF", "--design-color-connector-card-top", src(ICON, 56, "Color(hex: 0xFFFFFF)"))
+add("color.connectorCardBottom", "#E8EDF5", "--design-color-connector-card-bottom", src(ICON, 56, "Color(hex: 0xE8EDF5)"))
+add("color.connectorCardDimmedTop", "#D4D7DE", "--design-color-connector-card-dimmed-top", src(ICON, 55, "Color(hex: 0xD4D7DE)"))
+add("color.connectorCardDimmedBottom", "#B9BEC8", "--design-color-connector-card-dimmed-bottom", src(ICON, 55, "Color(hex: 0xB9BEC8)"))
+add("color.connectorGlyph", "#17243B", "--design-color-connector-glyph", src(ICON, 76, "0x17243B"))
+add("color.connectorGlyphDimmed", "#5E6470", "--design-color-connector-glyph-dimmed", src(ICON, 76, "0x5E6470"))
+add("color.connectorCardBorder", "rgba(23, 36, 59, 0.12)", "--design-color-connector-card-border", src(ICON, 61, "Color(hex: 0x17243B).opacity"))
 
 # Metrics
 add("popover.width", "372px", "--design-popover-width", src(THEME, 41, "static let width: CGFloat = 372"))
@@ -100,9 +100,9 @@ add("text.lg", "15px", "--design-text-lg", src(THEME, 46, "static let textLG: CG
 add("radius.sm", "10px", "--design-radius-sm", src(THEME, 47, "static let radiusSM: CGFloat = 10"))
 add("radius.md", "14px", "--design-radius-md", src(THEME, 48, "static let radiusMD: CGFloat = 14"))
 add("radius.lg", "22px", "--design-radius-lg", src(THEME, 49, "static let radiusLG: CGFloat = 22"))
-add("text.connectorMulti", "10.5px", "--design-text-connector-multi", src(ICON, 14, "10.5 / 28"))
-add("connector.iconSize", "28px", "--design-connector-icon-size", src(ICON, 11, "static let size: CGFloat = 28"))
-add("radius.connectorIcon", "8px", "--design-radius-connector-icon", src(ICON, 12, "size * 8 / 28"))
+add("text.connectorMulti", "10.5px", "--design-text-connector-multi", src(ICON, 42, "10.5 / 28"))
+add("connector.iconSize", "28px", "--design-connector-icon-size", src(ICON, 39, "static let size: CGFloat = 28"))
+add("radius.connectorIcon", "8px", "--design-radius-connector-icon", src(ICON, 40, "size * 8 / 28"))
 add("motion.fast", "150ms", "--design-motion-fast", src(THEME, 57, "/// §11.10 motion: 150 / 220 ms"))
 add("motion.base", "220ms", "--design-motion-base", src(THEME, 57, "/// §11.10 motion: 150 / 220 ms"))
 add("motion.curve", "cubic-bezier(0.28, 0, 0.22, 1)", "--design-motion-curve", src(THEME, 59, "reduce ? nil : .timingCurve(0.28, 0, 0.22, 1"))

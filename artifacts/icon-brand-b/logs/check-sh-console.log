@@ -1,0 +1,19 @@
+# check.sh started 2026-12-04T07:32:39Z
+==> gofmt -l
+ok: gofmt -l
+==> go vet ./...
+ok: go vet ./...
+==> go test -race ./...（不含 TestFull_）
+ok: go test -race ./...（不含 TestFull_）
+==> scripts/layering.sh
+ok: scripts/layering.sh
+==> icon resources
+ok: icon resources
+==> swift build
+ok: swift build
+==> swift build --build-tests
+ok: swift build --build-tests
+==> swift test
+ok: swift test
+check: all passed
+rc=0
