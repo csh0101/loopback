@@ -251,7 +251,7 @@ struct ArtifactAccessSnapshotHarness {
 }
 
 /// 只回答 `items.get`、`items.archive`、`items.artifact_path`；其他方法（任何变更）都报错。
-private actor HarnessSender: PopoverCommandSending {
+actor HarnessSender: PopoverCommandSending {
     var paths: [String: String] = [:]
     var archive: [ItemView] = []
     var items: [ItemView] = []
@@ -287,7 +287,7 @@ private actor HarnessSender: PopoverCommandSending {
 
 /// 成果按钮只记录，不调用 NSWorkspace；`isReadable` / `requiresReveal` 按真实文件判断。
 @MainActor
-private final class HarnessSystem: PopoverPreferenceStore, ResumeSystem, ArtifactSystem {
+final class HarnessSystem: PopoverPreferenceStore, ResumeSystem, ArtifactSystem {
     var preferences: [String: Bool] = [:]
     var opened: [URL] = []
     var revealed: [URL] = []

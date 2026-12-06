@@ -90,6 +90,7 @@ public actor LoopbackAppClient {
                 try Task.checkCancellation()
                 await MainActor.run { [model] in
                     model.noteServerVersion(session.serverVersion)
+                    model.noteServerFeatures(session.features)
                     model.noteError(nil)
                 }
                 await pump(session)
@@ -175,6 +176,7 @@ public actor LoopbackAppClient {
     private struct Session {
         var subscription: AsyncStream<EventEnvelope>
         var serverVersion: String
+        var features: [String]
     }
 
     /// AM-003: probe the degraded diagnostic socket when the configured socket cannot be connected.
@@ -216,7 +218,7 @@ public actor LoopbackAppClient {
         do {
             _ = try await subscription.call(
                 .subscribe,
-                params: EmptyParams(),
+                params: SubscribeParams(features: [featureResearch]),
                 as: SubscribeResult.self
             )
         } catch {
@@ -228,7 +230,8 @@ public actor LoopbackAppClient {
         try Task.checkCancellation()
         serviceConnection = service
         subscriptionConnection = subscription
-        return Session(subscription: stream, serverVersion: service.helloResult.serverVersion)
+        return Session(subscription: stream, serverVersion: service.helloResult.serverVersion,
+                       features: service.helloResult.features ?? [])
     }
 
     private func pump(_ session: Session) async {

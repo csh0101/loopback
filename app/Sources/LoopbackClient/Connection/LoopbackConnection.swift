@@ -166,7 +166,8 @@ public final class LoopbackConnection: @unchecked Sendable {
         channel.start(onEvent: onEvent ?? { _ in }, onClose: onClose)
 
         do {
-            let params = HelloParams(client: HelloClient(kind: options.clientKind, version: options.clientVersion))
+            let params = HelloParams(client: HelloClient(kind: options.clientKind, version: options.clientVersion,
+                                                           features: [featureResearch]))
             let hello: HelloResult
             do {
                 hello = try await channel.call(.hello, params: params, token: token, as: HelloResult.self)

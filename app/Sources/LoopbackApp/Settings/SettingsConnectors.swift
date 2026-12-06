@@ -20,6 +20,7 @@ enum SettingsConnectorCategory: String, CaseIterable, Identifiable {
 /// 连接器的身份：飞书、某个命令行来源、某个智能体。
 enum SettingsConnectorID: Hashable {
     case feishu
+    case folo
     case cli(sourceID: String, clientID: String)
     case agent(clientID: String)
 }
@@ -174,6 +175,7 @@ enum SettingsConnectorBuilder {
         let agents = snapshot.sortedClients.filter { $0.kind == .agent && $0.state == .approved }
         let sources = snapshot.sortedSources.filter { $0.sourceStatus != .removed }
         let feishu = sources.first { $0.id == feishuSourceID || $0.type == .feishu }
+        let folo = sources.first { $0.id == sourceIDFolo || $0.type == .folo }
 
         // 已连接：飞书（已配置时）、命令行来源、已批准的智能体。
         if let feishu, feishu.sourceStatus != .unconfigured, matches(feishu.displayName, .messageSource) {
@@ -197,6 +199,19 @@ enum SettingsConnectorBuilder {
                 dimmed: client.online == false))
         }
         gallery.needsHandling = gallery.connected.filter { $0.status?.needsHandling == true }.count
+
+        // Folo（AM-041）：仅在新服务带 src_folo 时出现；旧服务没有该来源，不显示卡片。
+        if let folo, folo.sourceStatus != .unconfigured, matches(folo.displayName, .messageSource) {
+            let status = SettingsConnectorStatus.from(folo.sourceStatus, testing: false)
+            gallery.connected.append(SettingsConnectorItem(
+                id: .folo, name: folo.displayName, letter: folo.letter, clientName: nil, kind: .messageSource, status: status,
+                detail: "最近同步 \(lastEvent(folo.lastEventAt, now: now, calendar: calendar))", action: action(for: status)))
+        }
+        if let folo, folo.sourceStatus == .unconfigured, matches(folo.displayName, .messageSource) {
+            gallery.available.append(SettingsConnectorItem(
+                id: .folo, name: folo.displayName, letter: folo.letter, clientName: nil, kind: .messageSource, status: nil,
+                detail: "配置后，收藏会进入研究候选", action: .connect))
+        }
 
         // 可添加：飞书（未配置时）。
         let feishuName = feishu?.displayName ?? "飞书"
@@ -240,6 +255,7 @@ enum SettingsConnectorBuilder {
     static func connectorID(for sourceID: String, snapshot: LoopbackSnapshot) -> SettingsConnectorID? {
         if let source = snapshot.sources[sourceID], source.sourceStatus != .removed {
             if source.type == .feishu { return .feishu }
+            if source.type == .folo { return .folo }
             if source.type == .cli { return .cli(sourceID: source.id, clientID: String(source.id.dropFirst("src_cli_".count))) }
         }
         if let client = snapshot.clients[sourceID], client.state == .approved || client.state == .pending {

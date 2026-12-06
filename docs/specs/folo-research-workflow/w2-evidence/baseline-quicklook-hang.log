@@ -1,0 +1,11 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-06 15:08:10.847.
+Test Suite 'LoopbackPackageTests.xctest' started at 2026-12-06 15:08:10.851.
+Test Suite 'LoopbackPackageTests.xctest' passed at 2026-12-06 15:08:10.851.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-06 15:08:10.851.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.004) seconds
+◇ Test run started.
+↳ Testing Library Version: 102 (arm64e-apple-macos13.0)
+◇ Suite "成果入口截图 harness" started.
+◇ Test "按场景显示 Popover 供截图" started.

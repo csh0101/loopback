@@ -19,6 +19,7 @@ import (
 	"github.com/csh0101/loopback/server/internal/platform"
 	"github.com/csh0101/loopback/server/internal/rpc"
 	"github.com/csh0101/loopback/server/internal/sources/feishu"
+	"github.com/csh0101/loopback/server/internal/sources/folo"
 	"github.com/csh0101/loopback/server/internal/store"
 	"github.com/csh0101/loopback/server/internal/timers"
 )
@@ -37,6 +38,21 @@ const backgroundGrace = 10 * time.Second
 // （配对、回复、补齐）而不连接真实飞书。只在同时设置了 LOOPBACK_DIAG_DIR（EnvDiagDir，仅测试）时生效，
 // 且必须是 http:// 或 https:// 地址；生产环境的 LaunchAgent 两个变量都不设置，始终连飞书默认地址。
 const EnvFeishuBaseURL = "LOOPBACK_FEISHU_BASE_URL"
+
+// EnvFoloBaseURL 仅供测试：把 Folo mock 指向本地合成服务。只在同时设置 LOOPBACK_DIAG_DIR 时生效，
+// 且必须是 http:// 或 https:// 地址；生产 LaunchAgent 不设置它，不访问真实 Folo。
+const EnvFoloBaseURL = "LOOPBACK_FOLO_BASE_URL"
+
+func foloBaseURLFrom(getenv func(string) string) string {
+	if getenv == nil || getenv(EnvDiagDir) == "" {
+		return ""
+	}
+	v := strings.TrimRight(strings.TrimSpace(getenv(EnvFoloBaseURL)), "/")
+	if !strings.HasPrefix(v, "http://") && !strings.HasPrefix(v, "https://") {
+		return ""
+	}
+	return v
+}
 
 // feishuBaseURLFrom 返回测试用的飞书地址覆盖（EnvFeishuBaseURL）；非测试环境或值不合法时返回空串。
 func feishuBaseURLFrom(getenv func(string) string) string {
@@ -235,6 +251,10 @@ func (r *runner) wireServices(startup, ctx context.Context, opts *rpc.Options, s
 	c.AddCommitListener(pol)
 	arts := artifacts.New(c, cfg.Paths.DataDir)
 	c.Artifacts = arts
+	c.ResearchArtifacts = arts
+	if baseURL := foloBaseURLFrom(r.o.Getenv); baseURL != "" {
+		c.ResearchSource = folo.NewMock(folo.Options{Core: c, BaseURL: baseURL})
+	}
 	secrets := platform.NewSecretStore(platform.SecretOptions{Service: platform.KeychainServiceFeishu,
 		FallbackDir: filepath.Join(cfg.Paths.DataDir, "secrets")})
 	fs := feishu.New(feishu.Options{Core: c, Secrets: secrets, Logger: r.feishuSDKLog, BaseURL: feishuBaseURLFrom(r.o.Getenv)})
@@ -263,6 +283,22 @@ func (r *runner) wireServices(startup, ctx context.Context, opts *rpc.Options, s
 			r.log.Warn("启动对账未完成", "step", s.name, "err", err)
 		}
 	}
+	if mock, ok := c.ResearchSource.(*folo.Mock); ok {
+		if err := mock.Start(startup); err != nil {
+			r.log.Warn("Folo mock 未启动", "err", err)
+		}
+	}
+	if err := c.Research.Start(ctx); err != nil {
+		r.log.Warn("研究同步未启动", "err", err)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-ctx.Done()
+		if err := c.Research.Stop(); err != nil {
+			r.log.Warn("研究同步停止失败", "err", err)
+		}
+	}()
 
 	// 通知推送队列的消费方：App 在线时实时推送（§12.4、AM-021）。
 	pol.SetLogger(r.log)

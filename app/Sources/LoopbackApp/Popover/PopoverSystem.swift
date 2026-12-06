@@ -188,6 +188,78 @@ protocol ArtifactSystem: AnyObject {
     func revealInFinder(_ file: URL)
 }
 
+extension ArtifactSystem {
+    /// AM-041: ask for a destination, copy the artifact with 0600 permissions, and keep quarantine.
+    func copyArtifact(_ source: URL, defaultName: String) throws -> URL? {
+        guard let destination = savePanel(defaultName: defaultName) else { return nil }
+        try ArtifactFileActions.copy(source, to: destination)
+        return destination
+    }
+
+    /// AM-041: write the citations export as 0600 UTF-8 JSON; no service mutation is involved.
+    func writeCitationsExport(_ data: Data, defaultName: String) throws -> URL? {
+        guard let destination = savePanel(defaultName: defaultName) else { return nil }
+        try ArtifactFileActions.write(data, to: destination)
+        return destination
+    }
+
+    func readCitations(at url: URL) throws -> Data { try Data(contentsOf: url) }
+
+    private func savePanel(defaultName: String) -> URL? {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = defaultName
+        panel.canCreateDirectories = true
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+}
+
+/// 纯文件操作，供保存面板与测试共用；不触碰服务状态。
+enum ArtifactFileActions {
+    static func copy(_ source: URL, to destination: URL) throws {
+        try FileManager.default.copyItem(at: source, to: destination)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+    }
+
+    static func write(_ data: Data, to destination: URL) throws {
+        try data.write(to: destination, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+    }
+}
+
+/// `loopback-citations-export` v1 的纯文档构造器：不读文件、不弹面板、不发 RPC。
+enum ResearchCitationsExport {
+    enum Failure: Error { case invalidCitations }
+
+    struct Output: Equatable {
+        let data: Data
+        let defaultName: String
+        let citationsPresent: Bool
+    }
+
+    static func make(itemID: ItemID, brief: ResearchBriefView, round: Int, citationsData: Data?, exportedAt: Time) throws -> Output {
+        var citations: Any = []
+        if let citationsData {
+            let parsed = try JSONSerialization.jsonObject(with: citationsData)
+            guard let list = parsed as? [Any] else { throw Failure.invalidCitations }
+            citations = list
+        }
+        let sources: [[String: Any]] = brief.sources.map { source in
+            var entry: [String: Any] = ["key": source.key, "title": source.title, "favorited_at": source.favoritedAt.rawValue]
+            if let url = source.url { entry["url"] = url }
+            if let author = source.authorLabel { entry["author_label"] = author }
+            if let published = source.publishedAt { entry["published_at"] = published.rawValue }
+            return entry
+        }
+        let document: [String: Any] = [
+            "format": "loopback-citations-export", "version": 1, "item_id": itemID, "round": round,
+            "exported_at": exportedAt.rawValue, "sources": sources, "citations": citations,
+            "citations_file_present": citationsData != nil,
+        ]
+        let data = try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys, .prettyPrinted])
+        return Output(data: data, defaultName: "回环-引用-\(itemID)-r\(round).json", citationsPresent: citationsData != nil)
+    }
+}
+
 @MainActor
 final class LiveArtifactSystem: ArtifactSystem {
     func isReadable(_ file: URL) -> Bool {
@@ -237,6 +309,7 @@ final class UserDefaultsPreferenceStore: PopoverPreferenceStore {
 
 enum PopoverPreferenceKey {
     static let laterCollapsed = "loopback.popover.laterCollapsed"
+    static let researchCandidatesCollapsed = "loopback.popover.researchCandidatesCollapsed"
     static func skipResumeConfirm(_ template: ResumeTemplate) -> String {
         "loopback.popover.resume.skipConfirm.\(template.rawValue)"
     }

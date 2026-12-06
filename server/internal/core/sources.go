@@ -31,6 +31,8 @@ const (
 	sourcesManualLet  = "M"
 	sourcesFeishuName = "飞书"
 	sourcesFeishuLet  = "飞"
+	sourcesFoloName   = "Folo"
+	sourcesFoloLet    = "F"
 )
 
 // 来源提醒的文案（SPEC §9.6）。
@@ -526,6 +528,8 @@ func (s *sources) EnsureBuiltin(ctx context.Context, tx store.WriteTx) error {
 			Letter: sourcesManualLet, Status: protocol.SourceOK},
 		{ID: protocol.SourceIDFeishu, Type: protocol.SourceTypeFeishu, DisplayName: sourcesFeishuName,
 			Letter: sourcesFeishuLet, Status: protocol.SourceUnconfigured},
+		{ID: protocol.SourceIDFolo, Type: protocol.SourceTypeFolo, DisplayName: sourcesFoloName,
+			Letter: sourcesFoloLet, Status: protocol.SourceUnconfigured},
 	} {
 		ex, err := tx.Source(b.ID)
 		if err == nil && ex != nil {

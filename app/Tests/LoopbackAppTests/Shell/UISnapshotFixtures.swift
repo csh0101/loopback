@@ -18,6 +18,13 @@ enum UISnapshotScene: String, CaseIterable, Codable {
     case popoverDetailArtifactMissing = "popover-detail-artifact-missing"
     case popoverListConnectionNotRunning = "popover-list-connection-not-running"
     case settingsAgentsRouting = "settings-agents-routing"
+    // AM-041 W2：研究候选、发起、详情、打回、成果验收、Folo 设置卡片。
+    case popoverResearchList = "popover-research-list"
+    case popoverResearchLaunch = "popover-research-launch"
+    case popoverResearchLaunchConfig = "popover-research-launch-config"
+    case popoverResearchDetail = "popover-research-detail"
+    case popoverResearchReject = "popover-research-reject"
+    case settingsFolo = "settings-folo"
 
     var specRef: String {
         switch self {
@@ -33,6 +40,12 @@ enum UISnapshotScene: String, CaseIterable, Codable {
         case .popoverDetailArtifactMissing: "SPEC §11.4 成果、F14"
         case .popoverListConnectionNotRunning: "SPEC §11.2「连不上服务时」"
         case .settingsAgentsRouting: "SPEC §10 路由图、§11.9"
+        case .popoverResearchList: "AM-041 §5.3 研究候选分组"
+        case .popoverResearchLaunch: "AM-041 §5.5 发起研究"
+        case .popoverResearchLaunchConfig: "AM-041 §5.5–5.6 执行配置折叠与高级选项"
+        case .popoverResearchDetail: "AM-041 §4.6/§8.2 研究详情与验收时间线"
+        case .popoverResearchReject: "AM-041 §7.6–7.7 结构化打回"
+        case .settingsFolo: "AM-041 §9.4 Folo 设置卡片"
         }
     }
 
@@ -40,19 +53,20 @@ enum UISnapshotScene: String, CaseIterable, Codable {
     enum Target: String, Codable { case popover, settings }
     var target: Target {
         switch self {
-        case .settingsConnectors, .settingsAgents, .settingsNotifications, .settingsAgentsRouting: .settings
+        case .settingsConnectors, .settingsAgents, .settingsNotifications, .settingsAgentsRouting, .settingsFolo: .settings
         default: .popover
         }
     }
 
     /// 场景要用哪份合成模型。
-    enum Fixture: String, Codable { case base, executorOffline, rework, thirdParty, artifactMissing }
+    enum Fixture: String, Codable { case base, executorOffline, rework, thirdParty, artifactMissing, research }
     var fixture: Fixture {
         switch self {
         case .popoverListExecutorOffline: .executorOffline
         case .popoverDetailRework: .rework
         case .popoverDetailThirdPartyUnassigned: .thirdParty
         case .popoverDetailArtifactMissing: .artifactMissing
+        case .popoverResearchList, .popoverResearchLaunch, .popoverResearchLaunchConfig, .popoverResearchDetail, .popoverResearchReject, .settingsFolo: .research
         default: .base
         }
     }
@@ -70,6 +84,12 @@ enum UISnapshotScene: String, CaseIterable, Codable {
         case .settingsAgents: "settings.select(.agents)"
         case .settingsNotifications: "settings.select(.notifications)"
         case .settingsAgentsRouting: "settings.select(.agents) + selectAgent(cindy)"
+        case .popoverResearchList: "list + expand research candidates"
+        case .popoverResearchLaunch: "openResearchLaunch(rc_harness)"
+        case .popoverResearchLaunchConfig: "openResearchLaunch(rc_harness) + scroll execution config"
+        case .popoverResearchDetail: "detail task_031 (accepted, round 2)"
+        case .popoverResearchReject: "detail task_030 + perform(.reject)"
+        case .settingsFolo: "settings.select(.connectors) + open(.folo)"
         }
     }
 
@@ -279,9 +299,101 @@ enum UISnapshotFixtures {
         return it
     }
 
+    // MARK: - AM-041 W2 研究场景（全部合成）
+
+    static let researchCandidateID = "rc_harness"
+
+    static func researchCandidate(now: Date = Date()) -> ResearchCandidateSummary {
+        ResearchCandidateSummary(
+            id: researchCandidateID, title: "端侧模型迭代路线：记忆与工具调用", version: 3, favoriteCount: 3, duplicateCount: 1,
+            firstSeenAt: Time(now.addingTimeInterval(-7200)), lastAddedAt: Time(now.addingTimeInterval(-900)))
+    }
+
+    static func researchCandidateDetail(now: Date = Date()) -> ResearchCandidateDetail {
+        let summary = researchCandidate(now: now)
+        return ResearchCandidateDetail(
+            summary: summary,
+            favorites: [
+                ResearchSourceView(key: "s1", title: "Memory tool calling in small models", url: "https://example.invalid/memory",
+                                   authorLabel: "Synthetic Lab", publishedAt: Time(now.addingTimeInterval(-86400)), favoritedAt: summary.lastAddedAt),
+                ResearchSourceView(key: "s2", title: "端侧 Agent 的上下文压缩实验", url: "https://example.invalid/context",
+                                   authorLabel: "合成作者", favoritedAt: Time(now.addingTimeInterval(-1800))),
+                ResearchSourceView(key: "s3", title: "重复收藏的旧文", favoritedAt: Time(now.addingTimeInterval(-3600))),
+            ], sourcesOmitted: 0)
+    }
+
+    static func researchBrief(now: Date = Date()) -> ResearchBriefView {
+        let detail = researchCandidateDetail(now: now)
+        return ResearchBriefView(
+            schemaVersion: researchSchemaVersion, question: "哪些记忆与工具调用设计适合下一版端侧模型？",
+            decision: "决定下一版是否加入持久记忆与并行工具调用", skill: researchSkillDeepMemo, externalSources: false,
+            candidateID: researchCandidateID, sources: detail.favorites, sourcesOmitted: detail.sourcesOmitted)
+    }
+
+    static func researchAwaitingReview(_ t: Templates, now: Date = Date()) -> ItemView {
+        var it = awaitingReview(t, id: "task_030")
+        it.title = "端侧模型记忆与工具调用研究"
+        it.summary = "基于 3 条 Folo 收藏合成的研究备忘录，等待验收。"
+        it.round = 1
+        it.research = researchBrief(now: now)
+        it.origin.sourceID = sourceIDFolo; it.origin.sourceType = .folo; it.origin.channelLabel = "Folo · 3 条收藏"
+        it.origin.senderLabel = nil
+        it.submissions = [researchSubmission(t, round: 1, now: now)]
+        it.timeline = [
+            TimelineEvent(seq: 1, at: Time(now.addingTimeInterval(-1800)), actor: "user", type: .itemCreated,
+                          text: "从研究候选发起任务", data: ["candidate_id": .string(researchCandidateID)]),
+            TimelineEvent(seq: 2, at: Time(now.addingTimeInterval(-1500)), actor: "agent:\(cindyID)", type: .taskPlanSet,
+                          text: "制定研究计划", data: [:]),
+            TimelineEvent(seq: 3, at: Time(now.addingTimeInterval(-120)), actor: "agent:\(cindyID)", type: .taskSubmitted,
+                          text: "提交第 1 轮研究备忘录", data: ["round": .integer(1), "artifacts": .array([
+                              .object(["id": .string("art_research_memo"), "sha256": .string("")]),
+                              .object(["id": .string("art_research_citations"), "sha256": .string("")]),
+                          ])]),
+        ]
+        return it
+    }
+
+    static func researchAccepted(_ t: Templates, now: Date = Date()) -> ItemView {
+        var it = researchAwaitingReview(t, now: now)
+        it.id = "task_031"; it.state = .done; it.group = .done; it.round = 2
+        it.title = "端侧模型研究（第 2 轮已验收）"; it.holder = nil; it.closeReason = .accepted
+        it.closedAt = Time(now.addingTimeInterval(-300))
+        it.reworkFeedback = nil
+        it.submissions = [researchSubmission(t, round: 2, now: now.addingTimeInterval(-400)),
+                          researchSubmission(t, round: 1, now: now.addingTimeInterval(-900))]
+        it.timeline = (it.timeline ?? []).map { event in
+            var updated = event
+            if updated.seq == 3 { updated.at = Time(now.addingTimeInterval(-900)) }
+            return updated
+        } + [
+            TimelineEvent(seq: 4, at: Time(now.addingTimeInterval(-500)), actor: "user", type: .itemRejected,
+                          text: "打回修改：证据不足", data: ["round": .integer(1), "reason": .string("证据不足")]),
+            TimelineEvent(seq: 5, at: Time(now.addingTimeInterval(-400)), actor: "agent:\(cindyID)", type: .taskSubmitted,
+                          text: "提交第 2 轮研究备忘录", data: ["round": .integer(2)]),
+            TimelineEvent(seq: 6, at: Time(now.addingTimeInterval(-300)), actor: "user", type: .itemAccepted,
+                          text: "验收通过", data: ["round": .integer(2)]),
+        ]
+        return it
+    }
+
+    private static func researchSubmission(_ t: Templates, round: Int, now: Date) -> Submission {
+        var sub = t.submission
+        sub.round = round
+        sub.summary = round == 1 ? "第 1 轮：完成初步证据整理。" : "第 2 轮：补充未验证项与来源对照。"
+        sub.submittedAt = Time(now)
+        sub.artifacts = [
+            ArtifactMeta(id: "art_research_memo", round: round, name: "memo-r\(round).md", size: 2048, sha256: "",
+                         uti: "net.daringfireball.markdown", openPolicy: .preview, missing: false),
+            ArtifactMeta(id: "art_research_citations", round: round, name: "citations.json", size: 512, sha256: "",
+                         uti: "public.json", openPolicy: .preview, missing: false),
+        ]
+        return sub
+    }
+
     static func snapshot(_ t: Templates, fixture: UISnapshotScene.Fixture, now: Date = Date()) -> LoopbackSnapshot {
         var items = baseItems(t).map { shift($0, to: now) }
         var cindyOnline = true
+        var researchCandidates: [ResearchCandidateSummary] = []
         switch fixture {
         case .base: break
         case .executorOffline:
@@ -294,6 +406,9 @@ enum UISnapshotFixtures {
             items = [shift(thirdPartyUnassigned(t), to: now)] + items.filter { $0.id != "task_012" }
         case .artifactMissing:
             items = [shift(awaitingReview(t, id: "task_017", missing: true), to: now)] + items
+        case .research:
+            items = [researchAwaitingReview(t, now: now), researchAccepted(t, now: now)]
+            researchCandidates = [researchCandidate(now: now)]
         }
         let dict = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
         let counts = Counts(need: items.filter { $0.group == .need }.count,
@@ -307,13 +422,21 @@ enum UISnapshotFixtures {
             return (s.id, s)
         })
         let routes = t.meta.routes + [Route(sourceID: "src_feishu", clientID: codexID)]
+        var researchSources = sources
+        if fixture == .research, var folo = t.meta.sources.first(where: { $0.id == "src_feishu" }) ?? t.meta.sources.first {
+            folo.id = sourceIDFolo; folo.type = .folo; folo.displayName = "Folo"; folo.letter = "F"
+            folo.status = SourceStatus.ok.rawValue; folo.lastEventAt = Time(now.addingTimeInterval(-600))
+            researchSources[sourceIDFolo] = folo
+        }
         return LoopbackSnapshot(rev: 40, counts: counts, items: dict, clients: clients(t, cindyOnline: cindyOnline, now: now),
-                                sources: sources, routes: routes, settings: t.meta.settings, service: t.meta.service, log: [])
+                                sources: researchSources, routes: routes, settings: t.meta.settings, service: t.meta.service, log: [],
+                                researchCandidates: researchCandidates, researchTotalCount: researchCandidates.count, researchTruncated: false)
     }
 
     @MainActor static func model(_ t: Templates, fixture: UISnapshotScene.Fixture) -> LoopbackModel {
         let m = LoopbackModel()
         m.replace(with: snapshot(t, fixture: fixture))
+        m.noteServerFeatures(fixture == .research ? [featureResearch] : [])
         m.setConnectionState(.connected)
         return m
     }

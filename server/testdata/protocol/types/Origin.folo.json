@@ -1,0 +1,13 @@
+{
+  "source_id": "src_folo",
+  "source_type": "folo",
+  "channel_label": "Folo",
+  "sender_label": null,
+  "url": null,
+  "ref": {
+    "key": "rc_01JDQ80GGGGGGGGGGGGGGGGGGG"
+  },
+  "trust": "owner",
+  "content_trust": "owner",
+  "received_at": "2026-12-06T01:30:00.000Z"
+}

@@ -1,0 +1,20 @@
+{
+  "params": {
+    "request_id": "ui-research-01",
+    "candidate_id": "rc_01JDQ80GGGGGGGGGGGGGGGGGGG",
+    "expected_version": 3,
+    "question": "哪一种恢复策略更适合回环？",
+    "decision": "选择下一轮实现采用的恢复策略",
+    "assign_to": {
+      "kind": "agent",
+      "client_id": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0"
+    },
+    "skill": "deep-research-memo",
+    "external_sources": true,
+    "acknowledge_source_limit": true
+  },
+  "result": {
+    "item_id": "task_041",
+    "cursor": 180
+  }
+}

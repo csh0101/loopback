@@ -79,6 +79,18 @@
 | §9.4.3 历史接口被拒的判定 | 230002（机器人不在群内）、230073（话题对操作者不可见）、231203（群类型不支持）与 230027（官方描述 Lack of necessary permissions「无权进行本次操作」，HTTP 400；真机实测为应用没有「获取群组中所有消息」权限）按「该群历史暂时不可读」处理：记 gap 与活动记录「飞书有群聊历史暂时无法读取」，水位不动，连接继续进入 ok；鉴权类错误码（10003、10014、99991661 等）与 HTTP 401、限流（99991400 / HTTP 429）、参数错误（230001）、未启用机器人（230006）、网络与无效响应仍按补齐失败处理（`TestAM038ChatDeniedClassification` 表驱动固定这条边界） | P21 真机 D-P21-3，AM-038 |
 | §9.4.2、§9.4.4 发送者名 | 发送者名经 `GET /open-apis/contact/v3/users/{open_id}` 读取；应用没有 contact 权限时回退为 open_id（配对后 `owner_label`、事项的 `sender_label` 与私聊的 `channel_label` 都会是 open_id）。绑定成功不私聊回复，「已绑定」只进活动记录与卡片 | P21 真机观察，见 §3.8 |
 | §11.9 设置窗口输入框的 ⌘ 快捷键 | 主菜单 = 应用菜单（只有标题 `CFBundleName`，子菜单为空；不加「退出」，USAGE §4.3）+「编辑」：撤销 ⌘Z / 重做 ⇧⌘Z ‖ 剪切 ⌘X / 拷贝 ⌘C / 粘贴 ⌘V / 全选 ⌘A，`target` 留 nil 走响应链，`autoenablesItems` 保持默认。Secret 框聚焦时 ⌘C/⌘X 由 `NSSecureTextView` 自己的校验禁用，不加任何额外判断 | P21 真机观察，见 §3.9，`8ae4e5d` |
+| AM-041 候选聚合 | 相似度阈值 0.5；标题 NFKC+小写，拉丁/数字段与 CJK 二元组的 Jaccard；候选视图最多 200 组摘要，存储不设上限 | §4.7、裁决 12 |
+| AM-041 单组详情 | 单组来源上限取 `research.max_sources_per_task`（默认 20），不分页；详情只投影最早 `max` 条，其余计入 `sources_omitted` | FR-OBS-11、FR-INIT-09 |
+| AM-041 静态配置 | `folo.sync_interval_seconds=900`（60–86400）、`folo.request_timeout_seconds=15`（5–120）、`folo.sync_page_size=100`（1–500）、`folo.max_sync_pages=10`（1–100）、`research.max_sources_per_task=20`（1–200）；越界进入降级并在 status 报告键名 | §9.3 表 9-1、FR-CFG-05 |
+| AM-041 测试地址 | `LOOPBACK_FOLO_BASE_URL` 仅在同时设置 `LOOPBACK_DIAG_DIR` 时生效；当前只接合成 mock，真实端点与凭据仍 OPEN | FR-CFG-07 |
+| AM-041 活动记录 | 每次同步运行合并一条「Folo 收藏已进入研究候选：N 条」；另只有「已忽略一组研究候选」「task_NNN 已创建（Folo 研究）」 | §10.2、裁决 11 |
+| AM-041 分类汇总 | 普通/研究意图指向同一合格连接时合并为一条并标 research，数量与标题只计入声明连接；研究部分没有合格连接时留待下次，不混入旧 App 普通汇总 | §8.5、AM-041.2 |
+| AM-041 副本与导出 | 保存副本与导出引用 JSON 均为 0600，副本保留 quarantine；导出格式 `loopback-citations-export` v1，默认文件名「回环-引用-task_NNN-rN.json」。没有 `citations.json` 时只导出 Folo 来源并明示；存在但解析失败时不写文件 | FR-MEMO-06/07、FR-SEC-15 |
+| AM-041 导出 v3 | v3 含 `research_candidates`；App 校验接受 v2/v3。旧 App 读 v3 明确失败，不静默省略研究数据 | FR-ERR-07、裁决 8 |
+| AM-041 凭据边界 | 合同拟定为钥匙串服务名 `dev.loopback.folo`，失败时退到 `<data_dir>/secrets/folo.json`（目录 0700、文件 0600）；W0–W2 未实现真实凭据入口，设置卡片明确显示不可用 | FR-CFG-08、OP-01 |
+| AM-041 来源删除与保留名 | `sources.remove` 对 `src_folo` 已返回 `BAD_REQUEST`（field=source_id），去掉凭据只回到 unconfigured。客户端保留名已加入 `folo`，agent/source 两种注册均返回 `BAD_REQUEST`（field=name）；`TestAM041FoloReservedClientName` 与既有保留名表驱动回归通过 | §4.7、§8.4；CR-F-3 |
+| AM-041 候选版本提示 | 候选版本基线只存 App 会话内存；首见不误标，版本变大显示「有更新」，打开 Sheet 或点击后清除，已消失候选的基线随之清理 | §5.3 |
+| AM-041 结构化打回 | 研究事项必须选至少一个原因；反馈第一行为「原因：A、B」，随后「批注：…」；缺原因不发送，缺批注沿用现有校验 | §7.6、FR-ERR-04 |
 
 ## 3. 真机联调记录
 
@@ -389,3 +401,67 @@ RI-4（Claude Code，地瓜自定义 Key 的另一 Worker 执行，本 Worker �
 - AM-029：飞书历史接口不能单独列出从未观测过、且本次历史结果也未携带根消息的话题回复。P16 只补齐已观测话题及本次返回根消息所带话题；这类更早话题不保证补齐，真机联调时记录实际表现。
 - AM-030：配对码的时间窗使用飞书消息 create_time 与本机时间比较。本机时钟与飞书时间偏差超过 10 分钟时，刚生成的码可能被拒绝；不会误绑，但会影响配对，留待真机联调观察。
 - AM-037 评审：`default-keychain -d user` 将来可能与登录钥匙串不是同一文件；如果定位结果变化，需要重新保存凭据。本机三条定位命令当前指向同一 `login.keychain-db`。
+
+## 5. AM-041 Folo 研究流程：升级、回滚与评审记录（W3，2026-12-06）
+
+### 5.1 已同步的实现范围
+
+W0 冻结协议与接口，W1 完成存储、候选域、mock 适配器与按连接过滤，W2 完成 Popover、客户端与设置接线。W3 只同步设计变更包、两份 Skill、根 SPEC §8.2/CR-2 与本文，不新增功能，也不改变冻结的 `docs/specs/folo-research-workflow/SPEC.md`。
+
+- 设计：`design/current/changes/AM-041.md` 四节；token 值无变化，仅刷新 3 个因 W2 行号移动而失效的源码行号引用，12 个基线场景与 HTML 不重建。
+- Agent 合同：两份 Skill 新增 §5.2「研究任务」，根 SPEC §8.2 增加第 10 项，CR-2 改为十项。
+- 能力边界：收藏只变候选；只有 `research.launch` 创建任务，`research.ignore` 不建任务。W3 结束时 Quick Look、保存面板、真实 Folo、RA/RI 与并发注入仍为 NOT_RUN；W4 已在隔离实例完成 Quick Look 与回滚，见 §6，其余项仍按实际状态保留。
+
+### 5.2 升级、回滚与数据影响（CR-F-8）
+
+SchemaVersion 已为 4。迁移只加表、列、索引与 Meta 键，不改旧行；迁移前仍生成 v3 一致备份，旧二进制遇 v4 拒绝写入。回滚是**回到迁移时点**，不是只撤销研究功能：
+
+1. 先用当前新 App 执行一次 `data.export`，保存 v3 文件作留档；旧 App 不能导入它。
+2. 停服务：`launchctl bootout gui/<uid>/dev.loopback.loopbackd`。
+3. 把当前 `loopback.db`、`loopback.db-wal`、`loopback.db-shm` 移到隔离目录，不直接删除。
+4. 把迁移前备份 `<data_dir>/backups/loopback-v3-<时间戳>.db` 复制为 `<data_dir>/loopback.db`，确认目录里没有残留的 `-wal`、`-shm`。
+5. 安装旧 App（内含旧 loopbackd）并启动；需要时用第 1 步的导出文件人工比对。
+
+恢复 v3 备份会丢失**迁移之后的全部写入**：不仅是候选与研究事项，普通事项、问答、提交、验收记录都一样。`data.clear` 会删除全部备份、WAL 与日志，清除后不能保证回到 v3。只认版本 2 的旧 App 读取 v3 导出会明确失败；服务端不得为迁就旧 App 静默省略研究数据。
+
+### 5.3 CR-F-1 至 CR-F-8 核对记录
+
+| 评审项 | 实际落点与证据 | 结论 |
+|---|---|---|
+| CR-F-1 日志不含研究正文 | `core/research*.go`、`artifacts/research_validator.go`、`rpc/handlers_research.go` 只记方法、候选/事项编号、计数与状态；活动记录固定三种文案。CLI 研究块只输出简报与来源，不输出凭据；服务没有抓取网页正文的代码 | 通过代码与合同测试核对；真实日志留 W4 抽查 |
+| CR-F-2 无自动建任务/研究设置 | `SettingsFoloCardView.swift` 只有状态、同步、暂停与不可用的凭据/测试入口；没有 `research.*`/`folo.*` 设置键，没有自动建任务开关、指标或遥测。创建任务只经 `research.launch` | 通过；设置与 CLI 合同测试覆盖 |
+| CR-F-3 权限与按连接过滤 | `rpc/dispatch.go` 将新方法登记为 UI；`subscribe.go`、`handlers_items.go`、`handlers_notify.go`、`notify/policy.go`、`core/visibility.go` 过滤快照、事件、归档、计数、items.get/UI 动作、notify/ack 与三类汇总；Agent 全部读写路径按声明过滤；保留名已加入 `folo` | 通过；`research_connection_test.go`、`policy_test.go`、`handlers_items_test.go`、`TestAM041FoloReservedClientName` 与分层检查覆盖 |
+| CR-F-4 Skill 与副本 | 两份 Skill 新增 §5.2，含 §8.3 八条、必交备忘录与 `citations.json`、未验证项行、hello 声明与 `ARTIFACT_INVALID` 恢复；文件内 §7 退出码表保留 AM-040 保守恢复规则；根 SPEC §8.2/CR-2 已同步 | 通过；C-07 两个测试逐字节一致 |
+| CR-F-5 VoiceOver | `AccessibilityLabelCatalog.swift` 新增候选、发起、忽略、研究问题/决策、打回原因与轮次标签；新增控件沿用 `PopoverControl` 的焦点环与按钮特征 | 通过；`AccessibilityAuditTests` 无差异 |
+| CR-F-6 分层 | `CandidateSource`/`RawFavorite`/`FetchResult` 位于 `protocol`，`sources` 仅保留别名；mock 只解码和映射，规范化/去重/聚合在 core；`core` 不依赖 `sources` | 通过；`scripts/layering.sh` 与 `contract_test.go`、`mock_test.go` 覆盖 |
+| CR-F-7 夹具与证据 | 所有候选、收藏、事项、成果与截图均为合成数据；新增金样例双端同步；测试名不把 mock 写成真机；Quick Look、保存面板、RA/RI、并发注入明确 NOT_RUN | 通过；真实数据验收留 W4 |
+| CR-F-8 升级与回滚 | §5.2 写明全数据影响、隔离 db/wal/shm、恢复 v3 备份、`data.clear` 删除备份与 v3 旧 App 限制 | 通过文档核对；真实回滚不执行 |
+
+### 5.4 验证记录
+
+- `python3 scripts/validate-design-current.py`：AM-041 四节、AM 引用、token/场景/离线资源与格式自测通过，64 项通过、0 失败；`--bundle` 69 项通过、0 失败。GUI 与完整 Swift 构建按脚本设计保留 NOT_RUN，另由下列检查覆盖。
+- C-07：`go test ./internal/skilltext -run 'TestC07|TestMarkdown'` 与 `go test ./internal/cli/commands -run TestC07_SkillPrintMatchesSource` 通过；两份 Skill 与 `skill print` 输出逐字节一致。日志 `/tmp/loopback-w3-skilltext.log`、`/tmp/loopback-w3-skillprint.log`。
+- W3 独立执行的完整 `swift test`：208 项通过，含 `AccessibilityAuditTests`；计数以 `/tmp/loopback-w3-swift-test.log` 为准。
+- `scripts/check.sh`：gofmt、go vet、全量 Go `-race`、分层、图标、Swift 构建与测试全部通过，日志 `/tmp/loopback-w3-check.log`；该日志为摘要，测试计数引用上一条完整日志。
+- 既有 A-01 增量测试在 W2 与 W3 各出现过一次偶发时序失败（`model.routes` 清空断言），单测重跑 3/3 通过，随后完整测试与 `check.sh` 均通过；未修改该测试，后续单独观察。
+- 独立反方评审：已有 Orca Worker「独立反方评审」（`pi / deepseek-flash`，只读）。W3 首轮指出保留名 `folo` 尚未实现却被写成完成；修订后仅按事实记为未完成，未改代码。最终复核确认 5 条文档建议全部落实、无新的阻断或过度声称，结论为可交付。该 Worker 实际重跑了两份 Skill 的 `cmp`、C-07 两组 Go 测试、设计静态校验与 `git diff --check`；bundle、`check.sh` 与完整 Swift 计数只做日志核对。
+
+### 5.5 明确未完成项
+
+- Quick Look 实际渲染：W2/W3 时受测试进程提前退出限制，未证明正文；W4 已在隔离生产 App 上渲染合成 Markdown 正文并通过，见 §6 与 `docs/specs/folo-research-workflow/w4-evidence/quicklook.png`。保存面板确认、真实 Folo 与 RI-R1～R3 仍为 NOT_RUN。
+- 真实保存面板的保存副本/导出引用点击：文件权限、quarantine、JSON 结构和解析失败不写文件已有单元测试，面板交互未自动化。
+- 真实 Folo API、鉴权、分页限流、上游更新/删除语义：OPEN；设置卡片不提供可用凭据或测试连接。
+- RA/RI、真实成果预览、真机验收、遗留 L-2～L-5 并发故障注入：NOT_RUN，W4 需用户在场，不由本轮文档同步代替。
+- 后续已补齐：客户端保留名 `folo` 与两种注册类型的回归测试；见 `TestAM041FoloReservedClientName`。
+
+## 6. AM-041 W4 隔离验收（2026-12-07）
+
+完整记录在 `docs/specs/folo-research-workflow/W4-REVIEW.md`，证据在 `docs/specs/folo-research-workflow/w4-evidence/`。本轮使用隔离 App、隔离 daemon 和合成 Folo 数据，未替换或重启现用安装，未读取真实 Loopback DB 或真实 Folo 收藏。
+
+- **真实 Quick Look：PASS（隔离实例）**。生产 App 在隔离库上打开成果预览并显示合成 Markdown 正文，见 `w4-evidence/quicklook.png`。
+- **升级/回滚：PASS**。`TestAM041W4RollbackRestoresV3` 验证 v3→v4 备份、旧二进制拒绝 v4、恢复 v3 后研究表与 `research_json` 消失而迁移前事项保留。
+- **完整 e2e：PASS**。`go test -race ./e2e -count=1` 通过；Swift 209 项与 `scripts/check.sh` 全部通过。
+- **客户端保留名：PASS**。`folo` 已加入保留名，agent/source 注册均返回 `BAD_REQUEST(field=name)`，由 `TestAM041FoloReservedClientName` 与既有保留名表驱动回归覆盖。
+- **保存副本/导出引用：NOT_RUN（需用户在场）**。两个系统“存储”面板都已创建，但当前宿主拒绝前台 HID 激活，后台输入也被拒绝；没有写出任何副本或导出文件，不声称成功。见 `w4-evidence/save-panel.json`。
+- **真实 Folo：NOT_RUN（网络阻塞）**。本机官方 CLI 登录配置存在且为 0600，`whoami` 与 `collection list` 均因 `api.folo.is` TLS 连接被重置而失败；未读取收藏，未改变账号状态。见 `w4-evidence/folo-readonly.json`。
+- RA-1/2/6/7/8a/8b/8c/8d/9/10 的合同口径已由 Go/Swift 测试或隔离 e2e 覆盖；RA-3/4/5 中真实 Agent、真实清除/重同步和真实导出仍为 PARTIAL。RI-R1～R3 未执行。

@@ -277,6 +277,10 @@ var Owners = map[protocol.Method]string{
 	protocol.MethodDataClear:           "internal/rpc/handlers_items.go (P13) → core.DataLife.Clear",
 	protocol.MethodDebugTestItem:       "internal/rpc/handlers_items.go (P13) → core.Eligibility.TestItem (P07)",
 	protocol.MethodLogTail:             "internal/rpc/handlers_items.go (P13)",
+	protocol.MethodResearchList:        "internal/rpc/handlers_research.go (W1 F2; W0 只登记归属)",
+	protocol.MethodResearchLaunch:      "internal/rpc/handlers_research.go (W1 F2; W0 只登记归属)",
+	protocol.MethodResearchIgnore:      "internal/rpc/handlers_research.go (W1 F2; W0 只登记归属)",
+	protocol.MethodFoloPause:           "internal/rpc/handlers_research.go (W1 F3; W0 只登记归属)",
 }
 
 // OwnersMissing 返回 protocol.Methods 中没有归属的方法，以及 Owners 中多余的方法（应都为空）。

@@ -73,11 +73,13 @@ type hub struct {
 	counter uint64
 
 	// 以下字段只在 OnCommit 内访问（写入通道串行调用），procMu 只作防御。
-	procMu      sync.Mutex
-	invalidate  atomic.Bool
-	cacheValid  bool
-	clientCache map[string]string
-	countsCache protocol.Counts
+	procMu              sync.Mutex
+	invalidate          atomic.Bool
+	cacheValid          bool
+	clientCache         map[string]string
+	clientCacheFiltered map[string]string
+	countsCache         protocol.Counts
+	researchPresent     atomic.Bool
 }
 
 func (h *hub) add(ctx context.Context, s *subscription) error {
@@ -153,12 +155,40 @@ func (h *hub) resetAll() {
 	}
 }
 
-// PushNotify 实现 notify.Pusher（SPEC §6.6、§12.4）：只推给最近建立、且快照已发送完毕的订阅；没有时返回 false。
+// SameTarget 报告普通意图与研究意图当前是否指向同一个 UI 订阅（AM-041）。
+func (h *hub) SameTarget() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.latest == nil || !h.latest.isLive() {
+		return false
+	}
+	var research *subscription
+	for candidate := range h.subs {
+		if candidate.isLive() && candidate.research && (research == nil || candidate.order > research.order) {
+			research = candidate
+		}
+	}
+	return research == h.latest
+}
+
 // 事件 seq 取 max(seq, 该订阅已发出的最大 seq, rev+1)：客户端会丢弃 seq ≤ rev 的事件（AM-002），
 // 离开期间登记的通知在重连后补推时不能因此丢失。
 func (h *hub) PushNotify(n protocol.Notify, seq int64) bool {
+	return h.PushNotifyFor(n, seq, false)
+}
+
+// PushNotifyFor 按研究意图选择最近建立且声明 research 的订阅；普通意图仍走最新订阅。
+func (h *hub) PushNotifyFor(n protocol.Notify, seq int64, research bool) bool {
 	h.mu.Lock()
 	s := h.latest
+	if research {
+		s = nil
+		for candidate := range h.subs {
+			if candidate.isLive() && candidate.research && (s == nil || candidate.order > s.order) {
+				s = candidate
+			}
+		}
+	}
 	h.mu.Unlock()
 	if s == nil {
 		return false
@@ -179,7 +209,30 @@ func (h *hub) OnCommit(c store.Commit) {
 	if h.invalidate.Swap(false) {
 		h.cacheValid = false
 	}
-	evs, err := h.buildDeltas(context.Background(), c)
+	if len(c.Changes.ResearchItems) > 0 || c.Changes.ResearchCandidates {
+		h.researchPresent.Store(true)
+	}
+	var evs, filtered []protocol.Event
+	err := h.c.Store.Read(context.Background(), func(tx store.ReadTx) error {
+		var err error
+		evs, err = h.buildDeltasForTx(context.Background(), tx, c, true)
+		if err != nil {
+			return err
+		}
+		filtered = evs
+		if h.researchPresent.Load() {
+			for _, s := range subs {
+				if !s.research {
+					filtered, err = h.buildDeltasForTx(context.Background(), tx, c, false)
+					if err != nil {
+						return err
+					}
+					break
+				}
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		// 读不出增量时无法保证衔接：断开全部订阅，让 App 重新取快照（§6.6）。
 		h.cacheValid = false
@@ -192,12 +245,30 @@ func (h *hub) OnCommit(c store.Commit) {
 		return
 	}
 	for _, s := range subs {
-		s.deliver(evs)
+		if s.research {
+			s.deliver(evs)
+		} else {
+			s.deliver(filtered)
+		}
 	}
 }
 
 // buildDeltas 按 SPEC §6.6 的增量事件表把一次提交的变更集转换为事件，seq 都等于 c.Cursor。
 func (h *hub) buildDeltas(ctx context.Context, c store.Commit) ([]protocol.Event, error) {
+	return h.buildDeltasFiltered(ctx, c, true)
+}
+
+func (h *hub) buildDeltasFiltered(ctx context.Context, c store.Commit, includeResearch bool) ([]protocol.Event, error) {
+	var evs []protocol.Event
+	err := h.c.Store.Read(ctx, func(tx store.ReadTx) error {
+		var err error
+		evs, err = h.buildDeltasForTx(ctx, tx, c, includeResearch)
+		return err
+	})
+	return evs, err
+}
+
+func (h *hub) buildDeltasForTx(ctx context.Context, tx store.ReadTx, c store.Commit, includeResearch bool) ([]protocol.Event, error) {
 	ch := c.Changes
 	seq := c.Cursor
 	var evs []protocol.Event
@@ -213,130 +284,150 @@ func (h *hub) buildDeltas(ctx context.Context, c store.Commit) ([]protocol.Event
 	clientsChanged := len(ch.Clients) > 0 || len(ch.RemovedClients) > 0
 	// 待领取行的 eligibility_label 取决于暂停状态、路由、已批准的智能体与来源（§5.8），这些变化时重发全部待领取事项。
 	labelsAffected := ch.Service || ch.Settings || ch.Routes || clientsChanged || len(ch.Sources) > 0
-	err := h.c.Store.Read(ctx, func(tx store.ReadTx) error {
-		removed := sortedSeqs(ch.RemovedItems)
-		for _, s := range removed {
-			if err := add(protocol.EventItemRemoved, protocol.ItemRemovedData{ItemID: protocol.FormatItemID(s)}); err != nil {
-				return err
-			}
+	removed := sortedSeqs(ch.RemovedItems)
+	for _, s := range removed {
+		if !includeResearch && ch.ResearchItems[s] {
+			continue
 		}
-		upserts := map[int64]bool{}
-		for s := range ch.Items {
-			if !ch.RemovedItems[s] {
-				upserts[s] = true
-			}
+		if err := add(protocol.EventItemRemoved, protocol.ItemRemovedData{ItemID: protocol.FormatItemID(s)}); err != nil {
+			return nil, err
 		}
-		if labelsAffected {
-			pending, err := tx.ListItems(store.ItemQuery{States: []protocol.State{protocol.StatePending}})
+	}
+	upserts := map[int64]bool{}
+	for s := range ch.Items {
+		if !ch.RemovedItems[s] {
+			upserts[s] = true
+		}
+	}
+	if labelsAffected {
+		pending, err := tx.ListItems(store.ItemQuery{States: []protocol.State{protocol.StatePending}})
+		if err != nil {
+			return nil, err
+		}
+		for _, it := range pending {
+			upserts[it.Seq] = true
+		}
+	}
+	// 客户端的显示名、是否已移除会出现在事项的 assignee、holder、executor 里（§6.4 ClientRef）。
+	for _, id := range sortedKeys(ch.Clients, ch.RemovedClients) {
+		for _, q := range []store.ItemQuery{{HolderClientID: id}, {AssigneeID: id}, {ExecutorID: id}} {
+			its, err := tx.ListItems(q)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			for _, it := range pending {
+			for _, it := range its {
 				upserts[it.Seq] = true
 			}
 		}
-		// 客户端的显示名、是否已移除会出现在事项的 assignee、holder、executor 里（§6.4 ClientRef）。
-		for _, id := range sortedKeys(ch.Clients, ch.RemovedClients) {
-			for _, q := range []store.ItemQuery{{HolderClientID: id}, {AssigneeID: id}, {ExecutorID: id}} {
-				its, err := tx.ListItems(q)
-				if err != nil {
-					return err
-				}
-				for _, it := range its {
-					upserts[it.Seq] = true
-				}
+	}
+	for _, s := range sortedSeqs(upserts) {
+		item, err := tx.Item(s)
+		if errors.Is(err, store.ErrNotFound) {
+			if err := add(protocol.EventItemRemoved, protocol.ItemRemovedData{ItemID: protocol.FormatItemID(s)}); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !includeResearch && core.IsResearchItem(item) {
+			continue
+		}
+		v, err := h.c.Views.ItemView(ctx, tx, item, false)
+		if err != nil {
+			return nil, err
+		}
+		if err := add(protocol.EventItemUpserted, protocol.ItemUpsertedData{Item: v}); err != nil {
+			return nil, err
+		}
+	}
+	if itemsChanged || !h.cacheValid {
+		counts, err := tx.CountGroups()
+		if err != nil {
+			return nil, err
+		}
+		if !includeResearch {
+			if counts, err = filteredCounts(tx); err != nil {
+				return nil, err
 			}
 		}
-		for _, s := range sortedSeqs(upserts) {
-			item, err := tx.Item(s)
-			if errors.Is(err, store.ErrNotFound) {
-				if err := add(protocol.EventItemRemoved, protocol.ItemRemovedData{ItemID: protocol.FormatItemID(s)}); err != nil {
-					return err
-				}
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			v, err := h.c.Views.ItemView(ctx, tx, item, false)
-			if err != nil {
-				return err
-			}
-			if err := add(protocol.EventItemUpserted, protocol.ItemUpsertedData{Item: v}); err != nil {
-				return err
+		if !h.cacheValid || counts != h.countsCache || !includeResearch {
+			if err := add(protocol.EventCountsChanged, protocol.CountsChangedData{Counts: counts}); err != nil {
+				return nil, err
 			}
 		}
-		if itemsChanged || !h.cacheValid {
-			counts, err := tx.CountGroups()
-			if err != nil {
-				return err
-			}
-			if !h.cacheValid || counts != h.countsCache {
-				if err := add(protocol.EventCountsChanged, protocol.CountsChangedData{Counts: counts}); err != nil {
-					return err
-				}
-			}
-			h.countsCache = counts
+		h.countsCache = counts
+	}
+	// ClientView 的 held_count、tracked_open_count 随事项变化（§6.4），online 随在线状态变化：
+	// 有事项或客户端变化时重算全部客户端，只发出与上次不同的视图。
+	if itemsChanged || clientsChanged || !h.cacheValid {
+		if err := h.clientDeltas(ctx, tx, ch, includeResearch, add); err != nil {
+			return nil, err
 		}
-		// ClientView 的 held_count、tracked_open_count 随事项变化（§6.4），online 随在线状态变化：
-		// 有事项或客户端变化时重算全部客户端，只发出与上次不同的视图。
-		if itemsChanged || clientsChanged || !h.cacheValid {
-			if err := h.clientDeltas(ctx, tx, ch, add); err != nil {
-				return err
-			}
+	}
+	for _, id := range sortedKeys(ch.Sources) {
+		if !includeResearch && id == protocol.SourceIDFolo {
+			continue
 		}
-		for _, id := range sortedKeys(ch.Sources) {
-			src, err := tx.Source(id)
-			if errors.Is(err, store.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			v, err := h.c.Views.SourceView(ctx, tx, src)
-			if err != nil {
-				return err
-			}
-			if err := add(protocol.EventSourceUpserted, protocol.SourceUpsertedData{Source: v}); err != nil {
-				return err
-			}
+		src, err := tx.Source(id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
 		}
-		if ch.Routes {
-			routes, err := tx.Routes()
-			if err != nil {
-				return err
-			}
-			if err := add(protocol.EventRoutesChanged, protocol.RoutesChangedData{Routes: protocol.List[protocol.Route](routes)}); err != nil {
-				return err
-			}
+		if err != nil {
+			return nil, err
 		}
-		if ch.Settings {
-			settings, err := core.EffectiveSettings(tx)
-			if err != nil {
-				return err
-			}
-			if err := add(protocol.EventSettingsChanged, protocol.SettingsChangedData{Settings: settings}); err != nil {
-				return err
-			}
+		v, err := h.c.Views.SourceView(ctx, tx, src)
+		if err != nil {
+			return nil, err
 		}
-		if ch.Service || ch.Settings {
-			sv, err := h.c.Views.ServiceView(ctx, tx)
-			if err != nil {
-				return err
-			}
-			if err := add(protocol.EventServiceChanged, protocol.ServiceChangedData{Service: sv}); err != nil {
-				return err
-			}
+		if err := add(protocol.EventSourceUpserted, protocol.SourceUpsertedData{Source: v}); err != nil {
+			return nil, err
 		}
-		for _, e := range ch.Log {
-			if err := add(protocol.EventLogAppended, protocol.LogAppendedData{Line: logLine(e)}); err != nil {
-				return err
-			}
+	}
+	if ch.Routes {
+		routes, err := tx.Routes()
+		if err != nil {
+			return nil, err
 		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
+		if err := add(protocol.EventRoutesChanged, protocol.RoutesChangedData{Routes: protocol.List[protocol.Route](routes)}); err != nil {
+			return nil, err
+		}
+	}
+	if ch.Settings {
+		settings, err := core.EffectiveSettings(tx)
+		if err != nil {
+			return nil, err
+		}
+		if err := add(protocol.EventSettingsChanged, protocol.SettingsChangedData{Settings: settings}); err != nil {
+			return nil, err
+		}
+	}
+	if ch.Service || ch.Settings {
+		sv, err := h.c.Views.ServiceView(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if err := add(protocol.EventServiceChanged, protocol.ServiceChangedData{Service: sv}); err != nil {
+			return nil, err
+		}
+	}
+	for _, e := range ch.Log {
+		if !includeResearch && e.Research {
+			continue
+		}
+		if err := add(protocol.EventLogAppended, protocol.LogAppendedData{Line: logLine(e)}); err != nil {
+			return nil, err
+		}
+	}
+	if includeResearch && ch.ResearchCandidates {
+		snapshot, err := h.c.Research.Snapshot(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if err := add(protocol.EventResearchChanged, snapshot); err != nil {
+			return nil, err
+		}
 	}
 	h.cacheValid = true
 	return evs, nil
@@ -383,13 +474,22 @@ func visibleClients(tx store.ReadTx) ([]*store.Client, error) {
 }
 
 // clientDeltas 发出与缓存不同的 client.upserted，以及从列表中消失的客户端的 client.removed（SPEC §6.6）。
-func (h *hub) clientDeltas(ctx context.Context, tx store.ReadTx, ch store.ChangeSet, add func(protocol.EventName, any) error) error {
+func (h *hub) clientDeltas(ctx context.Context, tx store.ReadTx, ch store.ChangeSet, includeResearch bool, add func(protocol.EventName, any) error) error {
 	clients, err := visibleClients(tx)
 	if err != nil {
 		return err
 	}
-	if h.clientCache == nil {
-		h.clientCache = map[string]string{}
+	cache := h.clientCache
+	if !includeResearch {
+		cache = h.clientCacheFiltered
+	}
+	if cache == nil {
+		cache = map[string]string{}
+		if includeResearch {
+			h.clientCache = cache
+		} else {
+			h.clientCacheFiltered = cache
+		}
 	}
 	seen := map[string]bool{}
 	sort.Slice(clients, func(i, j int) bool { return clients[i].ID < clients[j].ID })
@@ -398,7 +498,7 @@ func (h *hub) clientDeltas(ctx context.Context, tx store.ReadTx, ch store.Change
 			continue
 		}
 		seen[cl.ID] = true
-		v, err := h.c.Views.ClientView(ctx, tx, cl)
+		v, err := clientViewFor(ctx, h.c, tx, cl, includeResearch)
 		if err != nil {
 			return err
 		}
@@ -406,10 +506,10 @@ func (h *hub) clientDeltas(ctx context.Context, tx store.ReadTx, ch store.Change
 		if err != nil {
 			return err
 		}
-		if prev, ok := h.clientCache[cl.ID]; ok && prev == string(b) && h.cacheValid && !ch.Clients[cl.ID] {
+		if prev, ok := cache[cl.ID]; ok && prev == string(b) && h.cacheValid && !ch.Clients[cl.ID] {
 			continue
 		}
-		h.clientCache[cl.ID] = string(b)
+		cache[cl.ID] = string(b)
 		if err := add(protocol.EventClientUpserted, protocol.ClientUpsertedData{Client: v}); err != nil {
 			return err
 		}
@@ -420,18 +520,83 @@ func (h *hub) clientDeltas(ctx context.Context, tx store.ReadTx, ch store.Change
 			gone[id] = true
 		}
 	}
-	for id := range h.clientCache {
+	for id := range cache {
 		if !seen[id] {
 			gone[id] = true
 		}
 	}
 	for _, id := range sortedKeys(gone) {
-		delete(h.clientCache, id)
+		delete(cache, id)
 		if err := add(protocol.EventClientRemoved, protocol.ClientRemovedData{ClientID: id}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// clientViewFor 在未声明 research 的连接上重算持有与跟踪计数（AM-041）。
+func clientViewFor(ctx context.Context, c *core.Core, tx store.ReadTx, cl *store.Client, includeResearch bool) (protocol.ClientView, error) {
+	v, err := c.Views.ClientView(ctx, tx, cl)
+	if err != nil || includeResearch {
+		return v, err
+	}
+	v.HeldCount, v.TrackedOpenCount = 0, 0
+	held, err := tx.ListItems(store.ItemQuery{HolderClientID: cl.ID})
+	if err != nil {
+		return v, err
+	}
+	for _, item := range held {
+		if core.IsResearchItem(item) {
+			continue
+		}
+		switch core.EffectiveState(item) {
+		case protocol.StateInProgress, protocol.StateWaitingInput, protocol.StateAwaitingReview:
+			v.HeldCount++
+		}
+	}
+	tracked := true
+	exec, err := tx.ListItems(store.ItemQuery{ExecutorID: cl.ID, Tracked: &tracked})
+	if err != nil {
+		return v, err
+	}
+	for _, item := range exec {
+		if core.IsResearchItem(item) {
+			continue
+		}
+		switch core.EffectiveState(item) {
+		case protocol.StateInProgress, protocol.StateWaitingInput, protocol.StateAwaitingReview:
+			v.TrackedOpenCount++
+		}
+	}
+	return v, nil
+}
+
+func filteredCounts(tx store.ReadTx) (protocol.Counts, error) {
+	// 旧测试替身只实现 CountGroups，且没有研究事项；真实 v4 读事务实现 ResearchReader。
+	if _, ok := tx.(store.ResearchReader); !ok {
+		return tx.CountGroups()
+	}
+	items, err := tx.ListItems(store.ItemQuery{States: openItemStates})
+	if err != nil {
+		return protocol.Counts{}, err
+	}
+	var counts protocol.Counts
+	for _, item := range items {
+		if core.IsResearchItem(item) {
+			continue
+		}
+		switch protocol.GroupOf(item.State) {
+		case protocol.GroupNeed:
+			counts.Need++
+		case protocol.GroupPending:
+			counts.Pending++
+		case protocol.GroupRunning:
+			counts.Running++
+		case protocol.GroupLater:
+			counts.Later++
+		}
+	}
+	return counts, nil
 }
 
 func sortedSeqs(m map[int64]bool) []int64 {
@@ -462,10 +627,11 @@ func sortedKeys(ms ...map[string]bool) []string {
 
 // subscription 是一个 UI 订阅。快照发送完毕之前，增量缓冲在 buf 里（最多 bufMax 条，溢出即断开）。
 type subscription struct {
-	sink   EventSink
-	cancel context.CancelFunc
-	bufMax int
-	order  uint64
+	sink     EventSink
+	cancel   context.CancelFunc
+	bufMax   int
+	order    uint64
+	research bool
 
 	mu      sync.Mutex
 	live    bool
@@ -566,7 +732,7 @@ func (s *subscription) pushNotify(n protocol.Notify, seq int64) bool {
 
 // handleSubscribe 实现 subscribe（SPEC §6.6）。服务已回过成功信封；这里先登记订阅（之后的提交开始缓冲），
 // 再在一个只读事务里读出快照并按 §14.1 的预算分片发送，然后放行缓冲的增量，直到连接断开、缓冲溢出或被重置。
-func handleSubscribe(ctx context.Context, env *Env, _ *protocol.EmptyParams, sink EventSink) error {
+func handleSubscribe(ctx context.Context, env *Env, in *protocol.SubscribeParams, sink EventSink) error {
 	if err := needCore(env); err != nil {
 		return err
 	}
@@ -577,13 +743,14 @@ func handleSubscribe(ctx context.Context, env *Env, _ *protocol.EmptyParams, sin
 		bufMax = 1000
 	}
 	h := hubFor(env.Core)
-	sub := &subscription{sink: sink, cancel: cancel, bufMax: bufMax}
+	effective := protocol.IntersectFeatures(env.Principal.Features, in.Features)
+	sub := &subscription{sink: sink, cancel: cancel, bufMax: bufMax, research: slices.Contains(effective, protocol.FeatureResearch)}
 	if err := h.add(ctx, sub); err != nil {
 		return err
 	}
 	defer h.remove(sub)
 
-	snap, err := BuildSnapshot(ctx, env.Core, core.OutLineLimit(env.Config))
+	snap, err := BuildSnapshotForResearch(ctx, env.Core, core.OutLineLimit(env.Config), sub.research)
 	if err != nil {
 		return err
 	}
@@ -633,6 +800,11 @@ type Snapshot struct {
 // min(512 KiB, maxLine)；snapshot.meta 超过 maxLine 时从最旧的一条开始减少活动记录，仍放不下则返回错误
 // （§6.1 MUST NOT 发出超限的行）。maxLine 是服务端发出的单行上限（core.OutLineLimit）。
 func BuildSnapshot(ctx context.Context, c *core.Core, maxLine int) (*Snapshot, error) {
+	return BuildSnapshotForResearch(ctx, c, maxLine, true)
+}
+
+// BuildSnapshotForResearch 按连接能力过滤研究来源、事项、计数、客户端计数、活动记录和候选摘要（AM-041）。
+func BuildSnapshotForResearch(ctx context.Context, c *core.Core, maxLine int, includeResearch bool) (*Snapshot, error) {
 	var (
 		rev    int64
 		counts protocol.Counts
@@ -645,6 +817,11 @@ func BuildSnapshot(ctx context.Context, c *core.Core, maxLine int) (*Snapshot, e
 		if counts, err = tx.CountGroups(); err != nil {
 			return err
 		}
+		if !includeResearch {
+			if counts, err = filteredCounts(tx); err != nil {
+				return err
+			}
+		}
 		open, err := tx.ListItems(store.ItemQuery{States: openItemStates})
 		if err != nil {
 			return err
@@ -655,6 +832,10 @@ func BuildSnapshot(ctx context.Context, c *core.Core, maxLine int) (*Snapshot, e
 			return err
 		}
 		for _, it := range append(open, closed...) {
+			if !includeResearch && core.IsResearchItem(it) {
+				hubFor(c).researchPresent.Store(true)
+				continue
+			}
 			v, err := c.Views.ItemView(ctx, tx, it, false)
 			if err != nil {
 				return err
@@ -674,7 +855,7 @@ func BuildSnapshot(ctx context.Context, c *core.Core, maxLine int) (*Snapshot, e
 			if cl.State == protocol.ClientRemoved {
 				continue
 			}
-			v, err := c.Views.ClientView(ctx, tx, cl)
+			v, err := clientViewFor(ctx, c, tx, cl, includeResearch)
 			if err != nil {
 				return err
 			}
@@ -686,6 +867,9 @@ func BuildSnapshot(ctx context.Context, c *core.Core, maxLine int) (*Snapshot, e
 		}
 		meta.Sources = protocol.List[protocol.SourceView]{}
 		for _, s := range sources {
+			if !includeResearch && s.ID == protocol.SourceIDFolo {
+				continue
+			}
 			v, err := c.Views.SourceView(ctx, tx, s)
 			if err != nil {
 				return err
@@ -707,9 +891,30 @@ func BuildSnapshot(ctx context.Context, c *core.Core, maxLine int) (*Snapshot, e
 		if err != nil {
 			return err
 		}
+		if !includeResearch {
+			if rt, ok := tx.(store.ResearchReader); ok {
+				entries, err = rt.EventLogFiltered(protocol.SnapshotRecentLog, false)
+				if err != nil {
+					return err
+				}
+			}
+		}
 		meta.Log = protocol.List[protocol.LogLine]{}
 		for _, e := range entries {
+			if !includeResearch && e.Research {
+				continue
+			}
 			meta.Log = append(meta.Log, logLine(e))
+		}
+		if includeResearch {
+			snapshot, err := c.Research.Snapshot(ctx, tx)
+			if err != nil {
+				return err
+			}
+			meta.ResearchCandidates = snapshot
+			if snapshot.TotalCount > 0 {
+				hubFor(c).researchPresent.Store(true)
+			}
 		}
 		return nil
 	})
@@ -810,6 +1015,11 @@ func fitMeta(rev int64, meta protocol.SnapshotMetaData, maxLine int) (protocol.E
 			return ev, nil
 		}
 		if len(meta.Log) == 0 {
+			if meta.ResearchCandidates != nil && len(meta.ResearchCandidates.Candidates) > 0 {
+				meta.ResearchCandidates.Candidates = meta.ResearchCandidates.Candidates[1:]
+				meta.ResearchCandidates.Truncated = true
+				continue
+			}
 			return protocol.Event{}, ErrSnapshotTooLarge
 		}
 		// Keep the longest suffix that fits. Each dropped element also

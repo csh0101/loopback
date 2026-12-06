@@ -30,7 +30,7 @@ func CurrentAgent(tx store.ReadTx, p Principal) (Principal, error) {
 	if cl.Kind != protocol.ClientAgent || cl.State != protocol.ClientApproved || cl.CredentialGen != p.Client.CredentialGen {
 		return p, protocol.NewError(protocol.CodeUnauthenticated, "")
 	}
-	return Principal{Role: protocol.RoleAgent, Client: cl}, nil
+	return Principal{Role: protocol.RoleAgent, Client: cl, Features: p.Features}, nil
 }
 
 // errNoTask 是 NO_TASK_AVAILABLE（SPEC §5.8、§6.8）。
@@ -90,7 +90,7 @@ func (cl *claims) ClaimOnce(ctx context.Context, tx store.WriteTx, p Principal, 
 		return nil, "", protocol.NewError(protocol.CodeServicePaused, "")
 	}
 	if item == nil {
-		items, err := c.Eligibility.Order(ctx, tx, p.Client, 1)
+		items, err := OrderVisible(ctx, tx, c.Eligibility, p, p.Client, 1)
 		if err != nil {
 			return nil, "", err
 		}

@@ -59,6 +59,7 @@ type fakeServer struct {
 
 	mu       sync.Mutex
 	requests []fakeRequest
+	hellos   []fakeRequest
 	handler  func(protocol.Request) handlerResult
 }
 
@@ -107,6 +108,10 @@ func (s *fakeServer) serve(conn net.Conn) {
 		}
 		if req.Method != protocol.MethodHello {
 			s.record(fakeRequest{req: req, params: params})
+		} else {
+			s.mu.Lock()
+			s.hellos = append(s.hellos, fakeRequest{req: req, params: params})
+			s.mu.Unlock()
 		}
 
 		if req.Method == protocol.MethodHello {
@@ -181,6 +186,12 @@ func (s *fakeServer) captured() []fakeRequest {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]fakeRequest(nil), s.requests...)
+}
+
+func (s *fakeServer) capturedHellos() []fakeRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]fakeRequest(nil), s.hellos...)
 }
 
 func (s *fakeServer) reset() {
@@ -499,6 +510,31 @@ func TestReconnectChecksInstance(t *testing.T) {
 	tr.Close()
 	if err == nil || len(b.captured()) != 0 {
 		t.Fatalf("changed instance accepted: %v, %v", err, b.captured())
+	}
+}
+
+func TestAM041HelloDeclaresResearch(t *testing.T) {
+	server := newFakeServer(t, "inst_1")
+	tr, err := NewTransport(TransportOptions{SocketPath: server.socketPath, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := tr.InstanceID(ctx); err != nil {
+		t.Fatal(err)
+	}
+	hellos := server.capturedHellos()
+	if len(hellos) != 1 {
+		t.Fatalf("hello requests = %d", len(hellos))
+	}
+	var params protocol.HelloParams
+	if err := json.Unmarshal(hellos[0].req.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	if len(params.Client.Features) != 1 || params.Client.Features[0] != protocol.FeatureResearch {
+		t.Fatalf("hello features = %v", params.Client.Features)
 	}
 }
 

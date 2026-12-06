@@ -17,6 +17,7 @@ enum PopoverSheet: Equatable {
     case quickRecord
     case assign(ItemID)
     case replySource(ItemID)
+    case researchLaunch(String)
 }
 
 /// Confirmation dialogs, the topmost layer (SPEC §8.3, §5.7 「靠确认框把关」).

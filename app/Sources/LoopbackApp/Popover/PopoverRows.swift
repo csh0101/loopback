@@ -46,7 +46,7 @@ struct PopoverRow: Equatable, Identifiable {
     }
 
     enum QuickAction: Equatable {
-        case complete, snooze, answer, handle, assign, wake
+        case complete, snooze, answer, handle, assign, wake, launchResearch, ignore
 
         var label: String {
             switch self {
@@ -56,6 +56,8 @@ struct PopoverRow: Equatable, Identifiable {
             case .handle: "处理"
             case .assign: "指派"
             case .wake: "现在处理"
+            case .launchResearch: "发起研究"
+            case .ignore: "忽略"
             }
         }
     }
@@ -83,15 +85,26 @@ struct PopoverRow: Equatable, Identifiable {
 
 /// A group header plus its rows (SPEC §5.2, §11.2).
 struct PopoverSection: Equatable, Identifiable {
-    enum Kind: String, Equatable { case need, pending, running, later }
+    enum Kind: String, Equatable { case need, pending, running, later, research }
 
     let kind: Kind
     let rows: [PopoverRow]
     let collapsed: Bool
+    var totalCount: Int?
+    var truncated = false
+
+    init(kind: Kind, rows: [PopoverRow], collapsed: Bool, totalCount: Int? = nil, truncated: Bool = false) {
+        self.kind = kind
+        self.rows = rows
+        self.collapsed = collapsed
+        self.totalCount = totalCount
+        self.truncated = truncated
+    }
 
     var id: Kind { kind }
     var count: Int { rows.count }
-    var collapsible: Bool { kind == .later }
+    var displayCount: Int { totalCount ?? rows.count }
+    var collapsible: Bool { kind == .later || kind == .research }
     var visibleRows: [PopoverRow] { collapsed ? [] : rows }
 
     var title: String {
@@ -100,6 +113,7 @@ struct PopoverSection: Equatable, Identifiable {
         case .pending: "待领取"
         case .running: "进行中"
         case .later: "稍后处理"
+        case .research: "研究候选"
         }
     }
 
@@ -111,6 +125,7 @@ struct PopoverSection: Equatable, Identifiable {
         case .pending: return nil
         case .running: return "没有正在执行的任务"
         case .later: return "没有被搁置的事项"
+        case .research: return nil
         }
     }
 }
@@ -118,14 +133,31 @@ struct PopoverSection: Equatable, Identifiable {
 enum PopoverListBuilder {
     /// §11.2 content order; 「待领取」 is hidden when empty; 「稍后处理」 may be collapsed.
     static func sections(need: [ItemView], pending: [ItemView], running: [ItemView], later: [ItemView],
-                         context: PopoverContext, laterCollapsed: Bool) -> [PopoverSection] {
+                         context: PopoverContext, laterCollapsed: Bool,
+                         researchCandidates: [ResearchCandidateSummary] = [], researchCollapsed: Bool = true,
+                         researchTotalCount: Int = 0, researchTruncated: Bool = false,
+                         researchCandidateHasUpdate: (ResearchCandidateSummary) -> Bool = { _ in false }) -> [PopoverSection] {
         var result = [PopoverSection(kind: .need, rows: need.map { row($0, context: context) }, collapsed: false)]
         if !pending.isEmpty {
             result.append(PopoverSection(kind: .pending, rows: pending.map { row($0, context: context) }, collapsed: false))
         }
         result.append(PopoverSection(kind: .running, rows: running.map { row($0, context: context) }, collapsed: false))
+        if !researchCandidates.isEmpty {
+            result.append(PopoverSection(kind: .research, rows: researchCandidates.map { researchRow($0, context: context, hasUpdate: researchCandidateHasUpdate($0)) },
+                                         collapsed: researchCollapsed, totalCount: researchTotalCount, truncated: researchTruncated))
+        }
         result.append(PopoverSection(kind: .later, rows: later.map { row($0, context: context) }, collapsed: laterCollapsed))
         return result
+    }
+
+    /// AM-041: one research candidate card. Candidates are not items; only the two buttons create actions.
+    static func researchRow(_ candidate: ResearchCandidateSummary, context: PopoverContext, hasUpdate: Bool = false) -> PopoverRow {
+        let when = PopoverText.relative(candidate.lastAddedAt, now: context.now, calendar: context.calendar)
+        var parts = ["\(candidate.favoriteCount) 条 Folo 收藏"]
+        if candidate.duplicateCount > 0 { parts.append("已合并 \(candidate.duplicateCount) 个重复链接") }
+        if let when { parts.append("最近收藏 \(when)") }
+        return PopoverRow(id: candidate.id, title: candidate.title, leading: .hollow, status: hasUpdate ? "有更新" : nil, statusIsWarning: hasUpdate,
+                          detail: parts.joined(separator: " · "), quickActions: [.launchResearch, .ignore], clickExpands: false)
     }
 
     /// §11.3 row view model for one item.

@@ -157,7 +157,7 @@ func (u *undo) window() time.Duration {
 // Apply 实现 items.undo（SPEC §5.7、§18.9）：未知或过期的标记返回 UNDO_EXPIRED；
 // 事项动作先检查全部目标的 version，任一已有新变化返回 UNDO_CONFLICT 且什么都不改；
 // 否则恢复快照（含租约的恢复、作废成果的恢复）并以 reason=restored 唤醒原智能体，最后作废标记。
-func (u *undo) Apply(ctx context.Context, tx store.WriteTx, _ Principal, token string) error {
+func (u *undo) Apply(ctx context.Context, tx store.WriteTx, p Principal, token string) error {
 	rec, err := tx.Undo(token)
 	if errors.Is(err, store.ErrNotFound) {
 		return protocol.NewError(protocol.CodeUndoExpired, "")
@@ -192,6 +192,9 @@ func (u *undo) Apply(ctx context.Context, tx store.WriteTx, _ Principal, token s
 		}
 		if err != nil {
 			return err
+		}
+		if IsResearchItem(cur) && !p.HasFeature(protocol.FeatureResearch) {
+			return protocol.NewError(protocol.CodeNotFound, "")
 		}
 		if cur.Version != tgt.VersionAfter {
 			return protocol.NewError(protocol.CodeUndoConflict, "")

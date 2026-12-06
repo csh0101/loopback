@@ -104,7 +104,7 @@ public final class RPCChannel: @unchecked Sendable {
                         continuation.resume(throwing: error)
                     case .success(let data):
                         do {
-                            let response = try JSONDecoder().decode(ResponseEnvelope<R>.self, from: data)
+                            let response = try LoopbackDecoder.make().decode(ResponseEnvelope<R>.self, from: data)
                             continuation.resume(returning: try response.get())
                         } catch {
                             continuation.resume(throwing: error)
@@ -193,7 +193,7 @@ public final class RPCChannel: @unchecked Sendable {
     private func handleLine(_ line: Data) throws {
         let header: EnvelopeHeader
         do {
-            header = try JSONDecoder().decode(EnvelopeHeader.self, from: line)
+            header = try LoopbackDecoder.make().decode(EnvelopeHeader.self, from: line)
         } catch {
             throw RPCChannelError.malformedLine(String(decoding: line.prefix(200), as: UTF8.self))
         }
@@ -203,7 +203,7 @@ public final class RPCChannel: @unchecked Sendable {
         if header.event != nil {
             let envelope: EventEnvelope
             do {
-                envelope = try JSONDecoder().decode(EventEnvelope.self, from: line)
+                envelope = try LoopbackDecoder.make().decode(EventEnvelope.self, from: line)
             } catch {
                 throw RPCChannelError.malformedLine(String(decoding: line.prefix(200), as: UTF8.self))
             }

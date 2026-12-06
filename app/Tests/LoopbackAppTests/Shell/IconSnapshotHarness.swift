@@ -200,6 +200,7 @@ struct IconSnapshotHarness {
             let detail: String
             switch controller.connectorDetail {
             case .feishu: detail = "feishu"
+            case .folo: detail = "folo"
             case .cli(let sourceID, _): detail = "cli:\(sourceID)"
             case .agent(let id): detail = "agent:\(id)"
             case nil: detail = "gallery"

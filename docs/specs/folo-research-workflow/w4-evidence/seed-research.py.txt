@@ -1,0 +1,39 @@
+# Sanitized W4 synthetic seed script. Replace <W4_TMP> before reuse.
+# No real credentials or Folo content. Writes two candidates, one awaiting_review item,
+# two artifacts, submissions and timeline into the isolated v4 database.
+import sqlite3, json, hashlib, datetime, os
+w = '<W4_TMP>'
+now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+con = sqlite3.connect(w + '/data/loopback.db')
+cur = con.cursor()
+cli = 'cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0'
+rc1 = 'rc_01JDQ80GGGGGGGGGGGGGGGGGGG'
+rc2 = 'rc_01JDQ80HHHHHHHHHHHHHHHHHHH'
+cur.execute("INSERT INTO clients(id,kind,name,display_name,letter,state,token_hash,credential_gen,created_at,approved_at,last_seen_at,client_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (cli, 'agent', 'cindy', 'Cindy', 'C', 'approved', 'w4-not-a-real-token', 1, now, now, now, 'w4'))
+cur.execute("UPDATE sources SET status='ok',status_message='连接正常',last_event_at=?,config_json='{}' WHERE id='src_folo'", (now,))
+origin = {"source_id": "src_folo", "source_type": "folo", "channel_label": "Folo", "sender_label": None, "url": None, "ref": {"key": rc1}, "trust": "owner", "content_trust": "owner", "received_at": now}
+research = {"schema_version": 1, "question": "哪一种恢复策略更适合回环？", "decision": "选择下一轮实现采用的恢复策略", "skill": "deep-research-memo", "external_sources": True, "candidate_id": rc1, "sources": [{"key": "F1", "title": "比较异步任务队列的恢复策略", "url": "https://example.test/research/recovery", "author_label": "示例作者", "published_at": now, "favorited_at": now}, {"key": "F2", "title": "幂等键与重试边界示例", "url": None, "author_label": None, "published_at": None, "favorited_at": now}], "sources_omitted": 0}
+summary = '第 1 轮：合成研究备忘录。\n未验证项：无'
+cur.execute("INSERT INTO items(seq,kind,state,title,summary,origin_json,origin_source_id,ref_key,assignee_client_id,holder_client_id,executor_client_id,round,plan_json,progress_text,progress_at,progress_rev,tracked,created_at,updated_at,state_entered_at,group_entered_at,version,research_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (1, 'task', 'awaiting_review', 'W4 合成研究：恢复策略', summary, json.dumps(origin, ensure_ascii=False), 'src_folo', rc1, cli, cli, cli, 1, '[]', '已完成', now, 1, 0, now, now, now, now, 3, json.dumps(research, ensure_ascii=False)))
+artifact_hashes = {}
+for aid, name, uti in [('art_w4_memo', 'memo.md', 'net.daringfireball.markdown'), ('art_w4_citations', 'citations.json', 'public.json')]:
+    data = ('# W4 合成研究备忘录\n\n这是隔离验收用的合成文件，不含真实来源内容。\n\n未验证项：无\n' if aid.endswith('memo') else json.dumps([{"key": "F1", "kind": "folo", "title": "比较异步任务队列的恢复策略", "url": "https://example.test/research/recovery", "retrieved_at": now, "status": "read"}], ensure_ascii=False, indent=2) + '\n').encode()
+    artifact_dir = w + '/data/artifacts/task_001/r1'
+    os.makedirs(artifact_dir, exist_ok=True)
+    path = artifact_dir + '/' + aid + '-' + name
+    open(path, 'wb').write(data)
+    artifact_hashes[aid] = hashlib.sha256(data).hexdigest()
+    cur.execute("INSERT INTO artifacts(id,item_seq,round,claim_gen,uploader_client_id,name,size,sha256,uti,open_policy,stored_path,state,missing,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (aid, 1, 1, 0, cli, name, len(data), hashlib.sha256(data).hexdigest(), uti, 'preview', path, 'attached', 0, now))
+cur.execute("INSERT INTO submissions(item_seq,round,summary,artifact_ids_json,submitted_at,submitted_by) VALUES(?,?,?,?,?,?)", (1, 1, summary, json.dumps(['art_w4_memo', 'art_w4_citations']), now, cli))
+cursor = 6
+for seq, typ, text, data in [(1, 'item.created', '你从 2 条 Folo 收藏发起了研究', {"reason": "folo_research", "candidate_id": rc1, "favorites": 2, "duplicates": 0, "sources_used": 2, "sources_omitted": 0}), (2, 'item.assigned', '交给 Cindy', {"by": cli}), (3, 'task.submitted', '提交第 1 轮研究备忘录', {"round": 1, "artifacts": [{"id": "art_w4_memo", "sha256": artifact_hashes['art_w4_memo']}, {"id": "art_w4_citations", "sha256": artifact_hashes['art_w4_citations']}]})]:
+    cur.execute("INSERT INTO timeline(item_seq,seq,at,actor,type,text,data_json,cursor) VALUES(?,?,?,?,?,?,?,?)", (1, seq, now, 'user' if seq == 1 else 'agent:' + cli, typ, text, json.dumps(data, ensure_ascii=False), cursor)); cursor += 1
+cur.execute("INSERT INTO event_log(at,text,research) VALUES(?,?,1)", (now, 'task_001 已创建（Folo 研究）'))
+cur.execute("UPDATE meta SET value='2' WHERE key='next_item_seq'")
+cur.execute("UPDATE meta SET value=? WHERE key='event_cursor'", (str(cursor),))
+for cseq, cid, title, state, item_seq in [(1, rc1, '恢复策略研究', 'launched', 1), (2, rc2, '端侧模型记忆研究', 'new', None)]:
+    cur.execute("INSERT INTO research_candidates(seq,id,state,title,version,item_seq,duplicate_count,first_seen_at,last_added_at,ignored_at,launched_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", (cseq, cid, state, title, 3 if cseq == 1 else 2, item_seq, 0, now, now, None, now if state == 'launched' else None))
+    for i, (title, url) in enumerate([('比较异步任务队列的恢复策略', 'https://example.test/research/recovery'), ('幂等键与重试边界示例', None)], 1):
+        cur.execute("INSERT INTO folo_favorites(id,candidate_seq,ord,folo_ref,dedup_key,url,title,author_label,published_at,favorited_at,received_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", (f'fav_w4_{cseq}_{i}', cseq, i, f'folo_ref_w4_{cseq}_{i}', url or f'folo_ref_w4_{cseq}_{i}', url, title, '示例作者' if i == 1 else None, now, now, now))
+con.commit()
+print('seeded', w)

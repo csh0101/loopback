@@ -1,0 +1,78 @@
+=== RUN   TestI1_F8_Degraded
+=== RUN   TestI1_F8_Degraded/corrupt_db
+=== RUN   TestI1_F8_Degraded/db_too_new
+=== RUN   TestI1_F8_Degraded/db_unreadable
+=== RUN   TestI1_F8_Degraded/bad_config
+=== RUN   TestI1_F8_Degraded/ui_token_mode
+=== RUN   TestI1_F8_Degraded/ui_token_symlink
+=== RUN   TestI1_F8_Degraded/ui_token_directory
+--- PASS: TestI1_F8_Degraded (0.45s)
+    --- PASS: TestI1_F8_Degraded/corrupt_db (0.03s)
+    --- PASS: TestI1_F8_Degraded/db_too_new (0.14s)
+    --- PASS: TestI1_F8_Degraded/db_unreadable (0.13s)
+    --- PASS: TestI1_F8_Degraded/bad_config (0.03s)
+    --- PASS: TestI1_F8_Degraded/ui_token_mode (0.03s)
+    --- PASS: TestI1_F8_Degraded/ui_token_symlink (0.05s)
+    --- PASS: TestI1_F8_Degraded/ui_token_directory (0.05s)
+=== RUN   TestI1_AM003_DataDirUnavailable
+--- PASS: TestI1_AM003_DataDirUnavailable (0.04s)
+=== RUN   TestI1_AM003_DataDirNotCreatable
+--- PASS: TestI1_AM003_DataDirNotCreatable (0.03s)
+=== RUN   TestI1_AM003_DiagDirUnsafe
+--- PASS: TestI1_AM003_DiagDirUnsafe (0.03s)
+=== RUN   TestI1_AM003_TwoDaemonsDiag
+--- PASS: TestI1_AM003_TwoDaemonsDiag (0.07s)
+=== RUN   TestI1_AM003_FallbackDirUnsafe
+--- PASS: TestI1_AM003_FallbackDirUnsafe (0.05s)
+=== RUN   TestI1_NormalStartup
+--- PASS: TestI1_NormalStartup (0.03s)
+=== RUN   TestI1_CLIStatus
+--- PASS: TestI1_CLIStatus (0.03s)
+=== RUN   TestI1_D08_TwoDaemonsOneSurvives
+--- PASS: TestI1_D08_TwoDaemonsOneSurvives (0.05s)
+=== RUN   TestI1_F7_StaleSocketReplaced
+--- PASS: TestI1_F7_StaleSocketReplaced (0.03s)
+=== RUN   TestI1_F7_RegularFileKept
+--- PASS: TestI1_F7_RegularFileKept (0.03s)
+=== RUN   TestI1_SIGTERM_GracefulRestart
+--- PASS: TestI1_SIGTERM_GracefulRestart (0.05s)
+=== RUN   TestI1_F7_SharedExplicitSocket
+--- PASS: TestI1_F7_SharedExplicitSocket (0.08s)
+=== RUN   TestI1_Log_FileAndRedaction
+--- PASS: TestI1_Log_FileAndRedaction (0.05s)
+=== RUN   TestE2E06Notifications
+--- PASS: TestE2E06Notifications (0.16s)
+=== RUN   TestE2E07ExportClear
+--- PASS: TestE2E07ExportClear (0.26s)
+=== RUN   TestE2E08Restart
+--- PASS: TestE2E08Restart (1.14s)
+=== RUN   TestE2E10FeishuHistoryDeniedKeepsConnection
+--- PASS: TestE2E10FeishuHistoryDeniedKeepsConnection (3.10s)
+=== RUN   TestE2E09Plaintext
+--- PASS: TestE2E09Plaintext (0.26s)
+=== RUN   TestE2E09PlaintextTokenRule
+--- PASS: TestE2E09PlaintextTokenRule (0.00s)
+=== RUN   TestE2E11ResumeLeadingDash
+--- PASS: TestE2E11ResumeLeadingDash (0.10s)
+=== RUN   TestI2_NormalizeTextStripsBidiControl
+--- PASS: TestI2_NormalizeTextStripsBidiControl (0.00s)
+=== RUN   TestE2E10LegacyViews
+--- PASS: TestE2E10LegacyViews (0.10s)
+=== RUN   TestDispatchParameterContract
+--- PASS: TestDispatchParameterContract (0.00s)
+=== RUN   TestE2E01Registration
+--- PASS: TestE2E01Registration (0.07s)
+=== RUN   TestE2E02MinimalFlow
+--- PASS: TestE2E02MinimalFlow (0.14s)
+=== RUN   TestE2E03Rework
+--- PASS: TestE2E03Rework (0.07s)
+=== RUN   TestE2E04Undo
+--- PASS: TestE2E04Undo (0.10s)
+=== RUN   TestE2E05Source
+--- PASS: TestE2E05Source (0.10s)
+=== RUN   TestE2E10Bidi
+--- PASS: TestE2E10Bidi (0.05s)
+=== RUN   TestMinimalFlow
+--- PASS: TestMinimalFlow (0.06s)
+PASS
+ok  	github.com/csh0101/loopback/server/e2e	10.290s

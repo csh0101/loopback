@@ -1,0 +1,11 @@
+{
+  "schema": "loopback-w4-folo-readonly/1",
+  "configPresent": true,
+  "configMode": "0600",
+  "whoami": {"ok": false, "code": "UNKNOWN_ERROR", "message": "fetch failed"},
+  "collectionList": {"ok": false, "code": "UNKNOWN_ERROR", "message": "fetch failed", "request": "POST https://api.folo.is/entries"},
+  "officialCli": "npx --yes folocli@latest",
+  "officialSource": "https://github.com/RSSNext/Folo/apps/cli/skill.md",
+  "blocker": "TLS connection to api.folo.is is reset by the current host network; no collection content was read and no account state was changed",
+  "minimalNextStep": "From a network that can reach api.folo.is, run: npx --yes folocli@latest whoami --format json"
+}

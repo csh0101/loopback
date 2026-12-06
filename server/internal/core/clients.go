@@ -48,7 +48,7 @@ const (
 var ClientNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // ReservedClientNames 是保留名（SPEC §4.1.8），注册时返回 BAD_REQUEST(field=name)。
-var ReservedClientNames = []string{"manual", "feishu", "agent", "user", "system"}
+var ReservedClientNames = []string{"manual", "feishu", "agent", "user", "system", "folo"}
 
 // 时间线与活动记录文案（SPEC §5.3 T22、§9.6、§15）。
 const (

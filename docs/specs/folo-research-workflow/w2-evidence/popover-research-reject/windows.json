@@ -1,0 +1,48 @@
+{
+  "anchor" : {
+    "height" : 22,
+    "title" : "",
+    "width" : 40,
+    "windowNumber" : 48044,
+    "x" : 1252,
+    "y" : 40
+  },
+  "backdrop" : {
+    "height" : 804,
+    "title" : "",
+    "width" : 1432,
+    "windowNumber" : 48043,
+    "x" : 40,
+    "y" : 38
+  },
+  "pid" : 68999,
+  "popover" : {
+    "content" : {
+      "height" : 424,
+      "width" : 372,
+      "x" : 13,
+      "y" : 13
+    },
+    "height" : 450,
+    "title" : "",
+    "width" : 398,
+    "windowNumber" : 48045,
+    "x" : 1073,
+    "y" : 62
+  },
+  "scene" : "popover-research-reject",
+  "screen" : {
+    "height" : 982,
+    "scale" : 2,
+    "width" : 1512
+  },
+  "settings" : {
+    "height" : 548,
+    "title" : "连接器",
+    "width" : 760,
+    "windowNumber" : 48046,
+    "x" : 60,
+    "y" : 274
+  },
+  "target" : "popover"
+}

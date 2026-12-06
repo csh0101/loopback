@@ -45,6 +45,7 @@ public struct SnapshotMetaData: Codable, Sendable, Equatable {
     public var settings: Settings
     public var service: ServiceView
     public var log: [LogLine]
+    @Omittable public var researchCandidates: ResearchCandidatesSnapshot?
 
     public init(
         clients: [ClientView],
@@ -52,7 +53,8 @@ public struct SnapshotMetaData: Codable, Sendable, Equatable {
         routes: [Route],
         settings: Settings,
         service: ServiceView,
-        log: [LogLine]
+        log: [LogLine],
+        researchCandidates: ResearchCandidatesSnapshot? = nil
     ) {
         self.clients = clients
         self.sources = sources
@@ -60,6 +62,7 @@ public struct SnapshotMetaData: Codable, Sendable, Equatable {
         self.settings = settings
         self.service = service
         self.log = log
+        self.researchCandidates = researchCandidates
     }
 
     enum CodingKeys: String, CodingKey {
@@ -69,6 +72,7 @@ public struct SnapshotMetaData: Codable, Sendable, Equatable {
         case settings
         case service
         case log
+        case researchCandidates = "research_candidates"
     }
 }
 
@@ -269,6 +273,7 @@ public enum EventPayload: Sendable, Equatable {
     case logAppended(LogAppendedData)
     case countsChanged(CountsChangedData)
     case notify(NotifyData)
+    case researchChanged(ResearchChangedData)
     /// An event name this client does not know (forward compatibility); data kept verbatim.
     case unknown(event: String, data: JSONValue)
 
@@ -290,6 +295,7 @@ public enum EventPayload: Sendable, Equatable {
         case .logAppended: EventName.logAppended.rawValue
         case .countsChanged: EventName.countsChanged.rawValue
         case .notify: EventName.notify.rawValue
+        case .researchChanged: EventName.researchChanged.rawValue
         case .unknown(let event, _): event
         }
     }
@@ -312,6 +318,7 @@ public enum EventPayload: Sendable, Equatable {
         case .logAppended: .logAppended(try container.decode(LogAppendedData.self, forKey: key))
         case .countsChanged: .countsChanged(try container.decode(CountsChangedData.self, forKey: key))
         case .notify: .notify(try container.decode(NotifyData.self, forKey: key))
+        case .researchChanged: .researchChanged(try container.decode(ResearchChangedData.self, forKey: key))
         case nil: .unknown(event: event, data: try container.decode(JSONValue.self, forKey: key))
         }
     }
@@ -334,6 +341,7 @@ public enum EventPayload: Sendable, Equatable {
         case .logAppended(let data): try container.encode(data, forKey: key)
         case .countsChanged(let data): try container.encode(data, forKey: key)
         case .notify(let data): try container.encode(data, forKey: key)
+        case .researchChanged(let data): try container.encode(data, forKey: key)
         case .unknown(_, let data): try container.encode(data, forKey: key)
         }
     }

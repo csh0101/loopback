@@ -42,7 +42,7 @@ const (
 	exportCacheMax = 4
 	// ExportFormat、ExportVersion 是导出文件的格式标识（§13.4）。
 	ExportFormat  = "loopback-export"
-	ExportVersion = 2
+	ExportVersion = 3
 )
 
 // OutLineLimit 返回服务端发出的单行上限 min(rpc.max_line_bytes, 1 MiB)（SPEC §6.1、AM-006 P06-4）。
@@ -100,6 +100,15 @@ func ValidateArchiveParams(in *protocol.ItemsArchiveParams) error {
 // Archive 实现 items.archive（SPEC §6.5.4、§11.6）：已闭环事项按 (closed_at desc, seq desc) 分页。
 // 一页序列化后超出发出行上限时提前截断，并用 next 指向下一页（§6.1 MUST NOT 发出超限的行）。
 func (d *dataLife) Archive(ctx context.Context, tx store.ReadTx, in *protocol.ItemsArchiveParams) (*protocol.ItemsArchiveResult, error) {
+	return d.archive(ctx, tx, in, true)
+}
+
+// ArchiveWithResearch 在分页前按连接能力排除研究事项（AM-041）。
+func (d *dataLife) ArchiveWithResearch(ctx context.Context, tx store.ReadTx, in *protocol.ItemsArchiveParams, includeResearch bool) (*protocol.ItemsArchiveResult, error) {
+	return d.archive(ctx, tx, in, includeResearch)
+}
+
+func (d *dataLife) archive(ctx context.Context, tx store.ReadTx, in *protocol.ItemsArchiveParams, includeResearch bool) (*protocol.ItemsArchiveResult, error) {
 	if err := ValidateArchiveParams(in); err != nil {
 		return nil, err
 	}
@@ -107,7 +116,8 @@ func (d *dataLife) Archive(ctx context.Context, tx store.ReadTx, in *protocol.It
 	if in.Limit != nil {
 		limit = *in.Limit
 	}
-	q := store.ItemQuery{States: []protocol.State{protocol.StateDone}, OrderByClosedDesc: true, Limit: limit + 1, ArchiveBefore: in.Before}
+	q := store.ItemQuery{States: []protocol.State{protocol.StateDone}, OrderByClosedDesc: true, Limit: limit + 1, ArchiveBefore: in.Before,
+		ExcludeResearch: !includeResearch}
 	items, err := tx.ListItems(q)
 	if err != nil {
 		return nil, err
@@ -175,14 +185,51 @@ type ExportSource struct {
 
 // ExportDocument 是导出文件的完整结构（SPEC §13.4）。
 type ExportDocument struct {
-	Format     string                        `json:"format"`
-	Version    int                           `json:"version"`
-	ExportedAt protocol.Time                 `json:"exported_at"`
-	Items      protocol.List[ExportItem]     `json:"items"`
-	Clients    protocol.List[ExportClient]   `json:"clients"`
-	Sources    protocol.List[ExportSource]   `json:"sources"`
-	Routes     protocol.List[protocol.Route] `json:"routes"`
-	Settings   protocol.Settings             `json:"settings"`
+	Format             string                        `json:"format"`
+	Version            int                           `json:"version"`
+	ExportedAt         protocol.Time                 `json:"exported_at"`
+	Items              protocol.List[ExportItem]     `json:"items"`
+	Clients            protocol.List[ExportClient]   `json:"clients"`
+	Sources            protocol.List[ExportSource]   `json:"sources"`
+	Routes             protocol.List[protocol.Route] `json:"routes"`
+	Settings           protocol.Settings             `json:"settings"`
+	ResearchCandidates ExportResearchData            `json:"research_candidates"`
+}
+
+// ExportResearchFavorite 是导出中的收藏（AM-041）。不包含正文、摘要、封面或原始响应。
+type ExportResearchFavorite struct {
+	ID          string         `json:"id"`
+	Ord         int            `json:"ord"`
+	FoloRef     string         `json:"folo_ref"`
+	DedupKey    string         `json:"dedup_key"`
+	URL         *string        `json:"url"`
+	Title       string         `json:"title"`
+	AuthorLabel *string        `json:"author_label"`
+	PublishedAt *protocol.Time `json:"published_at"`
+	FavoritedAt protocol.Time  `json:"favorited_at"`
+	ReceivedAt  protocol.Time  `json:"received_at"`
+}
+
+// ExportResearchCandidate 是导出中的候选组，状态包含 new、ignored、launched（AM-041）。
+type ExportResearchCandidate struct {
+	ID             string                       `json:"id"`
+	State          store.ResearchCandidateState `json:"state"`
+	Title          string                       `json:"title"`
+	Version        int64                        `json:"version"`
+	ItemID         *string                      `json:"item_id"`
+	DuplicateCount int                          `json:"duplicate_count"`
+	FirstSeenAt    protocol.Time                `json:"first_seen_at"`
+	LastAddedAt    protocol.Time                `json:"last_added_at"`
+	IgnoredAt      *protocol.Time               `json:"ignored_at"`
+	LaunchedAt     *protocol.Time               `json:"launched_at"`
+	Favorites      []ExportResearchFavorite     `json:"favorites"`
+}
+
+// ExportResearchData 是导出中的研究数据与同步游标（AM-041）。
+type ExportResearchData struct {
+	Candidates []ExportResearchCandidate `json:"candidates"`
+	Cursor     string                    `json:"cursor"`
+	SyncedAt   *protocol.Time            `json:"synced_at"`
 }
 
 // exportSecretKey 报告来源 config 的键是否不得导出（§13.4：不含 token、密钥、配对码）。
@@ -287,7 +334,59 @@ func BuildExport(ctx context.Context, c *Core, tx store.ReadTx) (*ExportDocument
 	if doc.Settings, err = EffectiveSettings(tx); err != nil {
 		return nil, err
 	}
+	if doc.ResearchCandidates, err = buildResearchExport(tx); err != nil {
+		return nil, err
+	}
 	return doc, nil
+}
+
+func buildResearchExport(tx store.ReadTx) (ExportResearchData, error) {
+	out := ExportResearchData{Candidates: []ExportResearchCandidate{}}
+	out.Cursor, _, _ = tx.Meta(store.ResearchMetaCursor)
+	if synced, ok, _ := tx.Meta(store.ResearchMetaSyncedAt); ok {
+		if t, err := time.Parse(time.RFC3339Nano, synced); err == nil {
+			out.SyncedAt = protocol.TimePtr(t)
+		}
+	}
+	rt, ok := tx.(store.ResearchReader)
+	if !ok {
+		return out, nil
+	}
+	candidates, err := rt.ListResearchCandidates(store.ResearchCandidateQuery{})
+	if err != nil {
+		return out, err
+	}
+	for _, candidate := range candidates {
+		favorites, err := rt.ListResearchFavorites(candidate.Seq)
+		if err != nil {
+			return out, err
+		}
+		exported := ExportResearchCandidate{ID: candidate.ID, State: candidate.State, Title: candidate.Title, Version: candidate.Version,
+			DuplicateCount: candidate.DuplicateCount, FirstSeenAt: protocol.NewTime(candidate.FirstSeenAt),
+			LastAddedAt: protocol.NewTime(candidate.LastAddedAt), Favorites: []ExportResearchFavorite{}}
+		if candidate.IgnoredAt != nil {
+			exported.IgnoredAt = protocol.TimePtr(*candidate.IgnoredAt)
+		}
+		if candidate.LaunchedAt != nil {
+			exported.LaunchedAt = protocol.TimePtr(*candidate.LaunchedAt)
+		}
+		if candidate.ItemSeq != nil {
+			id := protocol.FormatItemID(*candidate.ItemSeq)
+			exported.ItemID = &id
+		}
+		for _, favorite := range favorites {
+			var published *protocol.Time
+			if favorite.PublishedAt != nil {
+				published = protocol.TimePtr(*favorite.PublishedAt)
+			}
+			exported.Favorites = append(exported.Favorites, ExportResearchFavorite{ID: favorite.ID, Ord: favorite.Ord,
+				FoloRef: favorite.FoloRef, DedupKey: favorite.DedupKey, URL: favorite.URL, Title: favorite.Title,
+				AuthorLabel: favorite.AuthorLabel, PublishedAt: published,
+				FavoritedAt: protocol.NewTime(favorite.FavoritedAt), ReceivedAt: protocol.NewTime(favorite.ReceivedAt)})
+		}
+		out.Candidates = append(out.Candidates, exported)
+	}
+	return out, nil
 }
 
 func exportExchange(e store.Exchange) protocol.Exchange {

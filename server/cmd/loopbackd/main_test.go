@@ -205,6 +205,37 @@ func TestFeishuBaseURLFrom(t *testing.T) {
 	}
 }
 
+func TestFoloBaseURLFrom(t *testing.T) {
+	env := func(diag, url string) func(string) string {
+		return func(k string) string {
+			switch k {
+			case EnvDiagDir:
+				return diag
+			case EnvFoloBaseURL:
+				return url
+			}
+			return ""
+		}
+	}
+	for _, c := range []struct {
+		diag, url, want string
+	}{
+		{"", "http://127.0.0.1:1/", ""},
+		{"/x/diag", "", ""},
+		{"/x/diag", " http://127.0.0.1:1/ ", "http://127.0.0.1:1"},
+		{"/x/diag", "https://example.invalid/", "https://example.invalid"},
+		{"/x/diag", "ftp://127.0.0.1/", ""},
+		{"/x/diag", "127.0.0.1:1", ""},
+	} {
+		if got := foloBaseURLFrom(env(c.diag, c.url)); got != c.want {
+			t.Fatalf("foloBaseURLFrom(diag=%q url=%q) = %q, want %q", c.diag, c.url, got, c.want)
+		}
+	}
+	if got := foloBaseURLFrom(nil); got != "" {
+		t.Fatalf("nil getenv: %q", got)
+	}
+}
+
 func TestReasons(t *testing.T) {
 	db, bk := "/d/loopback.db", "/d/backups"
 	for _, tc := range []struct {

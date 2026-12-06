@@ -193,13 +193,25 @@ func (data *TimelineData) UnmarshalJSON(raw []byte) error {
 	}
 	for key, v := range fields {
 		switch key {
-		case TimelineDataBy, TimelineDataReason:
+		case TimelineDataBy, TimelineDataReason, TimelineDataCandidateID:
 			if _, ok := v.(string); !ok {
 				return BadRequest(key, "需要字符串")
 			}
 		case TimelineDataRound:
 			if _, ok := v.(json.Number); !ok {
 				return BadRequest(key, "需要数字")
+			}
+		case TimelineDataFavorites, TimelineDataDuplicates, TimelineDataSourcesUsed, TimelineDataSourcesOmitted:
+			n, ok := v.(json.Number)
+			if !ok {
+				return BadRequest(key, "需要非负整数")
+			}
+			if value, err := n.Int64(); err != nil || value < 0 {
+				return BadRequest(key, "需要非负整数")
+			}
+		case TimelineDataArtifacts:
+			if err := validateTimelineArtifacts(v); err != nil {
+				return BadRequest(key, err.Error())
 			}
 		case TimelineDataOption:
 			option, ok := v.(string)
@@ -209,6 +221,27 @@ func (data *TimelineData) UnmarshalJSON(raw []byte) error {
 		}
 	}
 	*data = TimelineData(fields)
+	return nil
+}
+
+// validateTimelineArtifacts 校验 AM-041 的 item.accepted.data.artifacts：数组元素必须含字符串 id 与 sha256。
+func validateTimelineArtifacts(v any) error {
+	items, ok := v.([]any)
+	if !ok {
+		return errors.New("需要数组")
+	}
+	for _, item := range items {
+		obj, ok := item.(map[string]any)
+		if !ok {
+			return errors.New("成果记录需要对象")
+		}
+		if _, ok := obj["id"].(string); !ok {
+			return errors.New("成果 id 需要字符串")
+		}
+		if _, ok := obj["sha256"].(string); !ok {
+			return errors.New("成果 sha256 需要字符串")
+		}
+	}
 	return nil
 }
 

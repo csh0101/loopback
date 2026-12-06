@@ -1,0 +1,6 @@
+{
+  "schema": "loopback-w4-save-panel/1",
+  "saveCopy": {"status": "NOT_RUN", "panelCreated": true, "panelTitle": "存储", "panelOwner": "Open and Save Panel Service", "blocker": "WindowServer rejected foreground HID activation; background input refused because the panel AX surface was unresolved", "fileWritten": false},
+  "exportCitations": {"status": "NOT_RUN", "panelCreated": true, "panelTitle": "存储", "panelOwner": "Open and Save Panel Service", "blocker": "same host foreground activation restriction", "fileWritten": false},
+  "note": "Both panels were opened from the isolated production App. No file was saved or exported and no claim of success is made."
+}

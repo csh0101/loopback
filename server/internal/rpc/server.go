@@ -133,7 +133,8 @@ type connState struct {
 
 	oversized atomic.Bool
 
-	limitKey string // 当前计入 perClient 的键（§17.8）
+	features []string // AM-041：本连接 hello 声明与服务能力的交集，不跨连接继承
+	limitKey string   // 当前计入 perClient 的键（§17.8）
 }
 
 // Serve 实现 Server（SPEC §6.1）：接受连接直到 ctx 结束或 Shutdown；返回前关闭全部连接。
@@ -412,6 +413,11 @@ func (cs *connState) handle(line []byte) bool {
 	if err != nil {
 		return fail(ToProtocolError(err), err)
 	}
+	if info.Name == protocol.MethodHello {
+		hello := params.(*protocol.HelloParams)
+		cs.features = protocol.IntersectFeatures(hello.Client.Features, serverFeatures())
+	}
+	p.Features = cs.features
 	if p.Client != nil && s.opts.Core != nil && s.opts.Core.Presence != nil {
 		s.opts.Core.Presence.Touch(p.Client.ID) // §18.2 touch_presence
 	}

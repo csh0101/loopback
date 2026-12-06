@@ -116,6 +116,14 @@ final class SettingsController {
                                 now: now, calendar: calendar)
     }
 
+    var foloSource: SourceView? {
+        snapshot.sources[sourceIDFolo] ?? snapshot.sources.values.first { $0.type == .folo }
+    }
+
+    var foloCard: SettingsFoloCard {
+        SettingsFoloCard(source: foloSource, now: now, calendar: calendar)
+    }
+
     var cliDetail: SettingsCLISourceDetail? {
         guard case .cli(let sourceID, let clientID)? = connectorDetail, let source = snapshot.sources[sourceID],
               source.sourceStatus != .removed else { return nil }
@@ -370,6 +378,17 @@ final class SettingsController {
             if case .success = await send(.feishuPause, params, as: MutationResult.self, key: "feishu.pause") {
                 feishuResult = nil
                 toasts.show(paused ? "已暂停飞书同步" : "已恢复飞书同步")
+            }
+        }
+    }
+
+    @discardableResult
+    func toggleFoloPaused() -> Task<Void, Never> {
+        let paused = !foloCard.paused
+        let params = FoloPauseParams(requestID: runner.newRequestID(), paused: paused)
+        return Task { [self] in
+            if case .success = await send(.foloPause, params, as: MutationResult.self, key: "folo.pause") {
+                toasts.show(paused ? "已暂停 Folo 同步" : "已恢复 Folo 同步")
             }
         }
     }

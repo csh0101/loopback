@@ -106,6 +106,11 @@ type Static struct {
 	UndoWindowMS                  int    // undo.window_ms
 	FeishuBackfillMaxHours        int    // feishu.backfill_max_hours
 	FeishuBackfillMaxPerChat      int    // feishu.backfill_max_per_chat
+	FoloSyncIntervalSeconds       int    // folo.sync_interval_seconds
+	FoloRequestTimeoutSeconds     int    // folo.request_timeout_seconds
+	FoloSyncPageSize              int    // folo.sync_page_size
+	FoloMaxSyncPages              int    // folo.max_sync_pages
+	ResearchMaxSourcesPerTask     int    // research.max_sources_per_task
 	RatePerClientRPS              int    // rate.per_client_rps
 	RateBurst                     int    // rate.burst
 	ClockTickSeconds              int    // clock.tick_seconds
@@ -132,6 +137,11 @@ func Defaults() Static {
 		UndoWindowMS:                  8000,
 		FeishuBackfillMaxHours:        24,
 		FeishuBackfillMaxPerChat:      200,
+		FoloSyncIntervalSeconds:       900,
+		FoloRequestTimeoutSeconds:     15,
+		FoloSyncPageSize:              100,
+		FoloMaxSyncPages:              10,
+		ResearchMaxSourcesPerTask:     20,
 		RatePerClientRPS:              20,
 		RateBurst:                     40,
 		ClockTickSeconds:              5,

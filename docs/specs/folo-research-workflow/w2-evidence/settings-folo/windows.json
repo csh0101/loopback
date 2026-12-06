@@ -1,0 +1,48 @@
+{
+  "anchor" : {
+    "height" : 22,
+    "title" : "",
+    "width" : 40,
+    "windowNumber" : 48049,
+    "x" : 1252,
+    "y" : 40
+  },
+  "backdrop" : {
+    "height" : 804,
+    "title" : "",
+    "width" : 1432,
+    "windowNumber" : 48048,
+    "x" : 40,
+    "y" : 38
+  },
+  "pid" : 69118,
+  "popover" : {
+    "content" : {
+      "height" : 424,
+      "width" : 372,
+      "x" : 13,
+      "y" : 13
+    },
+    "height" : 450,
+    "title" : "",
+    "width" : 398,
+    "windowNumber" : 48050,
+    "x" : 1073,
+    "y" : 62
+  },
+  "scene" : "settings-folo",
+  "screen" : {
+    "height" : 982,
+    "scale" : 2,
+    "width" : 1512
+  },
+  "settings" : {
+    "height" : 548,
+    "title" : "连接器",
+    "width" : 760,
+    "windowNumber" : 48051,
+    "x" : 60,
+    "y" : 274
+  },
+  "target" : "settings"
+}

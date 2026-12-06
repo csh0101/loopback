@@ -158,7 +158,7 @@ var Methods = []MethodInfo{
 	m[ItemsPushParams, ItemsPushResult](MethodItemsPush, RoleSource, true, true),
 	m[SourcesReportParams, MutationResult](MethodSourcesReport, RoleSource, true, true),
 	// §6.5.4 UI
-	blocking(m[EmptyParams, SubscribeResult](MethodSubscribe, RoleUI, false, false)),
+	blocking(m[SubscribeParams, SubscribeResult](MethodSubscribe, RoleUI, false, false)),
 	m[NotifyAckParams, MutationResult](MethodNotifyAck, RoleUI, true, true),
 	m[ItemsGetParams, ItemsGetResult](MethodItemsGet, RoleUI, false, false),
 	m[ItemsArchiveParams, ItemsArchiveResult](MethodItemsArchive, RoleUI, false, false),
@@ -198,6 +198,11 @@ var Methods = []MethodInfo{
 	m[DataClearParams, MutationResult](MethodDataClear, RoleUI, true, true),
 	m[DebugTestItemParams, DebugTestItemResult](MethodDebugTestItem, RoleUI, false, false),
 	m[LogTailParams, LogTailResult](MethodLogTail, RoleUI, false, false),
+	// Folo 研究流程（AM-041）：只读候选与三个 UI 幂等变更；handler 在 W1 接入。
+	m[ResearchListParams, ResearchListResult](MethodResearchList, RoleUI, false, false),
+	m[ResearchLaunchParams, ResearchLaunchResult](MethodResearchLaunch, RoleUI, true, true),
+	m[ResearchIgnoreParams, MutationResult](MethodResearchIgnore, RoleUI, true, true),
+	m[FoloPauseParams, MutationResult](MethodFoloPause, RoleUI, true, true),
 }
 
 var methodIndex = func() map[Method]*MethodInfo {
@@ -249,8 +254,9 @@ type CodeResult struct {
 
 // HelloClient 是 hello 的 client 参数（SPEC §6.5.5）。kind 取值：`app`、`cli`（P00 选择，见变更申请）。
 type HelloClient struct {
-	Kind    string `json:"kind"`
-	Version string `json:"version"`
+	Kind     string       `json:"kind"`
+	Version  string       `json:"version"`
+	Features List[string] `json:"features,omitempty"`
 }
 
 // HelloParams 是 hello 的参数（SPEC §6.5.5）。
@@ -276,7 +282,8 @@ type HelloResult struct {
 	ServerVersion string        `json:"server_version"`
 	Protocol      ProtocolRange `json:"protocol"`
 	Service       HelloService  `json:"service"`
-	InstanceID    *string       `json:"instance_id"` // 降级模式下为 null（AM-005）
+	InstanceID    *string       `json:"instance_id"`        // 降级模式下为 null（AM-005）
+	Features      List[string]  `json:"features,omitempty"` // AM-041：服务端已实现的能力；旧服务缺省
 }
 
 // StatusParams 是 status 的参数（SPEC §6.5.5）。

@@ -865,7 +865,7 @@ func TestConn_Subscribe(t *testing.T) {
 	RegisterCommon(reg)
 	release := make(chan struct{})
 	overflowed := make(chan error, 1)
-	RegisterStream(reg, protocol.MethodSubscribe, func(ctx context.Context, _ *Env, _ *protocol.EmptyParams, sink EventSink) error {
+	RegisterStream(reg, protocol.MethodSubscribe, func(ctx context.Context, _ *Env, _ *protocol.SubscribeParams, sink EventSink) error {
 		for i := int64(1); i <= 3; i++ {
 			ev, _ := protocol.NewEvent(protocol.EventName("snapshot.end"), i, map[string]int64{"rev": i})
 			if err := sink.Send(ev); err != nil {
@@ -1025,7 +1025,7 @@ func TestP01_OversizedLineDuringBlockingCall(t *testing.T) {
 		return &protocol.TasksWaitResult{Reason: protocol.WaitTimeout}, nil
 	})
 	streamDone := make(chan struct{})
-	RegisterStream(reg, protocol.MethodSubscribe, func(ctx context.Context, _ *Env, _ *protocol.EmptyParams, _ EventSink) error {
+	RegisterStream(reg, protocol.MethodSubscribe, func(ctx context.Context, _ *Env, _ *protocol.SubscribeParams, _ EventSink) error {
 		<-ctx.Done()
 		close(streamDone)
 		return nil

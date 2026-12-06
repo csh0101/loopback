@@ -18,6 +18,8 @@ public final class LoopbackModel {
     public private(set) var isStale: Bool = true
     /// `server_version` from `hello` (§6.5.5).
     public private(set) var serverVersion: String?
+    /// `hello.result.features` (AM-041): the service's implemented capabilities.
+    public private(set) var serverFeatures: [String] = []
     /// The last failure, for the banner's detail line (§11.2, §16).
     public private(set) var lastErrorMessage: String?
     /// Notifications pushed by `notify` events (§12.4); the App shows them and calls
@@ -62,6 +64,10 @@ public final class LoopbackModel {
         serverVersion = version
     }
 
+    public func noteServerFeatures(_ features: [String]) {
+        serverFeatures = features
+    }
+
     public func noteError(_ message: String?) {
         lastErrorMessage = message
     }
@@ -84,6 +90,10 @@ public final class LoopbackModel {
     public var service: ServiceView? { snapshot.service }
     public var log: [LogLine] { snapshot.log }
     public var rev: Int { snapshot.rev }
+    public var researchCandidates: [ResearchCandidateSummary] { snapshot.researchCandidates }
+    public var researchTotalCount: Int { snapshot.researchTotalCount }
+    public var researchTruncated: Bool { snapshot.researchTruncated }
+    public var researchEnabled: Bool { serverFeatures.contains(featureResearch) }
 
     public var need: [ItemView] { snapshot.need }
     public var pending: [ItemView] { snapshot.pending }

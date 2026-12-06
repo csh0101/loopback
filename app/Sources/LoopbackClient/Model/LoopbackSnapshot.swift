@@ -13,6 +13,10 @@ public struct LoopbackSnapshot: Sendable, Equatable {
     public private(set) var settings: Settings
     public private(set) var service: ServiceView?
     public private(set) var log: [LogLine]
+    /// AM-041: new-only candidate summaries from `snapshot.meta` / `research.changed`.
+    public private(set) var researchCandidates: [ResearchCandidateSummary]
+    public private(set) var researchTotalCount: Int
+    public private(set) var researchTruncated: Bool
 
     /// The most recently applied delta `seq`; diagnostic only. Deltas are never dropped because of it:
     /// several events of one transaction share a `seq` (AM-002, §6.6).
@@ -27,7 +31,10 @@ public struct LoopbackSnapshot: Sendable, Equatable {
         routes: [],
         settings: [:],
         service: nil,
-        log: []
+        log: [],
+        researchCandidates: [],
+        researchTotalCount: 0,
+        researchTruncated: false
     )
 
     public init(
@@ -39,7 +46,10 @@ public struct LoopbackSnapshot: Sendable, Equatable {
         routes: [Route],
         settings: Settings,
         service: ServiceView?,
-        log: [LogLine]
+        log: [LogLine],
+        researchCandidates: [ResearchCandidateSummary] = [],
+        researchTotalCount: Int = 0,
+        researchTruncated: Bool = false
     ) {
         self.rev = rev
         self.counts = counts
@@ -50,6 +60,9 @@ public struct LoopbackSnapshot: Sendable, Equatable {
         self.settings = settings
         self.service = service
         self.log = log
+        self.researchCandidates = researchCandidates
+        self.researchTotalCount = researchTotalCount
+        self.researchTruncated = researchTruncated
         self.lastAppliedSeq = rev
     }
 
@@ -64,7 +77,10 @@ public struct LoopbackSnapshot: Sendable, Equatable {
             routes: meta.routes,
             settings: meta.settings,
             service: meta.service,
-            log: meta.log
+            log: meta.log,
+            researchCandidates: meta.researchCandidates?.candidates ?? [],
+            researchTotalCount: meta.researchCandidates?.totalCount ?? 0,
+            researchTruncated: meta.researchCandidates?.truncated ?? false
         )
     }
 
@@ -118,6 +134,10 @@ public struct LoopbackSnapshot: Sendable, Equatable {
         case .notify:
             // Notifications are surfaced by the App layer; the read model keeps no copy (§12.4).
             break
+        case .researchChanged(let data):
+            researchCandidates = data.candidates
+            researchTotalCount = data.totalCount
+            researchTruncated = data.truncated
         case .snapshotBegin, .snapshotItems, .snapshotMeta, .snapshotEnd, .unknown:
             return .ignored
         }

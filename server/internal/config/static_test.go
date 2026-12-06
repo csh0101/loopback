@@ -61,6 +61,11 @@ func TestS14_1_DefaultsWithoutFile(t *testing.T) {
 		UndoWindowMS:                  8000,
 		FeishuBackfillMaxHours:        24,
 		FeishuBackfillMaxPerChat:      200,
+		FoloSyncIntervalSeconds:       900,
+		FoloRequestTimeoutSeconds:     15,
+		FoloSyncPageSize:              100,
+		FoloMaxSyncPages:              10,
+		ResearchMaxSourcesPerTask:     20,
 		RatePerClientRPS:              20,
 		RateBurst:                     40,
 		ClockTickSeconds:              5,
@@ -147,6 +152,13 @@ window_ms = 60000
 [feishu]
 backfill_max_hours = 0
 backfill_max_per_chat = 1000
+[folo]
+sync_interval_seconds = 60
+request_timeout_seconds = 5
+sync_page_size = 1
+max_sync_pages = 1
+[research]
+max_sources_per_task = 1
 [rate]
 per_client_rps = 1
 burst = 1
@@ -164,6 +176,7 @@ wake_catchup_seconds = 30
 		AgentOfflineAfterSeconds: 30, ClientsPendingTTLHours: 720, ArtifactsMaxFileBytes: 1,
 		ArtifactsMaxFilesPerSubmit: 100, ArtifactsMaxTotalBytesSubmit: 1, ArtifactsMaxPendingBytesPerCl: 1,
 		ArtifactsChunkBytes: 786432, UndoWindowMS: 60000, FeishuBackfillMaxHours: 0, FeishuBackfillMaxPerChat: 1000,
+		FoloSyncIntervalSeconds: 60, FoloRequestTimeoutSeconds: 5, FoloSyncPageSize: 1, FoloMaxSyncPages: 1, ResearchMaxSourcesPerTask: 1,
 		RatePerClientRPS: 1, RateBurst: 1, ClockTickSeconds: 30, ClockWakeCatchupSeconds: 30}
 	if st != want {
 		t.Fatalf("全部静态键：got %+v want %+v", st, want)
@@ -216,6 +229,12 @@ func TestS14_1_InvalidKeys(t *testing.T) {
 		{"backfill_hours_neg", "[feishu]\nbackfill_max_hours = -1", nil, "feishu.backfill_max_hours"},
 		{"backfill_hours_big", "[feishu]\nbackfill_max_hours = 169", nil, "feishu.backfill_max_hours"},
 		{"backfill_chat_big", "[feishu]\nbackfill_max_per_chat = 1001", nil, "feishu.backfill_max_per_chat"},
+		{"folo_interval_small", "[folo]\nsync_interval_seconds = 59", nil, "folo.sync_interval_seconds"},
+		{"folo_interval_big", "[folo]\nsync_interval_seconds = 86401", nil, "folo.sync_interval_seconds"},
+		{"folo_timeout_small", "[folo]\nrequest_timeout_seconds = 4", nil, "folo.request_timeout_seconds"},
+		{"folo_page_size_zero", "[folo]\nsync_page_size = 0", nil, "folo.sync_page_size"},
+		{"folo_pages_big", "[folo]\nmax_sync_pages = 101", nil, "folo.max_sync_pages"},
+		{"research_sources_big", "[research]\nmax_sources_per_task = 201", nil, "research.max_sources_per_task"},
 		{"rps_zero", "[rate]\nper_client_rps = 0", nil, "rate.per_client_rps"},
 		{"burst_zero", "[rate]\nburst = 0", nil, "rate.burst"},
 		{"tick_zero", "[clock]\ntick_seconds = 0", nil, "clock.tick_seconds"},

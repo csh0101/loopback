@@ -25,6 +25,18 @@ type Pusher interface {
 	PushNotify(n protocol.Notify, seq int64) bool
 }
 
+// ResearchPusher 是按研究意图路由的扩展（AM-041）。research=true 时只投给最近声明 research 的 UI 订阅；
+// 没有合格目标时返回 false，意图不得被标记为 pushed。
+type ResearchPusher interface {
+	PushNotifyFor(n protocol.Notify, seq int64, research bool) bool
+}
+
+// SummaryTargeter 报告普通通知与研究通知当前是否指向同一个 UI 订阅。
+// 用于在生成汇总时就合并两类意图，而不是在投递时再拆成两条（AM-041）。
+type SummaryTargeter interface {
+	SameTarget() bool
+}
+
 // Policy 是通知策略。实现 core.Notifier 与 core.CommitListener。
 type Policy struct {
 	core *core.Core
@@ -64,7 +76,7 @@ func (p *Policy) OnCommit(c store.Commit) { p.enqueue(c) }
 
 // Ack 实现 notify.ack：意图状态改为 acked（§12.4）。
 func (p *Policy) Ack(ctx context.Context, tx store.WriteTx, ids []string) error {
-	return p.ack(ctx, tx, ids)
+	return p.ack(ctx, tx, ids, true)
 }
 
 // OnUIConnect 在 UI 订阅建立后调用：汇总离开期间的 pending/超时 pushed 意图（§12.4）。

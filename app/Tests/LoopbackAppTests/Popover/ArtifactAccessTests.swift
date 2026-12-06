@@ -299,6 +299,105 @@ struct ArtifactAccessTests {
         #expect(c.timeline("task_900").count == 2)
     }
 
+    @Test("AM-041 副本与引用导出为 0600，保留 quarantine，结构正确且解析失败不降级")
+    func researchExportFiles() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("loopback-research-export-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = dir.appendingPathComponent("memo.md")
+        let copy = dir.appendingPathComponent("memo-copy.md")
+        try "# 合成备忘录".write(to: source, atomically: true, encoding: .utf8)
+        try writeQuarantine(Data("0083;6831a1b0;Loopback;000000000000".utf8), to: source)
+        try ArtifactFileActions.copy(source, to: copy)
+        #expect(try FileManager.default.attributesOfItem(atPath: copy.path)[.posixPermissions] as? Int == 0o600)
+        #expect(readQuarantine(from: copy) == Data("0083;6831a1b0;Loopback;000000000000".utf8))
+
+        let exported = dir.appendingPathComponent("citations.json")
+        try ArtifactFileActions.write(Data("[]".utf8), to: exported)
+        #expect(try FileManager.default.attributesOfItem(atPath: exported.path)[.posixPermissions] as? Int == 0o600)
+        let brief = ResearchBriefView(schemaVersion: 1, question: "哪条路线？", decision: "决定方向",
+                                      skill: researchSkillDeepMemo, externalSources: true, candidateID: "rc_1",
+                                      sources: [ResearchSourceView(key: "F1", title: "合成来源", favoritedAt: F.now)], sourcesOmitted: 0)
+        let citations = Data(#"[{"key":"F1","kind":"folo","status":"read"}]"#.utf8)
+        let output = try ResearchCitationsExport.make(itemID: "task_030", brief: brief, round: 2, citationsData: citations, exportedAt: F.now)
+        #expect(output.defaultName == "回环-引用-task_030-r2.json")
+        #expect(output.citationsPresent)
+        let document = try #require(try JSONSerialization.jsonObject(with: output.data) as? [String: Any])
+        #expect(document["format"] as? String == "loopback-citations-export")
+        #expect(document["version"] as? Int == 1)
+        #expect(document["item_id"] as? String == "task_030" && document["round"] as? Int == 2)
+        #expect((document["sources"] as? [[String: Any]])?.first?["key"] as? String == "F1")
+        #expect(document["citations_file_present"] as? Bool == true)
+        let sourcesOnly = try ResearchCitationsExport.make(itemID: "task_030", brief: brief, round: 2, citationsData: nil, exportedAt: F.now)
+        #expect(!sourcesOnly.citationsPresent)
+        #expect(throws: ResearchCitationsExport.Failure.self) {
+            _ = try ResearchCitationsExport.make(itemID: "task_030", brief: brief, round: 2,
+                                                 citationsData: Data(#"{"not":"an array"}"#.utf8), exportedAt: F.now)
+        }
+    }
+
+    @Test("AM-041 引用清单存在但解析失败：提示、不写导出、不改事项版本")
+    func invalidCitationsDoesNotExport() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("invalid-citations-\(UUID().uuidString).json")
+        try Data(#"{"not":"an array"}"#.utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let citations = F.file("art_c", name: "citations.json")
+        var item = F.item(id: "task_030", state: .awaitingReview, submissions: [F.submission(1, files: [citations])], version: 7)
+        item.research = ResearchBriefView(schemaVersion: 1, question: "哪条路线？", decision: "决定方向",
+                                          skill: researchSkillDeepMemo, externalSources: true, candidateID: "rc_1",
+                                          sources: [], sourcesOmitted: 0)
+        let c = controller([item])
+        await sender.set(paths: ["art_c": ItemsArtifactPathResult(path: file.path, openPolicy: .preview)])
+        system.readable = [file.path]
+        c.perform(.openArtifacts, on: item.id)
+        _ = await settled(c, "art_c")
+        c.exportCitations(itemID: item.id, submission: item.submissions[0])
+        #expect(c.toasts.current?.text == "引用清单文件无法解析，未导出")
+        #expect(c.knownItem(item.id)?.version == 7)
+        #expect(await methods() == [.itemsArtifactPath])
+    }
+
+    @Test("AM-041 轮次切换：旧轮只读，当前轮可验收，已验收轮有明确标记")
+    func researchRoundPresentation() {
+        var item = F.item(id: "task_031", state: .awaitingReview, round: 2,
+                          submissions: [F.submission(2), F.submission(1)])
+        let old = ArtifactsSheet.presentation(item: item, submissions: item.submissions, selectedRound: 1)
+        #expect(old.submission?.round == 1 && old.readOnly && !old.reviewing && !old.acceptedLatest)
+        #expect(ArtifactsSheet.roundNote(F.submission(1), item: item) == nil)
+        let current = ArtifactsSheet.presentation(item: item, submissions: item.submissions, selectedRound: nil)
+        #expect(current.submission?.round == 2 && !current.readOnly && current.reviewing && !current.acceptedLatest)
+        item.state = .done; item.closeReason = .accepted
+        let accepted = ArtifactsSheet.presentation(item: item, submissions: item.submissions, selectedRound: 2)
+        #expect(accepted.acceptedLatest && accepted.readOnly == false && !accepted.reviewing)
+        let older = ArtifactsSheet.presentation(item: item, submissions: item.submissions, selectedRound: 1)
+        #expect(older.readOnly && !older.acceptedLatest && !older.reviewing)
+    }
+
+    @Test("AM-041 切换轮次重新解析该轮文件，旧轮只读且不改事项")
+    func researchRoundSwitchResolvesPaths() async throws {
+        let r1 = F.file("art_r1", name: "memo-r1.md", uti: "net.daringfireball.markdown", round: 1)
+        let r2 = F.file("art_r2", name: "memo-r2.md", uti: "net.daringfireball.markdown", round: 2)
+        let item = F.item(id: "task_rounds", state: .awaitingReview, round: 2,
+                          submissions: [F.submission(2, files: [r2]), F.submission(1, files: [r1])], version: 5)
+        let c = controller([item])
+        await sender.set(paths: ["art_r1": ItemsArtifactPathResult(path: "/synthetic/r1.md", openPolicy: .preview),
+                                 "art_r2": ItemsArtifactPathResult(path: "/synthetic/r2.md", openPolicy: .preview)])
+        system.readable = ["/synthetic/r1.md", "/synthetic/r2.md"]
+        c.perform(.openArtifacts, on: item.id)
+        _ = await settled(c, "art_r2")
+        #expect(c.artifactAccess["art_r2"] != nil)
+        #expect(c.artifactAccess["art_r1"] == nil)
+        c.selectSubmissionRound(1)
+        await c.resolveArtifacts(of: item.submissions[1])
+        _ = await settled(c, "art_r1")
+        #expect(c.artifactAccess["art_r1"] != nil)
+        #expect(c.artifactAccess["art_r2"] == nil)
+        let presentation = ArtifactsSheet.presentation(item: c.knownItem(item.id), submissions: item.submissions, selectedRound: 1)
+        #expect(presentation.readOnly && !presentation.reviewing && !presentation.acceptedLatest)
+        #expect(c.knownItem(item.id)?.version == 5)
+        #expect(await methods() == [.itemsArtifactPath, .itemsArtifactPath])
+    }
+
     // MARK: - Rounds (最近 3 轮)
 
     @Test("多轮：面板显示最新一轮（新的在前）；返工中说明这是上一轮的成果；优先选中可预览的文件")
@@ -386,4 +485,22 @@ private final class RecordingSystem: PopoverPreferenceStore, ResumeSystem, Artif
     func requiresReveal(_ file: URL) -> Bool { revealRequired.contains(file.path) }
     func openWithDefaultApp(_ file: URL) { opened.append(file) }
     func revealInFinder(_ file: URL) { revealed.append(file) }
+}
+
+private func writeQuarantine(_ data: Data, to url: URL) throws {
+    let result = data.withUnsafeBytes { buffer in
+        setxattr(url.path, "com.apple.quarantine", buffer.baseAddress, data.count, 0, 0)
+    }
+    guard result >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+}
+
+private func readQuarantine(from url: URL) -> Data? {
+    let length = getxattr(url.path, "com.apple.quarantine", nil, 0, 0, 0)
+    guard length > 0 else { return nil }
+    var data = Data(count: length)
+    let read = data.withUnsafeMutableBytes { buffer in
+        getxattr(url.path, "com.apple.quarantine", buffer.baseAddress, length, 0, 0)
+    }
+    guard read == length else { return nil }
+    return data
 }

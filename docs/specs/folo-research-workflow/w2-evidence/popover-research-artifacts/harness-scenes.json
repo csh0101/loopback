@@ -1,0 +1,36 @@
+{
+  "commit" : "7ee9449-dirty-w2",
+  "finishedAt" : "2026-12-06T07:39:13Z",
+  "harness" : "ResearchArtifactSnapshotHarness",
+  "scenes" : [
+    {
+      "action" : "task_030 + perform(.openArtifacts)",
+      "artifactAccess" : {
+        "art_research_citations" : "unavailable(\"成果文件缺失\")",
+        "art_research_memo" : "unavailable(\"成果文件缺失\")"
+      },
+      "commit" : "7ee9449-dirty-w2",
+      "content" : {
+        "file" : "popover-research-artifacts.popover.png",
+        "height" : 848,
+        "width" : 744
+      },
+      "fixture" : "research",
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "quickLook" : "NOT_RUN",
+      "quickLookReason" : "Quick Look terminates the Swift Testing process on this host; reproduced on the HEAD baseline",
+      "scene" : "popover-research-artifacts",
+      "selectedSubmissionRound" : null,
+      "source" : "app",
+      "spec" : "AM-041 §7.4–7.7 成果验收与只读历史",
+      "status" : "captured"
+    }
+  ],
+  "schema" : "loopback-ui-harness\/scenes\/1",
+  "source" : "app"
+}

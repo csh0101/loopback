@@ -466,3 +466,112 @@
 |---|---|---|
 | 同名多会话的默认工作流与 CR-2 合同 | 保留现有“同名 Agent + 每任务租约”模型，不引入独立 Worker 身份或 Agent pool；提交后可直接 `tasks next`，领取后先工作，等回答/验收用短超时并可切换，每任务独立保存 `TASK=`、`LEASE=`、`CURSOR=` | 修订 §8.1 的 description 与 §8.2 新增 2b；同步两份 Skill。只改 Skill 合同与文案，不改协议、数据库、UI 路由或服务端逻辑。 |
 | 结果未知的恢复边界 | 采用 Lead 汇总的保守恢复规则 | `mine`/`held_by_me` 只有 `client_id` 粒度，不能证明会话归属；只能按当前会话自己的领取记录、任务编号和会话信息恢复，无法确定就不 `takeover`，交由用户释放或明确处理。明确不采用“2 分钟内 + `progress_rev=0` + 无计划”作为充分接管条件，不加入启发式恢复。 |
+
+## 主控记录（AM-041〔暂名〕，2026-12-06，Folo 研究流程 W0 冻结）
+
+依据：`docs/specs/folo-research-workflow/SPEC.md` §3.2、§4、§7.3、§8、§9.6、§13、§16.2–16.3。本条只冻结 W0 的线上类型、Go 接口、错误顺序、v4 空壳和合成合同样例；不表示 W1–W4 已实现，也不改变真实 Folo API、凭据与上游更新/删除语义仍为 `OPEN` 的事实。
+
+### AM-041.1 协议增量
+
+协议仍为 v1，只增不改。方法总数从 60 增至 64，错误码集合不变。
+
+| 接口 | 冻结签名与约束 |
+|---|---|
+| `hello` | 参数 `client.features?: string[]`，结果 `features?: string[]`；旧请求和旧服务响应都可以缺省 |
+| `subscribe` | 参数从 `{}` 改为可选 `{features?: string[]}`；缺省或空数组都表示未声明 |
+| `research.list` | `{}` → `{candidates: ResearchCandidateSummary[], total_count, truncated}`；`{candidate_id}` → `{candidate: ResearchCandidateDetail, total_count, truncated}`，两种结果必须恰取其一 |
+| `research.launch` | `{request_id, candidate_id, expected_version, question, decision, assign_to:{kind:"agent",client_id}, skill, external_sources?, acknowledge_source_limit?}` → `{item_id, cursor}`；UI、变更、幂等，不受暂停领取约束 |
+| `research.ignore` | `{request_id, candidate_id, expected_version}` → `{cursor}`；UI、变更、幂等 |
+| `folo.pause` | `{request_id, paused:boolean}` → `{cursor}`；UI、变更、幂等，不扩展 `sources.pause/remove` |
+| `research.changed` | `{candidates: ResearchCandidateSummary[], total_count, truncated}`，只带摘要并整表替换；不新增 `snapshot.research`，快照仍是四步 |
+| `snapshot.meta` | 新增可选 `research_candidates?: ResearchCandidatesSnapshot`；只在声明能力的订阅连接出现 |
+| 视图 | `ItemView.research?`、`TaskView.research?`；`SourceType`/`SourceViewType` 增 `folo`；`untrusted_fields` 增 `research.sources`；固定来源 `src_folo` |
+| 时间线 | 只在 `data` 增键：`item.created` 的 `candidate_id/favorites/duplicates/sources_used/sources_omitted`，`item.accepted` 的 `round/artifacts[{id,sha256}]`；不新增 `TimelineType` |
+
+视图字段严格按 SPEC §4.2–4.3：`ResearchSourceView{key,title,url,author_label,published_at,favorited_at}`；摘要为 `{id,title,version,favorite_count,duplicate_count,first_seen_at,last_added_at}`；详情平铺摘要并增加 `favorites`、`sources_omitted`；简报固定 `schema_version=1`。`favorite_count` 是组内去重收藏数，`favorites` 只投影最早 `research.max_sources_per_task` 条，`sources_omitted=favorite_count-favorites.length`。
+
+### AM-041.2 能力协商与过滤合同
+
+- 连接有效能力为 `hello.client.features ∩ hello.result.features`，订阅再与 `subscribe.features` 求交；任一缺失即未声明，不得跨连接补齐。`core.Principal.Features` 是这条连接的投影，`protocol.IntersectFeatures` 是去重且保持声明顺序的纯函数。
+- W0 只提供字段、纯交集函数和合同测试；`connState`、服务端 hello 结果、CLI hello 声明和下列过滤均在 W1 接线，App 的运行时声明在 W2 接线。
+- 未声明 `research` 的 UI 连接：过滤 `src_folo`、研究事项的快照/事件/归档/计数、`items.get` 与全部 UI 动作、`status.sources`、候选摘要与 `research.changed`；研究通知和来源通知不选它为推送目标，未投递意图不 `pushed`、不启动 60 秒确认，研究意图的 ack 为 no-op。
+- 免打扰、digest、离开期间汇总先路由再按目标连接合并；同一合格连接仍一条，研究数量与标题只计入声明连接，不同目标可以各一条。研究部分无合格连接时留待下次。
+- `snapshot.meta.log`、`log.appended`、`log.tail` 都按内部 `event_log.research=1` 过滤，limit 在过滤后计算，可见条数可少于 limit；全局 500 条不按可见性分类保留，`LogLine` 线上结构不变。
+- 未声明 `research` 的 Agent/source 连接：`tasks.list` 不列研究事项；claim/next/wait 跳过；get/release/plan/progress/update/ask/submit 与 artifacts 对研究事项或其上传均 `NOT_FOUND`。旧连接不能靠保存的 ID 继续读写；已持有研究事项时由同身份新 CLI 或用户 UI 释放，不自动收租约。
+- `research.*`、`folo.*`：匿名沿现有优先级 `UNAUTHENTICATED`；已认证但未声明能力为 `METHOD_NOT_FOUND`；声明后非 UI 身份为 `FORBIDDEN`。
+- 客户端未知枚举值的宽松解码仅为纵深防御，不替代服务端过滤。`data.export` v3 对旧 App 的明确失败仍是已知限制，W0 不改导出版本。
+
+### AM-041.3 错误优先级
+
+`research.launch` 在既有第 1–6 级之后执行：候选查找 `NOT_FOUND` → 超来源上限且未确认 `BAD_REQUEST(field=acknowledge_source_limit, reason=source_limit)` → `INVALID_STATE`（`details.state`，launched 另带 `item_id`）→ `VERSION_CONFLICT` → Agent `NOT_ELIGIBLE` → 原子写入。来源上限检查位于状态和版本之前，但不得早于候选不存在。`research.ignore` 没有来源上限分支，其余顺序相同。
+
+研究提交只对 `research_json` 非空的事项追加：先检查 `summary` 的「未验证项：」行，缺失 `BAD_REQUEST(field=summary, reason=unverified_line_missing)` 且不挂接成果；再挂接成果并调用 `ResearchArtifactValidator`。失败为 `ARTIFACT_INVALID`，`details.reason` 闭集为：`memo_missing`、`memo_multiple`、`citations_missing`、`citations_unreadable`、`citations_too_large`、`citations_invalid_json`、`citations_schema`、`citations_item_mismatch`、`citations_round_mismatch`、`citations_bad_entry`、`citations_key_duplicate`、`citations_unknown_f_key`、`citations_external_forbidden`。失败事务整体回滚。
+
+### AM-041.4 Go 接口与事务归属
+
+```go
+// internal/sources
+ type RawFavorite struct { FoloRef, Title, AuthorLabel, URL string; PublishedAt, FavoritedAt *time.Time }
+ type FetchResult struct { Favorites []RawFavorite; NextCursor string; HasMore bool }
+ type CandidateSource interface {
+     Adapter
+     Fetch(ctx context.Context, cursor string, limit int) (FetchResult, error)
+ }
+
+// internal/core
+ type ResearchSubmission struct { ItemID protocol.Id; Round int; Brief protocol.ResearchBriefView; Artifacts []*store.Artifact }
+ type ResearchArtifactValidator interface {
+     Validate(ctx context.Context, tx store.WriteTx, in ResearchSubmission) error
+ }
+ // Transitions 增加（W0 为 not implemented 骨架）
+ LaunchResearch(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.ResearchLaunchParams) (*store.Item, error)
+ IgnoreResearch(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.ResearchIgnoreParams) error
+```
+
+`CandidateSource.Fetch` 的空游标表示从头拉取，超时只由 core 派生的 `ctx` 控制；适配器只解码和映射，不规范化、去重、聚合、写库或回写 Folo。校验器不读 Markdown 正文、不验证事实、不抓取 URL。
+
+`internal/store` 新增独立的 `ResearchReader`、`ResearchReadTx`、`ResearchWriteTx`，现有 `ReadTx/WriteTx` 方法集不变，W1 的实际事务通过类型断言提供扩展。扩展包含候选/收藏的查、列、写，按 `folo_ref`/`dedup_key` 查找，候选计数，`EventLogFiltered(limit, includeResearch)`，`AppendResearchEventLog(at,text)`，非托管 Meta 删除及 `ClearResearchData`。`ChangeSet.ResearchCandidates` 供 W1 生成摘要事件；`EventLogEntry.Research` 仅为内部标记。
+
+### AM-041.5 迁移 v4 空壳
+
+`SchemaVersion=4`。v4 只执行 SPEC §8.4 的 DDL：两张 STRICT 表及索引、`items.research_json`、`event_log.research INTEGER NOT NULL DEFAULT 0`。旧行的简报保持 NULL、活动标记保持 0；迁移前仍生成 v3 一致备份，旧二进制遇 v4 拒绝写入。
+
+W0 **没有**把 `research_json` 接入现有事项 SQL，没有实现候选 SQL、`ClearResearchData`、`AppendResearchEventLog`、`EnsureBuiltin(src_folo)`、导出 v3 或 `data.clear` 清单。这些属于 W1，完成前不得把 v4 空壳用于生产数据迁移。普通事项、租约、恢复、通知和清除行为保持原样。
+
+### AM-041.6 归属、金样例与退出门
+
+- `PACKAGES.json` 的 P00 owns 已登记新增协议/骨架/测试与合成样例路径；`rpc/dispatch.go Owners` 为四个方法登记 `handlers_research.go` 的 W1 归属，W0 不创建可调用的研究 handler。
+- 金样例新增 `ResearchSourceView`、摘要、详情、简报、快照/事件数据、研究 `ItemView/TaskView/Origin/SourceView/TimelineEvent`、四个方法及 `hello@research`、`subscribe@research`、`research.changed`；既有 `snapshot.meta.json` 和 `enums.json` 只做兼容增补。Go 与 Swift 都必须解析并重新序列化。
+- 假事件源合同样例位于 `server/testdata/sources/folo/`，只含 `example.test` 合成数据；`TestAM041SyntheticFoloFetchContract` 只校验解码、字段映射和接口签名，不代表适配器或真实连接已实现。
+- W0 退出门：AM 与 SPEC §4/§8 逐条对齐；`scripts/check.sh` 通过；金样例双端一致；合成合同样例经 Lead 评审。实际结果记录在 `docs/specs/folo-research-workflow/W0-REVIEW.md`，未执行的检查不得写为通过。
+- W1 只有在用户确认后才开工；W1 仍须完成存储事务、候选域、过滤、mock 适配器、校验器实现及其对抗式评审。W0 不开始这些工作，不 push、merge 或发 PR，默认保留未提交改动。
+
+### AM-041.7 W1 实施记录（2026-12-06）
+
+W1 已按 F1 → F2 → F3 完成：
+
+- F1：事项简报、候选/收藏事务、研究活动标记、清除清单和导出 v3 已接入；普通事项与撤销恢复保持兼容。
+- F2：收藏规范化/去重/聚合、同步游标与暂停、`research.list/launch/ignore`、`ResearchArtifactValidator`、研究提交校验、验收时间线、连接能力过滤、通知路由与汇总、CLI hello/研究输出均已实现。
+- F3：仅合成 mock 适配器与接线；五个静态键、`EnsureBuiltin(src_folo)`、同步状态/退避、`folo.pause`、`status` 与快照来源已接入。真实 Folo API、凭据和上游语义仍为 `OPEN`。
+- 分层适配：`CandidateSource`、`RawFavorite`、`FetchResult` 与候选状态/错误分类移到无内部依赖的 `protocol` 合同层，`internal/sources` 保留原类型别名；`core` 不再直接依赖 `sources`，`scripts/layering.sh` 通过。
+- 验证：W1 定向 `-race` 测试和 `scripts/check.sh` 全部通过；完整日志为 `/tmp/loopback-w1-check.log`。独立反方评审首轮提出 W1-01/02/03，修订后复核全部关闭；实际评审者为已有 Orca Worker「独立反方评审」，模型 `pi / deepseek-flash`。
+- 已知限制：生产 App UI 接线留到 W2；旧 App 读取导出 v3 的失败仍是明确限制；真实 RA/RI、真实成果预览和遗留并发故障注入未执行。W2 技术准入已满足，但尚未开始 W2，等待用户确认。
+
+### AM-041.8 W2 实施记录（2026-12-06）
+
+W2 已完成 F4（App Popover 与客户端）和 F5（设置与连接器）的生产接线，未进入 W3：
+
+- F4：候选折叠分组与真实计数、候选卡更新标记、发起 Sheet（版本冻结、冲突重绘、超限确认、执行配置折叠与无 Agent 恢复）、研究问题/决策/时间线、成果来源区与最近 3 轮、旧轮只读、保存副本、导出引用、结构化打回、上下键序列与 VoiceOver 标签均已接入。
+- F5：Folo 卡片、最近同步、`folo.pause`、旧服务能力门禁、导出 v2/v3 校验已接入。真实凭据与测试连接明确保持不可用，不使用真实数据。
+- 客户端：hello 与 subscribe 都声明 `research`；默认 `JSONDecoder` 保留闭集校验，App 的 `RPCChannel` 显式启用宽松解码保留未知枚举原值，仅作纵深防御，不替代服务端按连接过滤。
+- 验证：完整 `swift test` 208 项通过；`scripts/check.sh` 输出 `check: all passed`。反方评审（已有 Orca Worker「独立反方评审」，`pi / deepseek-flash`）的 2 条重要问题与 8 条建议均已修订或记录；详见 `docs/specs/folo-research-workflow/W2-REVIEW.md`。
+- 证据与限制：八组合成场景截图在 `docs/specs/folo-research-workflow/w2-evidence/`，commit 标为 `7ee9449-dirty-w2`。Quick Look 实际渲染因当前主机的测试进程提前退出而为 NOT_RUN，HEAD 基线可复现；RA/RI、真实成果预览、真实保存面板交互和遗留并发故障注入未执行，留给 W4 或独立任务。
+- 所有改动保持未提交；未 push、merge 或创建 PR。W3 需用户再次明确确认后才开始。
+
+### AM-041.9 W3 文档同步与 W4 隔离验收（2026-12-07）
+
+- W3：`design/current/changes/AM-041.md` 四节、两份 Skill 的「研究任务」一节、根 SPEC §8.2 第 10 项与 CR-2 十项要求已同步；`IMPLEMENTATION.md` 补齐实现选择、v4 升级/回滚说明和 CR-F-1～8 记录。设计静态校验 64 项通过，bundle 69 项通过，C-07 通过。
+- `folo` 保留名已补齐：agent/source 注册均返回 `BAD_REQUEST(field=name)`，由 `TestAM041FoloReservedClientName` 与既有保留名表驱动回归覆盖。
+- W4 隔离验收：生产 App 在隔离库上实际渲染 Quick Look 合成 Markdown 正文；`TestAM041W4RollbackRestoresV3` 验证 v3→v4 备份、旧二进制拒绝 v4、恢复 v3 后研究表消失而旧事项保留；完整 e2e、Swift 209 项和 `scripts/check.sh` 全部通过。
+- NOT_RUN：保存副本/导出引用的系统面板确认（面板已创建，但宿主拒绝前台激活，未写文件）、真实 Folo API/鉴权/分页限流/上游语义（本机 `api.folo.is` TLS 被重置）、RI-R1～R3、真实设备验收、遗留并发故障注入。
+- 详细逐项状态与证据见 `docs/specs/folo-research-workflow/W4-REVIEW.md` 与 `docs/specs/folo-research-workflow/w4-evidence/`。所有改动保持未提交，未 push/merge/PR。

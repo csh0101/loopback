@@ -139,7 +139,22 @@ enum AccessibilityLabelCatalog {
               marker: "strokeBorder(palette.accent"),
         .init("control.buttonTrait", .toolbar, .popover, prototype: "—", spec: "—", app: "PopoverControl 按钮特征与标签",
               marker: ".accessibilityAddTraits(.isButton)"),
-        // P20：屏幕提示条浮层（原型 .toast-host 为 role="status" aria-live="polite"）
+        // AM-041：研究候选、发起、结构化打回与成果轮次
+        .init("research.candidates", .rowActions, .popover, prototype: "—", spec: "—", app: "研究候选",
+              marker: #"title: "研究候选""#),
+        .init("research.launch", .rowActions, .popover, prototype: "—", spec: "—", app: "发起研究：<标题>",
+              marker: #"case .launchResearch: "发起研究""#),
+        .init("research.ignore", .rowActions, .popover, prototype: "—", spec: "—", app: "忽略：<标题>",
+              marker: #"case .ignore: "忽略""#),
+        .init("research.question", .progress, .popover, prototype: "—", spec: "—", app: "研究问题",
+              marker: #"case .researchQuestion: "研究问题""#),
+        .init("research.decision", .progress, .popover, prototype: "—", spec: "—", app: "要做的决策",
+              marker: #"case .researchDecision: "要做的决策""#),
+        .init("research.rejectReason", .sheets, .popover, prototype: "—", spec: "—", app: "打回原因：<原因>",
+              marker: #""打回原因：\(reason)""#),
+        .init("artifacts.round", .sheets, .popover, prototype: "—", spec: "—", app: "成果轮次",
+              marker: #"accessibilityLabel(Text(verbatim: "成果轮次"))"#),
+        // P20：屏幕提示条浮层（原型 .toast-host 为 role="status" aria-live="polite")
         .init("overlay.text", .overlay, .notifications, prototype: "—", spec: "提示条文案", app: "提示条文案",
               marker: "announce(toast.text)"),
         .init("overlay.undo", .overlay, .notifications, prototype: "—", spec: "撤销", app: "撤销",

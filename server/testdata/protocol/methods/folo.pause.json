@@ -1,0 +1,9 @@
+{
+  "params": {
+    "request_id": "ui-folo-pause-01",
+    "paused": true
+  },
+  "result": {
+    "cursor": 182
+  }
+}

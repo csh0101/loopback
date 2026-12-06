@@ -17,29 +17,35 @@ const goldenDir = "../../testdata/protocol"
 
 // goldenTypes 把 types/<Type>.<case>.json 的 Type 映射到 Go 类型（SPEC §6.4）。
 var goldenTypes = map[string]func() any{
-	"ClientRef":     func() any { return new(ClientRef) },
-	"OriginRef":     func() any { return new(OriginRef) },
-	"Origin":        func() any { return new(Origin) },
-	"Step":          func() any { return new(Step) },
-	"Exchange":      func() any { return new(Exchange) },
-	"ArtifactMeta":  func() any { return new(ArtifactMeta) },
-	"Submission":    func() any { return new(Submission) },
-	"Resume":        func() any { return new(Resume) },
-	"TimelineEvent": func() any { return new(TimelineEvent) },
-	"ItemView":      func() any { return new(ItemView) },
-	"TaskView":      func() any { return new(TaskView) },
-	"ClientView":    func() any { return new(ClientView) },
-	"SourceView":    func() any { return new(SourceView) },
-	"Counts":        func() any { return new(Counts) },
-	"ServiceView":   func() any { return new(ServiceView) },
-	"Settings":      func() any { return new(Settings) },
-	"LogLine":       func() any { return new(LogLine) },
-	"Notify":        func() any { return new(Notify) },
-	"Route":         func() any { return new(Route) },
-	"SnoozeView":    func() any { return new(SnoozeView) },
-	"AlertView":     func() any { return new(AlertView) },
-	"TaskOrigin":    func() any { return new(TaskOrigin) },
-	"FeishuView":    func() any { return new(FeishuView) },
+	"ClientRef":                  func() any { return new(ClientRef) },
+	"OriginRef":                  func() any { return new(OriginRef) },
+	"Origin":                     func() any { return new(Origin) },
+	"Step":                       func() any { return new(Step) },
+	"Exchange":                   func() any { return new(Exchange) },
+	"ArtifactMeta":               func() any { return new(ArtifactMeta) },
+	"Submission":                 func() any { return new(Submission) },
+	"Resume":                     func() any { return new(Resume) },
+	"TimelineEvent":              func() any { return new(TimelineEvent) },
+	"ItemView":                   func() any { return new(ItemView) },
+	"TaskView":                   func() any { return new(TaskView) },
+	"ClientView":                 func() any { return new(ClientView) },
+	"SourceView":                 func() any { return new(SourceView) },
+	"Counts":                     func() any { return new(Counts) },
+	"ServiceView":                func() any { return new(ServiceView) },
+	"Settings":                   func() any { return new(Settings) },
+	"LogLine":                    func() any { return new(LogLine) },
+	"Notify":                     func() any { return new(Notify) },
+	"Route":                      func() any { return new(Route) },
+	"SnoozeView":                 func() any { return new(SnoozeView) },
+	"AlertView":                  func() any { return new(AlertView) },
+	"TaskOrigin":                 func() any { return new(TaskOrigin) },
+	"FeishuView":                 func() any { return new(FeishuView) },
+	"ResearchSourceView":         func() any { return new(ResearchSourceView) },
+	"ResearchCandidateSummary":   func() any { return new(ResearchCandidateSummary) },
+	"ResearchCandidateDetail":    func() any { return new(ResearchCandidateDetail) },
+	"ResearchBriefView":          func() any { return new(ResearchBriefView) },
+	"ResearchCandidatesSnapshot": func() any { return new(ResearchCandidatesSnapshot) },
+	"ResearchChangedData":        func() any { return new(ResearchChangedData) },
 }
 
 // decodeStrict 解析 JSON，拒绝未知字段（保证金样例字段名与类型一致）。
@@ -347,8 +353,8 @@ func TestItemID(t *testing.T) {
 }
 
 func TestMethodTable(t *testing.T) {
-	if len(Methods) != 60 {
-		t.Errorf("SPEC §6.5 lists 60 methods, table has %d", len(Methods))
+	if len(Methods) != 64 {
+		t.Errorf("SPEC §6.5 plus AM-041 lists 64 methods, table has %d", len(Methods))
 	}
 	for _, mi := range Methods {
 		if mi.Idempotent && !mi.Mutation {

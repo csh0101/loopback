@@ -1,0 +1,4 @@
+=== RUN   TestAM041W4RollbackRestoresV3
+--- PASS: TestAM041W4RollbackRestoresV3 (0.03s)
+PASS
+ok  	github.com/csh0101/loopback/server/internal/store	0.042s

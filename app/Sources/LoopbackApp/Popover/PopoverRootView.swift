@@ -67,6 +67,7 @@ struct PopoverRootView: View {
         .environment(\.popoverPalette, contrast == .increased ? .increased : .standard)
         .animation(PopoverMetrics.motion(220, reduce: reduceMotion), value: controller.nav.sheet)
         .onChange(of: controller.model.snapshot) { old, new in
+            controller.researchCandidatesDidChange()
             // A full snapshot replaces the entire working set. Only deltas produce event toasts.
             if old.rev == new.rev, old.items != new.items { controller.itemsChanged(from: old.items, to: new.items) }
             else if old.rev != new.rev, case .detail(let id) = controller.nav.screen {
@@ -74,8 +75,7 @@ struct PopoverRootView: View {
             }
         }
         .onChange(of: focus) { _, key in
-            if case .row(let id) = key { controller.nav.selection = id }
-            if case .archiveRow(let id) = key { controller.archiveSelection = id }
+            controller.noteFocus(key)
         }
         .onChange(of: controller.focusRequest) { _, key in
             if let key { focus = key; controller.focusRequest = nil }
@@ -84,6 +84,7 @@ struct PopoverRootView: View {
         .onKeyPress(.downArrow) { controller.handleKey(.down) ? .handled : .ignored }
         // Esc 不在这里处理（AM-035）：外壳 ShellPopoverController 的事件监听是唯一入口，经 AppEnvironment.popoverEscape
         // 交给 handleKey(.escape)。SwiftUI 响应链再处理一次会让同一次按键退两层。
+        .onAppear { controller.researchCandidatesDidChange() }
         .task {
             while !Task.isCancelled {
                 controller.tick()

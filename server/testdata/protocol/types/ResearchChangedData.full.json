@@ -1,0 +1,24 @@
+{
+  "candidates": [
+    {
+      "id": "rc_01JDQ80GGGGGGGGGGGGGGGGGGG",
+      "title": "比较异步任务队列的恢复策略",
+      "version": 3,
+      "favorite_count": 3,
+      "duplicate_count": 1,
+      "first_seen_at": "2026-12-06T01:30:00.000Z",
+      "last_added_at": "2026-12-06T01:31:00.000Z"
+    },
+    {
+      "id": "rc_01JDQ80HHHHHHHHHHHHHHHHHHH",
+      "title": "另一组合成研究候选",
+      "version": 1,
+      "favorite_count": 1,
+      "duplicate_count": 0,
+      "first_seen_at": "2026-12-06T01:30:00.000Z",
+      "last_added_at": "2026-12-06T01:30:00.000Z"
+    }
+  ],
+  "total_count": 2,
+  "truncated": false
+}

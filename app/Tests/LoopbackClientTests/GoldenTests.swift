@@ -43,6 +43,12 @@ private let typeRegistry: [String: any (Codable & Sendable).Type] = [
     "TaskView": TaskView.self,
     "ClientView": ClientView.self,
     "FeishuView": FeishuView.self,
+    "ResearchSourceView": ResearchSourceView.self,
+    "ResearchCandidateSummary": ResearchCandidateSummary.self,
+    "ResearchCandidateDetail": ResearchCandidateDetail.self,
+    "ResearchBriefView": ResearchBriefView.self,
+    "ResearchCandidatesSnapshot": ResearchCandidatesSnapshot.self,
+    "ResearchChangedData": ResearchChangedData.self,
     "SourceView": SourceView.self,
     "Counts": Counts.self,
     "ServiceView": ServiceView.self,
@@ -57,11 +63,13 @@ private let typesRequiringGolden: Set<String> = [
     "ClientRef", "OriginRef", "Origin", "Step", "Exchange", "ArtifactMeta", "Submission", "Resume",
     "TimelineEvent", "ItemView", "TaskView", "ClientView", "SourceView", "Counts", "ServiceView",
     "Settings", "LogLine", "Notify", "Route",
+    "ResearchSourceView", "ResearchCandidateSummary", "ResearchCandidateDetail",
+    "ResearchBriefView", "ResearchCandidatesSnapshot", "ResearchChangedData",
 ]
 
 private let enumRegistry: [String: [String]] = [
     "ClientViewState": rawValues(ClientViewState.self),
-    "SourceViewType": rawValues(SourceViewType.self),
+    "SourceViewType": ["manual", "cli", "feishu", "folo"],
     "ReportStatus": rawValues(ReportStatus.self),
     "PushKind": rawValues(PushKind.self),
     "Kind": rawValues(ItemKind.self),
@@ -69,7 +77,7 @@ private let enumRegistry: [String: [String]] = [
     "Group": rawValues(ItemGroup.self),
     "Trust": rawValues(Trust.self),
     "ContentTrust": rawValues(ContentTrust.self),
-    "SourceType": rawValues(SourceType.self),
+    "SourceType": ["manual", "cli", "feishu", "agent", "folo"],
     "SnoozeOption": rawValues(SnoozeOption.self),
     "AlertCode": rawValues(AlertCode.self),
     "StepStatus": rawValues(StepStatus.self),
@@ -81,7 +89,7 @@ private let enumRegistry: [String: [String]] = [
     "SourceStatus": rawValues(SourceStatus.self),
     "ServiceMode": rawValues(ServiceMode.self),
     "LeaseEndReason": rawValues(LeaseEndReason.self),
-    "UntrustedField": rawValues(UntrustedField.self),
+    "UntrustedField": ["title", "summary", "origin.sender_label", "research.sources"],
     "TimelineType": rawValues(TimelineType.self),
     "NotifyCategory": rawValues(NotifyCategory.self),
     "WaitReason": rawValues(WaitReason.self),
@@ -229,7 +237,7 @@ struct GoldenTests {
 
     @Test("every method has a golden")
     func methodsCovered() {
-        #expect(MethodName.allCases.count == 60)
+        #expect(MethodName.allCases.count == 64)
         #expect(RPC.specs.count == MethodName.allCases.count)
         let covered = Set(goldenNames("methods"))
         for method in MethodName.allCases {

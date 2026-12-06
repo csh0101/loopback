@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "req-1",
+  "method": "research.ignore",
+  "params": {
+    "request_id": "ui-research-ignore-01",
+    "candidate_id": "rc_01JDQ80GGGGGGGGGGGGGGGGGGG",
+    "expected_version": 3
+  }
+}
