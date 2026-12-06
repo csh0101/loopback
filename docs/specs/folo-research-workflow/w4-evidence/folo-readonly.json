@@ -2,10 +2,21 @@
   "schema": "loopback-w4-folo-readonly/1",
   "configPresent": true,
   "configMode": "0600",
-  "whoami": {"ok": false, "code": "UNKNOWN_ERROR", "message": "fetch failed"},
-  "collectionList": {"ok": false, "code": "UNKNOWN_ERROR", "message": "fetch failed", "request": "POST https://api.folo.is/entries"},
+  "configContentRead": false,
+  "configCopied": false,
+  "initialLiveRead": {
+    "whoami": {"ok": true, "data_present": true},
+    "collectionList": {"httpStatus": 200, "entries": 16, "hasNext": true, "nextCursorPresent": true},
+    "cursorPage": {"httpStatus": 200, "entries": 1, "hasNext": true, "nextCursorPresent": true},
+    "entryGet": {"httpStatus": 200}
+  },
+  "adapterLiveTest": {
+    "status": "FAILED_TEMPORARY_NETWORK",
+    "error": "folo cli: temporary failure",
+    "cause": "api.folo.is TLS connection reset; intermittent on this host",
+    "unitTests": "PASS"
+  },
   "officialCli": "npx --yes folocli@latest",
   "officialSource": "https://github.com/RSSNext/Folo/apps/cli/skill.md",
-  "blocker": "TLS connection to api.folo.is is reset by the current host network; no collection content was read and no account state was changed",
-  "minimalNextStep": "From a network that can reach api.folo.is, run: npx --yes folocli@latest whoami --format json"
+  "minimalNextStep": "Run: LOOPBACK_FOLO_REAL_READONLY=1 go test ./internal/sources/folo -run TestAM041RealFoloReadOnly -count=1 -v"
 }

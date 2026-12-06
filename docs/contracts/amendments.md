@@ -573,5 +573,5 @@ W2 已完成 F4（App Popover 与客户端）和 F5（设置与连接器）的�
 - W3：`design/current/changes/AM-041.md` 四节、两份 Skill 的「研究任务」一节、根 SPEC §8.2 第 10 项与 CR-2 十项要求已同步；`IMPLEMENTATION.md` 补齐实现选择、v4 升级/回滚说明和 CR-F-1～8 记录。设计静态校验 64 项通过，bundle 69 项通过，C-07 通过。
 - `folo` 保留名已补齐：agent/source 注册均返回 `BAD_REQUEST(field=name)`，由 `TestAM041FoloReservedClientName` 与既有保留名表驱动回归覆盖。
 - W4 隔离验收：生产 App 在隔离库上实际渲染 Quick Look 合成 Markdown 正文；`TestAM041W4RollbackRestoresV3` 验证 v3→v4 备份、旧二进制拒绝 v4、恢复 v3 后研究表消失而旧事项保留；完整 e2e、Swift 209 项和 `scripts/check.sh` 全部通过。
-- NOT_RUN：保存副本/导出引用的系统面板确认（面板已创建，但宿主拒绝前台激活，未写文件）、真实 Folo API/鉴权/分页限流/上游语义（本机 `api.folo.is` TLS 被重置）、RI-R1～R3、真实设备验收、遗留并发故障注入。
+- 真实 Folo：PARTIAL/NOT_RUN。官方 CLI 初次只读请求成功，已实现仅调用官方 CLI 的 `Real` 适配器（默认关闭，`LOOPBACK_FOLO_REAL=1` 显式启用）；live 端到端测试因 `api.folo.is` TLS 间歇重置返回 `temporary failure`，未完成全链路验收。保存副本/导出引用的系统面板确认（面板已创建但宿主拒绝前台激活，未写文件）、RI-R1～R3、真实设备验收、遗留并发故障注入仍未完成。
 - 详细逐项状态与证据见 `docs/specs/folo-research-workflow/W4-REVIEW.md` 与 `docs/specs/folo-research-workflow/w4-evidence/`。所有改动保持未提交，未 push/merge/PR。

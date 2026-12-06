@@ -43,7 +43,7 @@ final class AppShell {
             installer = ServiceInstaller(context: .init(
                 dataDir: paths.dataDir, homeDirectory: environment.homeDirectory, userID: environment.effectiveUserID,
                 bundledVersion: version, environment: ProcessInfo.processInfo.environment.filter {
-                    ["LOOPBACK_DATA_DIR", "LOOPBACK_SOCKET", "LOOPBACK_LOG_LEVEL"].contains($0.key)
+                    ["LOOPBACK_DATA_DIR", "LOOPBACK_SOCKET", "LOOPBACK_LOG_LEVEL", "LOOPBACK_FOLO_REAL", "LOOPBACK_FOLO_NPX"].contains($0.key)
                 }, bundledBinaryDirectory: resources.appendingPathComponent("bin").path
             ), files: LiveShellFileSystem(), runner: LiveShellProcessRunner())
         } else {

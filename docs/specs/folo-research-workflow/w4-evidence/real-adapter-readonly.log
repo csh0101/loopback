@@ -1,0 +1,7 @@
+=== RUN   TestAM041RealFoloReadOnly
+    real_test.go:135: npxPath="<HOME>/.nvm/versions/node/v22.22.1/bin/npx" configPath="<HOME>/.folo/config.json"
+    real_test.go:144: Fetch: folo cli: temporary failure
+--- FAIL: TestAM041RealFoloReadOnly (31.37s)
+FAIL
+FAIL	github.com/csh0101/loopback/server/internal/sources/folo	31.385s
+FAIL

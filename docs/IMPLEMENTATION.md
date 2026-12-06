@@ -448,9 +448,9 @@ SchemaVersion 已为 4。迁移只加表、列、索引与 Meta 键，不改旧�
 
 ### 5.5 明确未完成项
 
-- Quick Look 实际渲染：W2/W3 时受测试进程提前退出限制，未证明正文；W4 已在隔离生产 App 上渲染合成 Markdown 正文并通过，见 §6 与 `docs/specs/folo-research-workflow/w4-evidence/quicklook.png`。保存面板确认、真实 Folo 与 RI-R1～R3 仍为 NOT_RUN。
+- Quick Look 实际渲染：W2/W3 时受测试进程提前退出限制，未证明正文；W4 已在隔离生产 App 上渲染合成 Markdown 正文并通过，见 §6 与 `docs/specs/folo-research-workflow/w4-evidence/quicklook.png`。保存面板确认与 RI-R2/R3 仍为 NOT_RUN；RI-R1 为 PARTIAL。
 - 真实保存面板的保存副本/导出引用点击：文件权限、quarantine、JSON 结构和解析失败不写文件已有单元测试，面板交互未自动化。
-- 真实 Folo API、鉴权、分页限流、上游更新/删除语义：OPEN；设置卡片不提供可用凭据或测试连接。
+- 真实 Folo API、鉴权、分页限流、上游更新/删除语义：官方 CLI 初次只读请求已成功，`Real` 适配器默认关闭、`LOOPBACK_FOLO_REAL=1` 显式启用；live 端到端因 TLS 间歇重置仍为 PARTIAL/NOT_RUN。设置卡片不提供可用凭据或测试连接。
 - RA/RI、真实成果预览、真机验收、遗留 L-2～L-5 并发故障注入：NOT_RUN，W4 需用户在场，不由本轮文档同步代替。
 - 后续已补齐：客户端保留名 `folo` 与两种注册类型的回归测试；见 `TestAM041FoloReservedClientName`。
 
@@ -463,5 +463,6 @@ SchemaVersion 已为 4。迁移只加表、列、索引与 Meta 键，不改旧�
 - **完整 e2e：PASS**。`go test -race ./e2e -count=1` 通过；Swift 209 项与 `scripts/check.sh` 全部通过。
 - **客户端保留名：PASS**。`folo` 已加入保留名，agent/source 注册均返回 `BAD_REQUEST(field=name)`，由 `TestAM041FoloReservedClientName` 与既有保留名表驱动回归覆盖。
 - **保存副本/导出引用：NOT_RUN（需用户在场）**。两个系统“存储”面板都已创建，但当前宿主拒绝前台 HID 激活，后台输入也被拒绝；没有写出任何副本或导出文件，不声称成功。见 `w4-evidence/save-panel.json`。
-- **真实 Folo：NOT_RUN（网络阻塞）**。本机官方 CLI 登录配置存在且为 0600，`whoami` 与 `collection list` 均因 `api.folo.is` TLS 连接被重置而失败；未读取收藏，未改变账号状态。见 `w4-evidence/folo-readonly.json`。
-- RA-1/2/6/7/8a/8b/8c/8d/9/10 的合同口径已由 Go/Swift 测试或隔离 e2e 覆盖；RA-3/4/5 中真实 Agent、真实清除/重同步和真实导出仍为 PARTIAL。RI-R1～R3 未执行。
+- **真实 Folo：PARTIAL（live 适配器 FAILED/temporary network）**。本机官方 CLI 登录配置存在且为 0600；初次 `whoami`、`collection list`、游标翻页与 `entry get` 成功。已实现只调用官方 CLI 的 `Real` 适配器，默认关闭，显式 `LOOPBACK_FOLO_REAL=1` 才启用；安装版 App 需同时设置 `LOOPBACK_FOLO_NPX` 为 npx 绝对路径，两个变量已加入环境白名单。schema、分页、错误脱敏、空映射保护与配置预检单测通过。随后 live 端到端测试因 `api.folo.is` TLS 间歇重置返回 `temporary failure`，未留存任何收藏内容，未改变账号状态。见 `w4-evidence/folo-readonly.json` 与 `folo-schema.json`。
+- 安装版 App 的真实适配器配置方法：`launchctl setenv LOOPBACK_FOLO_REAL 1` 与 `launchctl setenv LOOPBACK_FOLO_NPX /absolute/path/to/npx` 后重新打开 App，或在 plist 的 `EnvironmentVariables` 中登记。这里只记录方法，未执行，也不改变默认关闭行为。
+- RA-1/2/6/7/8a/8b/8c/8d/9/10 的合同口径已由 Go/Swift 测试或隔离 e2e 覆盖；RA-3/4/5 中真实 Agent、真实清除/重同步和真实导出仍为 PARTIAL。RI-R1 为 PARTIAL（官方 CLI 初次成功、live 适配器网络失败），RI-R2/R3 未执行。

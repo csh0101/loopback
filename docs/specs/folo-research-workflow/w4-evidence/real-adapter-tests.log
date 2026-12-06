@@ -1,0 +1,40 @@
+=== RUN   TestRealFetchMapsOfficialCollectionSchema
+--- PASS: TestRealFetchMapsOfficialCollectionSchema (0.00s)
+=== RUN   TestRealFetchErrorsAreSanitized
+=== RUN   TestRealFetchErrorsAreSanitized/unauthorized
+=== RUN   TestRealFetchErrorsAreSanitized/network
+=== RUN   TestRealFetchErrorsAreSanitized/unknown
+=== RUN   TestRealFetchErrorsAreSanitized/timeout
+=== RUN   TestRealFetchErrorsAreSanitized/rate_limit
+=== RUN   TestRealFetchErrorsAreSanitized/server_error
+=== RUN   TestRealFetchErrorsAreSanitized/invalid
+--- PASS: TestRealFetchErrorsAreSanitized (0.01s)
+    --- PASS: TestRealFetchErrorsAreSanitized/unauthorized (0.00s)
+    --- PASS: TestRealFetchErrorsAreSanitized/network (0.00s)
+    --- PASS: TestRealFetchErrorsAreSanitized/unknown (0.00s)
+    --- PASS: TestRealFetchErrorsAreSanitized/timeout (0.00s)
+    --- PASS: TestRealFetchErrorsAreSanitized/rate_limit (0.00s)
+    --- PASS: TestRealFetchErrorsAreSanitized/server_error (0.00s)
+    --- PASS: TestRealFetchErrorsAreSanitized/invalid (0.00s)
+=== RUN   TestRealStartDoesNotReadConfigContents
+--- PASS: TestRealStartDoesNotReadConfigContents (0.00s)
+=== RUN   TestRealMissingConfigIsSecretUnavailable
+--- PASS: TestRealMissingConfigIsSecretUnavailable (0.00s)
+=== RUN   TestExecCLIRunnerUsesStderrEnvelope
+--- PASS: TestExecCLIRunnerUsesStderrEnvelope (0.00s)
+=== RUN   TestRealRejectsEntriesWithNoMappableFavorite
+--- PASS: TestRealRejectsEntriesWithNoMappableFavorite (0.00s)
+=== RUN   TestRealCLIArgsAndEnvironment
+--- PASS: TestRealCLIArgsAndEnvironment (0.00s)
+=== RUN   TestRealNonExecutableNpxIsSecretUnavailable
+--- PASS: TestRealNonExecutableNpxIsSecretUnavailable (0.00s)
+=== RUN   TestWithoutFoloToken
+--- PASS: TestWithoutFoloToken (0.00s)
+PASS
+ok  	github.com/csh0101/loopback/server/internal/sources/folo	0.030s
+=== RUN   TestFoloRealEnabled
+--- PASS: TestFoloRealEnabled (0.00s)
+=== RUN   TestFoloNpxPathFrom
+--- PASS: TestFoloNpxPathFrom (0.00s)
+PASS
+ok  	github.com/csh0101/loopback/server/cmd/loopbackd	0.012s
