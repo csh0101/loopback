@@ -448,21 +448,21 @@ SchemaVersion 已为 4。迁移只加表、列、索引与 Meta 键，不改旧�
 
 ### 5.5 明确未完成项
 
-- Quick Look 实际渲染：W2/W3 时受测试进程提前退出限制，未证明正文；W4 已在隔离生产 App 上渲染合成 Markdown 正文并通过，见 §6 与 `docs/specs/folo-research-workflow/w4-evidence/quicklook.png`。保存面板确认与 RI-R2/R3 仍为 NOT_RUN；RI-R1 为 PARTIAL。
+- Quick Look 实际渲染：W2/W3 时受测试进程提前退出限制，未证明正文；W4 已在隔离生产 App 上渲染合成 Markdown 正文并通过，见 §6 与 `docs/specs/folo-research-workflow/w4-evidence/quicklook.png`。保存面板确认与 RI-R3 仍为 NOT_RUN；RI-R1（只读拉取）与 RI-R2（最小收藏→候选链路）已 PASS。
 - 真实保存面板的保存副本/导出引用点击：文件权限、quarantine、JSON 结构和解析失败不写文件已有单元测试，面板交互未自动化。
-- 真实 Folo API、鉴权、分页限流、上游更新/删除语义：官方 CLI 初次只读请求已成功，`Real` 适配器默认关闭、`LOOPBACK_FOLO_REAL=1` 显式启用；live 端到端因 TLS 间歇重置仍为 PARTIAL/NOT_RUN。设置卡片不提供可用凭据或测试连接。
+- 真实 Folo：只读拉取与最小候选链路 PASS。官方 CLI 初次只读请求成功；MBP `TestAM041RealFoloReadOnly` PASS（3.55s，1 条，游标与下一页存在）；本机隔离实例 `TestAM041RealFoloCandidateChain` PASS（1 条收藏→1 条 new 候选，source=ok，游标持久化）。`Real` 适配器默认关闭、`LOOPBACK_FOLO_REAL=1` 显式启用；限流/错误恢复、多收藏聚合、上游更新/删除语义仍未验证。设置卡片不提供可用凭据或测试连接。
 - RA/RI、真实成果预览、真机验收、遗留 L-2～L-5 并发故障注入：NOT_RUN，W4 需用户在场，不由本轮文档同步代替。
 - 后续已补齐：客户端保留名 `folo` 与两种注册类型的回归测试；见 `TestAM041FoloReservedClientName`。
 
 ## 6. AM-041 W4 隔离验收（2026-12-07）
 
-完整记录在 `docs/specs/folo-research-workflow/W4-REVIEW.md`，证据在 `docs/specs/folo-research-workflow/w4-evidence/`。本轮使用隔离 App、隔离 daemon 和合成 Folo 数据，未替换或重启现用安装，未读取真实 Loopback DB 或真实 Folo 收藏。
+完整记录在 `docs/specs/folo-research-workflow/W4-REVIEW.md`，证据在 `docs/specs/folo-research-workflow/w4-evidence/`。本轮使用隔离 App、隔离 daemon 和合成 Folo 数据完成 Quick Look 与回滚，未替换或重启现用安装，未读取真实 Loopback DB。真实 Folo 只做官方 CLI 只读拉取且只记录计数，未留存收藏内容。
 
 - **真实 Quick Look：PASS（隔离实例）**。生产 App 在隔离库上打开成果预览并显示合成 Markdown 正文，见 `w4-evidence/quicklook.png`。
 - **升级/回滚：PASS**。`TestAM041W4RollbackRestoresV3` 验证 v3→v4 备份、旧二进制拒绝 v4、恢复 v3 后研究表与 `research_json` 消失而迁移前事项保留。
 - **完整 e2e：PASS**。`go test -race ./e2e -count=1` 通过；Swift 209 项与 `scripts/check.sh` 全部通过。
 - **客户端保留名：PASS**。`folo` 已加入保留名，agent/source 注册均返回 `BAD_REQUEST(field=name)`，由 `TestAM041FoloReservedClientName` 与既有保留名表驱动回归覆盖。
 - **保存副本/导出引用：NOT_RUN（需用户在场）**。两个系统“存储”面板都已创建，但当前宿主拒绝前台 HID 激活，后台输入也被拒绝；没有写出任何副本或导出文件，不声称成功。见 `w4-evidence/save-panel.json`。
-- **真实 Folo：PARTIAL（live 适配器 FAILED/temporary network）**。本机官方 CLI 登录配置存在且为 0600；初次 `whoami`、`collection list`、游标翻页与 `entry get` 成功。已实现只调用官方 CLI 的 `Real` 适配器，默认关闭，显式 `LOOPBACK_FOLO_REAL=1` 才启用；安装版 App 需同时设置 `LOOPBACK_FOLO_NPX` 为 npx 绝对路径，两个变量已加入环境白名单。schema、分页、错误脱敏、空映射保护与配置预检单测通过。随后 live 端到端测试因 `api.folo.is` TLS 间歇重置返回 `temporary failure`，未留存任何收藏内容，未改变账号状态。见 `w4-evidence/folo-readonly.json` 与 `folo-schema.json`。
+- **真实 Folo：PASS（只读拉取与最小候选链路）**。本机官方 CLI 登录配置存在且为 0600；初次 `whoami`、`collection list`、游标翻页与 `entry get` 成功。已实现只调用官方 CLI 的 `Real` 适配器，默认关闭，显式 `LOOPBACK_FOLO_REAL=1` 才启用；安装版 App 需同时设置 `LOOPBACK_FOLO_NPX` 为 npx 绝对路径，两个变量已加入环境白名单。schema、分页、错误脱敏、空映射保护与配置预检单测通过。本机早期 live 测试因 `api.folo.is` TLS 间歇重置失败（记录保留）；MBP 在 `b9ea52e` 复跑只读测试 PASS（3.55s），本机隔离实例真实收藏→候选链路 PASS（`favorites=1, candidates=1, new=1, cursor=true, source=ok`，3.12s）。未留存任何收藏内容，未改变账号状态。见 `w4-evidence/folo-readonly.json`、`folo-schema.json`、`folo-chain.json`。
 - 安装版 App 的真实适配器配置方法：`launchctl setenv LOOPBACK_FOLO_REAL 1` 与 `launchctl setenv LOOPBACK_FOLO_NPX /absolute/path/to/npx` 后重新打开 App，或在 plist 的 `EnvironmentVariables` 中登记。这里只记录方法，未执行，也不改变默认关闭行为。
-- RA-1/2/6/7/8a/8b/8c/8d/9/10 的合同口径已由 Go/Swift 测试或隔离 e2e 覆盖；RA-3/4/5 中真实 Agent、真实清除/重同步和真实导出仍为 PARTIAL。RI-R1 为 PARTIAL（官方 CLI 初次成功、live 适配器网络失败），RI-R2/R3 未执行。
+- RA-1/2/6/7/8a/8b/8c/8d/9/10 的合同口径已由 Go/Swift 测试或隔离 e2e 覆盖；RA-3/4/5 中真实 Agent、真实清除/重同步和真实导出仍为 PARTIAL。RI-R1（只读拉取）与 RI-R2（最小收藏→候选链路）PASS；RI-R3 未执行。
