@@ -2,8 +2,10 @@ package rpc
 
 import (
 	"context"
+	"errors"
 
 	"github.com/csh0101/loopback/server/internal/artifacts"
+	"github.com/csh0101/loopback/server/internal/core"
 	"github.com/csh0101/loopback/server/internal/protocol"
 	"github.com/csh0101/loopback/server/internal/store"
 )
@@ -81,7 +83,23 @@ func handleItemsArtifactPath(ctx context.Context, env *Env, p *protocol.ItemsArt
 	}
 	var res *protocol.ItemsArtifactPathResult
 	err = env.Core.Store.Read(ctx, func(tx store.ReadTx) error {
-		var err error
+		artifact, err := tx.Artifact(p.ArtifactID)
+		if errors.Is(err, store.ErrNotFound) {
+			return protocol.NewError(protocol.CodeNotFound, "")
+		}
+		if err != nil {
+			return err
+		}
+		item, err := tx.Item(artifact.ItemSeq)
+		if errors.Is(err, store.ErrNotFound) {
+			return protocol.NewError(protocol.CodeNotFound, "")
+		}
+		if err != nil {
+			return err
+		}
+		if core.IsResearchItem(item) && !env.Principal.HasFeature(protocol.FeatureResearch) {
+			return protocol.NewError(protocol.CodeNotFound, "")
+		}
 		res, err = svc.Path(ctx, tx, p)
 		return err
 	})

@@ -248,7 +248,7 @@ func (h *waitHub) Wait(ctx context.Context, p Principal, in *protocol.TasksWaitP
 			if !acc {
 				return true, protocol.NewError(protocol.CodeServicePaused, "")
 			}
-			items, err := h.c.Eligibility.Order(ctx, tx, cur.Client, 1)
+			items, err := OrderVisible(ctx, tx, h.c.Eligibility, cur, cur.Client, 1)
 			if err != nil || len(items) == 0 {
 				return false, err
 			}
@@ -369,7 +369,7 @@ func (h *waitHub) waitClaimable(ctx context.Context, p Principal, requestID stri
 		if err != nil || !acc {
 			return true, err
 		}
-		items, err := h.c.Eligibility.Order(ctx, tx, cur.Client, 1)
+		items, err := OrderVisible(ctx, tx, h.c.Eligibility, cur, cur.Client, 1)
 		return len(items) > 0, err
 	})
 }

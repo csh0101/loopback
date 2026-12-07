@@ -51,6 +51,8 @@ enum DetailField: Equatable {
     case rework(String)
     case result(summary: String?, files: [ArtifactMeta], placeholder: String?)
     case question(String, choices: [String])
+    case researchQuestion(String)
+    case researchDecision(String)
     case affected([String])
 
     var key: String {
@@ -67,6 +69,8 @@ enum DetailField: Equatable {
         case .rework: "打回意见"
         case .result: "成果"
         case .question: "提问"
+        case .researchQuestion: "研究问题"
+        case .researchDecision: "要做的决策"
         case .affected: "影响"
         }
     }
@@ -149,11 +153,16 @@ enum PopoverDetailBuilder {
     // MARK: - Key–value area (§11.4 table)
 
     static func fields(_ item: ItemView, context: PopoverContext) -> [DetailField] {
-        var result: [DetailField] = [.source(label: item.origin.channelLabel, url: PopoverText.originURL(item.origin))]
+        var result: [DetailField] = [.source(label: item.research.map { "Folo · \($0.sources.count) 条收藏" } ?? item.origin.channelLabel,
+                                          url: PopoverText.originURL(item.origin))]
         let state = item.state
         if state == .pending {
             result.append(.summary(item.summary.isEmpty ? item.title : item.summary))
             result.append(.created(PopoverText.clock(item.createdAt, calendar: context.calendar)))
+        }
+        if let brief = item.research {
+            result.append(.researchQuestion(brief.question))
+            result.append(.researchDecision(brief.decision))
         }
         if [.pending, .inProgress, .waitingInput].contains(state) { result.append(.taskID(item.id)) }
         if state == .pending { result.append(.claimRule(claimRule(item, context: context))) }

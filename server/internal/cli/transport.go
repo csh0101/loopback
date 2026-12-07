@@ -126,7 +126,7 @@ func (t *transport) helloParams() protocol.HelloParams {
 	if version == "" {
 		version = "dev"
 	}
-	return protocol.HelloParams{Client: protocol.HelloClient{Kind: "cli", Version: version}}
+	return protocol.HelloParams{Client: protocol.HelloClient{Kind: "cli", Version: version, Features: []string{protocol.FeatureResearch}}}
 }
 
 func (t *transport) handshakeLocked(ctx context.Context) error {

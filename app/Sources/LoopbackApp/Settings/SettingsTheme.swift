@@ -109,7 +109,7 @@ struct SettingsSwitchRow<Extra: View>: View {
     var body: some View {
         SettingsRow(item.title, subtitle: item.subtitle, locked: item.locked) {
             extra()
-            Toggle(item.title, isOn: Binding(get: { item.isOn }, set: toggle))
+            Toggle(item.title, isOn: Binding(get: { item.isOn }, set: { value in toggle(value) }))
                 .toggleStyle(.switch)
                 .labelsHidden()
                 .disabled(!item.enabled)

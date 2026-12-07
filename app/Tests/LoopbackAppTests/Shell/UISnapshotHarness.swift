@@ -53,7 +53,9 @@ struct UISnapshotHarness {
 
         let root = repoRoot()
         let templates = try UISnapshotFixtures.loadTemplates(root: root)
-        let env = try harnessEnvironment(templates: templates)
+        let sender = UISnapshotHarnessSender()
+        let system = UISnapshotHarnessSystem(readableRoot: URL(fileURLWithPath: dir))
+        let env = try harnessEnvironment(templates: templates, sender: sender, system: system)
         let screen = NSScreen.main!
         let visible = screen.visibleFrame
         let scale = screen.backingScaleFactor
@@ -81,7 +83,8 @@ struct UISnapshotHarness {
         let anchor = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 22))
         anchorWindow.contentView = anchor
         anchorWindow.orderFrontRegardless()
-        let controller = PopoverController(env: env)
+        let controller = PopoverController(model: env.model, runner: .init(sender: sender, retryDelays: [.zero]),
+                                           prefs: system, resumeSystem: system, artifactSystem: system)
         controller.rowFadeDuration = .zero
         let shell = ShellPopoverController(env: env, controller: controller)
         shell.show(from: anchor)
@@ -102,6 +105,19 @@ struct UISnapshotHarness {
             window.orderFrontRegardless()
         }
         let settingsHost = settings.window?.contentViewController?.view
+
+        // W2 研究场景的真实临时文件与离线回答；全部写在截图目录，不涉及用户数据目录。
+        let filesURL = URL(fileURLWithPath: dir).appendingPathComponent("files")
+        try fm.createDirectory(at: filesURL, withIntermediateDirectories: true)
+        try "# 合成研究备忘录\n\n这是 W2 截图 harness 的合成文件，不含真实来源内容。\n"
+            .write(to: filesURL.appendingPathComponent("memo.md"), atomically: true, encoding: .utf8)
+        try "[{\"source_key\":\"s1\",\"claim\":\"合成引文\"}]"
+            .write(to: filesURL.appendingPathComponent("citations.json"), atomically: true, encoding: .utf8)
+        await sender.configure(
+            candidate: UISnapshotFixtures.researchCandidateDetail(),
+            items: [UISnapshotFixtures.researchAwaitingReview(templates), UISnapshotFixtures.researchAccepted(templates)],
+            paths: ["art_research_memo": filesURL.appendingPathComponent("memo.md").path,
+                    "art_research_citations": filesURL.appendingPathComponent("citations.json").path])
 
         func pump(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
         /// 让主线程真正让出：SwiftUI 端点坐标的 preference 回写是 `Task { @MainActor in centers = … }`，
@@ -171,6 +187,22 @@ struct UISnapshotHarness {
         /// SwiftUI 的 ScrollView 在 AppKit 里就是 NSScrollView，这里只滚已有视图，不改生产代码。
         /// 详情页复用同一个 ScrollView，每个详情场景进来后都先回顶，否则会继承上一个场景的滚动位置。
         enum ScrollEdge { case top, bottom }
+        /// 发起 Sheet 自己的纵向滚动区：跳过背后的列表/详情滚动区。
+        func scrollSheetToBottom() -> Bool {
+            var candidates: [NSScrollView] = []
+            func find(_ v: NSView) {
+                if let sc = v as? NSScrollView { candidates.append(sc) }
+                for sub in v.subviews { find(sub) }
+            }
+            find(shell.hostingView)
+            let visible = candidates.filter { $0.contentView.bounds.height > 100 }
+            guard let sc = visible.min(by: { $0.contentView.bounds.height < $1.contentView.bounds.height }),
+                  let doc = sc.documentView else { return false }
+            let y = max(0, doc.bounds.height - sc.contentView.bounds.height)
+            sc.contentView.scroll(to: NSPoint(x: 0, y: y))
+            sc.reflectScrolledClipView(sc.contentView)
+            return true
+        }
         func scrollPopover(to edge: ScrollEdge) -> Bool {
             let host = shell.hostingView
             var found: NSScrollView?
@@ -191,6 +223,7 @@ struct UISnapshotHarness {
         for scene in scenes {
             // 每个场景从一份干净的合成模型开始；导航、面板、连接状态都复位。
             env.model.replace(with: UISnapshotFixtures.snapshot(templates, fixture: scene.fixture))
+            env.model.noteServerFeatures(scene.fixture == .research ? [featureResearch] : [])
             env.model.setConnectionState(.connected)
             controller.nav = PopoverNavigation()
             controller.dismissSheet()
@@ -225,10 +258,33 @@ struct UISnapshotHarness {
                 extra["agentSelected"] = press.found
                 extra["axTree"] = writeAXDump(press.dump, found: press.found)
                 if !press.found { extra["selectionStatus"] = "NOT_RUN" }
+            case .popoverResearchList:
+                if controller.researchCandidatesCollapsed { controller.toggleResearchCandidates() }
+                extra["candidateCount"] = controller.model.researchCandidates.count
+            case .popoverResearchLaunch, .popoverResearchLaunchConfig:
+                controller.openResearchLaunch(UISnapshotFixtures.researchCandidateID)
+                if scene == .popoverResearchLaunchConfig {
+                    try await settle(0.4)
+                    extra["scrolledToExecutionConfig"] = scrollSheetToBottom()
+                }
+            case .popoverResearchDetail:
+                controller.openDetail("task_031")
+                try await settle(0.4)
+                extra["scrolledToBottom"] = scrollPopover(to: .bottom)
+                extra["timelineCount"] = controller.timeline("task_031").count
+                extra["fetchedDetailVersion"] = controller.fetchedDetails["task_031"]?.version ?? -1
+            case .popoverResearchReject:
+                controller.openDetail("task_030")
+                controller.perform(.reject, on: "task_030")
+            case .settingsFolo:
+                settings.select(.connectors)
+                settings.settingsController.open(.folo)
             }
             // 让 SwiftUI 完成布局，并让端点坐标的 preference 回写（`Task { @MainActor in centers = … }`）真正执行：
             // 连线只在主线程让出之后才画（SettingsRouteGraphViewTests）。
             try await settle(1.2)
+            if scene == .popoverResearchDetail { extra["scrolledToBottomAfterRefresh"] = scrollPopover(to: .bottom) }
+            if scene == .popoverResearchLaunch || scene == .popoverResearchLaunchConfig { extra["candidateVersion"] = controller.researchLaunchVersion ?? 0 }
             if scene == .popoverListConnectionNotRunning {
                 // §11.2「连不上服务时」：横幅 + 最后一次快照置灰。和真实断线路径一样，同时标 stale。
                 env.model.setConnectionState(.notRunning)
@@ -238,6 +294,7 @@ struct UISnapshotHarness {
             // 换模型会触发「新消息已进入待领取」之类的提示条，截图前关掉，它不是场景的一部分。
             env.toasts.dismiss()
             try await settle(0.1)
+            if scene == .popoverResearchLaunchConfig { extra["scrolledToExecutionConfigBeforeCapture"] = scrollSheetToBottom() }
 
             let targetWindow: NSWindow? = scene.target == .popover ? shell.hostingView.window : settings.window
             // App 侧 fixture 的内容摘要（事项 ID、状态、标题；详情页打开的是哪一件），给 manifest 登记两侧 fixture 差异用。
@@ -362,7 +419,8 @@ struct UISnapshotHarness {
     }
 
     /// 金样例只用来建客户端和连接；事项由 `UISnapshotFixtures` 合成。
-    @MainActor private func harnessEnvironment(templates: UISnapshotFixtures.Templates) throws -> AppEnvironment {
+    @MainActor private func harnessEnvironment(templates: UISnapshotFixtures.Templates, sender: UISnapshotHarnessSender,
+                                                system: UISnapshotHarnessSystem) throws -> AppEnvironment {
         let model = UISnapshotFixtures.model(templates, fixture: .base)
         model.noteServerVersion("harness")
         let paths = LoopbackPaths(dataDir: "/test/data", socketPath: "/test/socket", uiTokenPath: "/test/token")

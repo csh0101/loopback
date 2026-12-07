@@ -1,0 +1,5 @@
+=== RUN   TestAM041RealFoloCandidateChain
+    am041_folo_real_chain_test.go:117: real folo chain: {"candidates":1,"cursor_present":true,"elapsed_ms":3123,"max_pages":1,"new_candidates":1,"page_size":1,"source_status":"ok","status":"PASS","truncated":false,"via":"rpc status.sources + research.list.total_count; store read after stop"}
+--- PASS: TestAM041RealFoloCandidateChain (3.13s)
+PASS
+ok  	github.com/csh0101/loopback/server/e2e	4.650s

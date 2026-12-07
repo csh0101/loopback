@@ -73,6 +73,9 @@ func (v *visibility) CanSee(ctx context.Context, tx store.ReadTx, p Principal, i
 	if p.Role != protocol.RoleAgent || p.Client == nil || item.Kind != protocol.KindTask {
 		return false, nil
 	}
+	if IsResearchItem(item) && !p.HasFeature(protocol.FeatureResearch) {
+		return false, nil
+	}
 	a := p.Client
 	if strEq(item.HolderClientID, a.ID) || strEq(item.AssigneeClientID, a.ID) {
 		return true, nil
@@ -224,6 +227,11 @@ func (v *views) ItemView(ctx context.Context, tx store.ReadTx, item *store.Item,
 	if iv.Plan == nil {
 		iv.Plan = protocol.List[protocol.Step]{}
 	}
+	if brief, ok, err := ResearchBriefOf(item); err != nil {
+		return iv, err
+	} else if ok {
+		iv.Research = &brief
+	}
 	if item.ProgressAt != nil {
 		iv.ProgressAt = protocol.TimePtr(*item.ProgressAt)
 	}
@@ -312,6 +320,12 @@ func (v *views) TaskView(ctx context.Context, tx store.ReadTx, item *store.Item,
 	}
 	if tv.Plan == nil {
 		tv.Plan = protocol.List[protocol.Step]{}
+	}
+	if brief, ok, err := ResearchBriefOf(item); err != nil {
+		return tv, err
+	} else if ok {
+		tv.Research = &brief
+		tv.UntrustedFields = append(tv.UntrustedFields, protocol.UntrustedResearchSources)
 	}
 	if item.Origin.ContentTrust == protocol.ContentTrustThirdParty {
 		tv.UntrustedFields = append(tv.UntrustedFields, protocol.UntrustedTitle, protocol.UntrustedSummary)
@@ -408,6 +422,9 @@ func (v *views) SourceView(_ context.Context, _ store.ReadTx, s *store.Source) (
 	sv := protocol.SourceView{ID: s.ID, Type: protocol.SourceViewType(s.Type), DisplayName: NormalizeText(s.DisplayName, false), Letter: NormalizeText(s.Letter, false),
 		Status: s.Status, StatusMessage: s.StatusMessage, Config: protocol.Object{},
 		Routable: s.Status != protocol.SourceUnconfigured && s.Status != protocol.SourceRemoved}
+	if s.ID == protocol.SourceIDFolo {
+		sv.Routable = false // src_folo 不进入路由图（AM-041 / I-R-4）
+	}
 	if s.LastEventAt != nil {
 		sv.LastEventAt = protocol.TimePtr(*s.LastEventAt)
 	}

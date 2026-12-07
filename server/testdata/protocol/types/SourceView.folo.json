@@ -1,0 +1,11 @@
+{
+  "id": "src_folo",
+  "type": "folo",
+  "display_name": "Folo",
+  "letter": "F",
+  "status": "unconfigured",
+  "status_message": "",
+  "last_event_at": null,
+  "routable": false,
+  "config": {}
+}

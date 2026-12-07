@@ -120,7 +120,7 @@ struct PopoverDetailView: View {
                     linkButton("查看原始消息", key: "detail.origin") { controller.openOriginal(itemID) }
                 }
             }
-        case .summary(let text), .rework(let text):
+        case .summary(let text), .rework(let text), .researchQuestion(let text), .researchDecision(let text):
             quote(text)
         case .created(let text), .executor(let text), .heartbeat(let text), .claimRule(let text):
             Text(verbatim: text).font(body).foregroundStyle(palette.fg).fixedSize(horizontal: false, vertical: true)

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/csh0101/loopback/server/internal/protocol"
@@ -387,7 +388,13 @@ func uiItem(tx store.ReadTx, p Principal, itemID string) (*store.Item, error) {
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, errNotFound()
 	}
-	return item, err
+	if err != nil {
+		return nil, err
+	}
+	if IsResearchItem(item) && !p.HasFeature(protocol.FeatureResearch) {
+		return nil, errNotFound()
+	}
+	return item, nil
 }
 
 func checkVersion(item *store.Item, expected *int64) error {
@@ -1063,6 +1070,13 @@ func (t *transitions) Submit(ctx context.Context, tx store.WriteTx, p Principal,
 	default:
 		return nil, errInvalidState(item.State)
 	}
+	brief, hasBrief, err := ResearchBriefOf(item)
+	if err != nil {
+		return nil, err
+	}
+	if hasBrief && !researchHasUnverifiedLine(in.Summary) {
+		return nil, protocol.BadRequest("summary", "缺少未验证项行").WithDetail(protocol.DetailReason, protocol.ResearchReasonUnverifiedLineMissing)
+	}
 	var ids []string
 	if in.ArtifactIDs != nil {
 		seen := make(map[string]bool, len(*in.ArtifactIDs))
@@ -1082,6 +1096,14 @@ func (t *transitions) Submit(ctx context.Context, tx store.WriteTx, p Principal,
 	artIDs := make([]string, 0, len(attached))
 	for _, a := range attached {
 		artIDs = append(artIDs, a.ID)
+	}
+	if hasBrief {
+		if t.c.ResearchArtifacts == nil {
+			return nil, protocol.NewError(protocol.CodeInternal, "研究校验器不可用")
+		}
+		if err := t.c.ResearchArtifacts.Validate(ctx, tx, ResearchSubmission{ItemID: item.ID(), Round: item.Round, Brief: brief, Artifacts: attached}); err != nil {
+			return nil, err
+		}
 	}
 	if len(attached) == 0 && len(ids) > 0 {
 		artIDs = ids
@@ -1111,6 +1133,17 @@ func (t *transitions) Submit(ctx context.Context, tx store.WriteTx, p Principal,
 		return nil, err
 	}
 	return item, bump(tx, item, now)
+}
+
+// researchHasUnverifiedLine 检查提交说明中是否有独立一行以「未验证项：」开头（AM-041）。
+func researchHasUnverifiedLine(summary string) bool {
+	for _, line := range strings.Split(summary, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "未验证项：") && strings.TrimSpace(strings.TrimPrefix(trimmed, "未验证项：")) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // AgentRelease 实现 tasks.release（SPEC §5.3 T13、§5.3 搁置中被操作）：有效状态 in_progress、waiting_input →
@@ -1227,8 +1260,33 @@ func (t *transitions) Accept(ctx context.Context, tx store.WriteTx, p Principal,
 	}
 	now := t.now()
 	wasReview := item.State == protocol.StateAwaitingReview
+	latest, err := tx.Submissions(item.Seq, 1)
+	if err != nil {
+		return nil, err
+	}
+	type timelineArtifact struct {
+		ID     string `json:"id"`
+		SHA256 string `json:"sha256"`
+	}
+	data := protocol.Object{protocol.TimelineDataArtifacts: []timelineArtifact{}}
+	if len(latest) > 0 {
+		last := latest[0]
+		data[protocol.TimelineDataRound] = last.Round
+		artifacts := make([]timelineArtifact, 0, len(last.ArtifactIDs))
+		for _, id := range last.ArtifactIDs {
+			a, err := tx.Artifact(id)
+			if errors.Is(err, store.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			artifacts = append(artifacts, timelineArtifact{ID: a.ID, SHA256: a.SHA256})
+		}
+		data[protocol.TimelineDataArtifacts] = artifacts
+	}
 	t.close(item, protocol.CloseAccepted, now)
-	if err := t.tl(ctx, tx, item, ActorUser, protocol.TLItemAccepted, "你确认完成，事项已闭环", nil); err != nil {
+	if err := t.tl(ctx, tx, item, ActorUser, protocol.TLItemAccepted, "你确认完成，事项已闭环", data); err != nil {
 		return nil, err
 	}
 	if wasReview {

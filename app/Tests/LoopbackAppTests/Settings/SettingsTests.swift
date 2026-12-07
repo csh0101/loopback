@@ -82,7 +82,7 @@ private actor FakeSender: PopoverCommandSending {
         case .routesAdd, .routesRemove, .serviceSetAccepting:
             result = UndoResult(undoToken: "undo-\(method.rawValue)", cursor: 10)
         case .clientsApprove, .clientsReject, .clientsRemove, .sourcesPause, .sourcesRemove, .feishuPause, .feishuConfigure,
-             .feishuUnbind, .feishuConfirmOwner, .dataClear, .itemsUndo:
+             .feishuUnbind, .feishuConfirmOwner, .foloPause, .dataClear, .itemsUndo:
             result = MutationResult(cursor: 11)
         case .feishuPairingCode:
             result = CodeResult(code: "123456", expiresAt: Fixture.time(600), cursor: 11)
@@ -234,6 +234,31 @@ struct SettingsTests {
         let removed = Fixture.source(id: "src_cli_cli_x", type: .cli, name: "x", letter: "X", status: .removed)
         #expect(SettingsConnectorBuilder.gallery(snapshot: Fixture.snapshot(sources: [removed], clients: []), query: "", category: .all,
                                                  feishuTesting: false, now: Fixture.now.date!, calendar: calendar).connected.isEmpty)
+    }
+
+    @Test("AM-041 Folo 卡片：未配置在可添加区，配置后可暂停，定位到独立卡片")
+    func foloCard() async throws {
+        let unconfigured = Fixture.source(id: sourceIDFolo, type: .folo, name: "Folo", letter: "F", status: .unconfigured, routable: false)
+        var gallery = SettingsConnectorBuilder.gallery(snapshot: Fixture.snapshot(sources: [unconfigured], clients: []), query: "", category: .all,
+                                                       feishuTesting: false, now: Fixture.now.date!, calendar: calendar)
+        #expect(gallery.available.first { $0.id == .folo }?.name == "Folo")
+        #expect(gallery.available.first { $0.id == .folo }?.detail == "配置后，收藏会进入研究候选")
+
+        let configured = Fixture.source(id: sourceIDFolo, type: .folo, name: "Folo", letter: "F", status: .ok, lastEventAt: Fixture.time(-120))
+        gallery = SettingsConnectorBuilder.gallery(snapshot: Fixture.snapshot(sources: [configured], clients: []), query: "", category: .all,
+                                                    feishuTesting: false, now: Fixture.now.date!, calendar: calendar)
+        #expect(gallery.connected.map(\.name) == ["Folo"])
+        #expect(gallery.connected.first?.action == .manage)
+        let c = make(Fixture.snapshot(sources: [configured], clients: []))
+        #expect(c.locate(sourceID: sourceIDFolo) == .connectors)
+        #expect(c.connectorDetail == .folo)
+        #expect(!c.foloCard.paused && !c.foloCard.unconfigured)
+        #expect(c.foloCard.lastEvent != "还没有记录")
+        await run(c.toggleFoloPaused())
+        let calls = await sender.calls
+        #expect(calls.map(\.method) == [.foloPause])
+        #expect(try params(FoloPauseParams.self, at: 0, calls: calls).paused)
+        #expect(c.toasts.current?.text == "已暂停 Folo 同步")
     }
 
     @Test("飞书卡片：信息、监听设置、未绑定、待确认换绑、O-1 降级帮助文字")
@@ -782,6 +807,8 @@ struct SettingsTests {
         #expect(seen.cursors == [nil, "c1"])
         #expect(text == "{\"format\":\"loopback-export\",\"version\":2,\"a\":1}")
         #expect(SettingsExportAssembler.isValidDocument(text))
+        #expect(SettingsExportAssembler.isValidDocument(#"{"format":"loopback-export","version":3,"research_candidates":[]}"#))
+        #expect(!SettingsExportAssembler.isValidDocument(#"{"format":"loopback-export","version":4}"#))
         #expect(!SettingsExportAssembler.isValidDocument("{\"format\":\"x\"}"))
         #expect(!SettingsExportAssembler.isValidDocument("[]"))
         #expect(!SettingsExportAssembler.isValidDocument("{\"format\":\"loopback-export\",\"a\":1}"))

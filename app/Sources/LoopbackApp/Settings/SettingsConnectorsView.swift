@@ -12,6 +12,7 @@ struct SettingsConnectorsPage: View {
                 switch controller.connectorDetail {
                 case nil: gallery
                 case .feishu: SettingsFeishuCardView(controller: controller)
+                case .folo: SettingsFoloCardView(controller: controller)
                 case .cli: cliDetail
                 case .agent: agentDetail
                 }

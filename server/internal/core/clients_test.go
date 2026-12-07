@@ -435,6 +435,27 @@ func TestP07_PendingLimitDisplayNameReserved(t *testing.T) {
 	}
 }
 
+func TestAM041FoloReservedClientName(t *testing.T) {
+	e := newP3(t)
+	found := false
+	for _, name := range ReservedClientNames {
+		if name == "folo" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("folo 必须在 ReservedClientNames 中")
+	}
+	for _, kind := range []protocol.ClientKind{protocol.ClientAgent, protocol.ClientSource} {
+		_, err := e.p12Register("", kind, "folo")
+		wantCode(t, err, protocol.CodeBadRequest)
+		if f, _ := p12DetailOf(err, protocol.DetailField).(string); f != "name" {
+			t.Fatalf("%s: field = %q", kind, f)
+		}
+	}
+}
+
 func TestP07_SimilarNames(t *testing.T) {
 	for _, c := range []struct {
 		a, b string

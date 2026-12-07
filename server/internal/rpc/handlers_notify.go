@@ -48,7 +48,7 @@ func notifyHandleAck(ctx context.Context, env *Env, tx store.WriteTx, p *protoco
 	if env.Services == nil || env.Services.Notify == nil {
 		return nil, protocol.NewError(protocol.CodeInternal, "通知策略不可用")
 	}
-	if err := env.Services.Notify.Ack(ctx, tx, p.IDs); err != nil {
+	if err := env.Services.Notify.AckWithResearch(ctx, tx, p.IDs, env.Principal.HasFeature(protocol.FeatureResearch)); err != nil {
 		return nil, err
 	}
 	return &protocol.MutationResult{}, nil

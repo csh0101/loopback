@@ -152,6 +152,46 @@ func (e *eligibility) Order(_ context.Context, tx store.ReadTx, agent *store.Cli
 	return out, nil
 }
 
+// OrderVisible 与 Order 相同，但额外过滤未声明 research 的连接（AM-041）。
+func (e *eligibility) OrderVisible(_ context.Context, tx store.ReadTx, p Principal, agent *store.Client, limit int) ([]*store.Item, error) {
+	if agent == nil {
+		return nil, nil
+	}
+	items, err := tx.ListItems(store.ItemQuery{States: []protocol.State{protocol.StatePending}, Kinds: []protocol.Kind{protocol.KindTask}})
+	if err != nil {
+		return nil, err
+	}
+	rc := newRouteCache(tx)
+	out := make([]*store.Item, 0, len(items))
+	for _, it := range items {
+		if IsResearchItem(it) && !p.HasFeature(protocol.FeatureResearch) {
+			continue
+		}
+		ok, err := eligibleWith(rc, it, agent)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, it)
+		}
+	}
+	slices.SortStableFunc(out, lessForAgent(agent))
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// OrderVisible 使用能力感知顺序；未实现该可选方法时退回原 Order（AM-041）。
+func OrderVisible(ctx context.Context, tx store.ReadTx, e Eligibility, p Principal, agent *store.Client, limit int) ([]*store.Item, error) {
+	if vo, ok := e.(interface {
+		OrderVisible(context.Context, store.ReadTx, Principal, *store.Client, int) ([]*store.Item, error)
+	}); ok {
+		return vo.OrderVisible(ctx, tx, p, agent, limit)
+	}
+	return e.Order(ctx, tx, agent, limit)
+}
+
 // approvedAgents 返回全部已批准的智能体（按 ListClients 的顺序）。
 func approvedAgents(tx store.ReadTx) ([]*store.Client, error) {
 	return tx.ListClients(store.ClientQuery{Kinds: []protocol.ClientKind{protocol.ClientAgent},

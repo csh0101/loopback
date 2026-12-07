@@ -184,6 +184,7 @@ struct PopoverSheetView: View {
         case .quickRecord: QuickRecordSheet(controller: controller, focus: focus)
         case .assign(let id): AssignSheet(controller: controller, itemID: id, focus: focus)
         case .replySource(let id): ReplySourceSheet(controller: controller, itemID: id, focus: focus)
+        case .researchLaunch(let candidateID): ResearchLaunchSheet(controller: controller, candidateID: candidateID, focus: focus)
         }
     }
 }
@@ -245,10 +246,12 @@ struct SnoozeSheet: View {
 /// 「继续回答」 and 「打回修改」 (§11.5).
 struct TextFormSheet: View {
     enum Kind { case answer, reject }
+    static let researchRejectReasons = ["证据不足", "结论偏差", "范围不对", "需补查未验证项"]
     let controller: PopoverController
     let itemID: ItemID
     let kind: Kind
     let focus: FocusState<PopoverFocus?>.Binding
+    @State private var selectedReasons: Set<String> = []
     @Environment(\.popoverPalette) private var palette
 
     var body: some View {
@@ -265,6 +268,22 @@ struct TextFormSheet: View {
                 Text(verbatim: "告诉 \(agent) 要改什么")
                     .font(.system(size: PopoverMetrics.textSM))
                     .foregroundStyle(palette.muted)
+                if item?.research != nil {
+                    Text(verbatim: "结构化打回，不是对话。\(agent) 只会按下面的要求开启下一轮，本轮成果保留为只读快照。")
+                        .font(.system(size: PopoverMetrics.textXS)).foregroundStyle(palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ChipFlow(spacing: 6) {
+                        ForEach(Self.researchRejectReasons, id: \.self) { reason in
+                            let selected = selectedReasons.contains(reason)
+                            PopoverButton(title: reason, kind: selected ? .primary : .normal,
+                                          focusKey: .control("reject.reason.\(reason)"), focus: focus) {
+                                if selected { selectedReasons.remove(reason) } else { selectedReasons.insert(reason) }
+                            }
+                            .accessibilityLabel(Text(verbatim: "打回原因：\(reason)"))
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
+                    }
+                }
             }
             FieldLabel(text: kind == .answer ? "你的回复" : "修改意见", required: true)
             SheetTextEditor(text: $controller.draftText, limit: kind == .answer ? 2000 : 1000,
@@ -294,12 +313,19 @@ struct TextFormSheet: View {
                 Button("") { submit() }.keyboardShortcut(.return, modifiers: .command).hidden()
             }
         }
-        .onAppear { focus.wrappedValue = .control("sheet.text") }
+        .onAppear {
+            selectedReasons.removeAll()
+            focus.wrappedValue = .control("sheet.text")
+        }
     }
 
     private func submit() {
         Task {
-            if kind == .answer { controller.requestSend(itemID) } else { await controller.submitReject(itemID) }
+            if kind == .answer {
+                controller.requestSend(itemID)
+            } else {
+                await controller.submitReject(itemID, reasons: kind == .reject ? Array(selectedReasons) : [])
+            }
             if controller.draftError != nil { focus.wrappedValue = .control("sheet.text") }
         }
     }
@@ -488,6 +514,22 @@ struct ReplySourceSheet: View {
 /// Reachable from every state that has a submission (§11.4) and from the archive (§11.6); opening a
 /// file changes nothing about the item.
 struct ArtifactsSheet: View {
+    struct Presentation {
+        let submission: Submission?
+        let readOnly: Bool
+        let acceptedLatest: Bool
+        let reviewing: Bool
+    }
+
+    /// 最近 3 轮来自 `ItemView.submissions`；选中更早轮次时只读，验收只对当前轮次开放。
+    static func presentation(item: ItemView?, submissions: [Submission], selectedRound: Int?) -> Presentation {
+        let submission = submissions.first { $0.round == selectedRound } ?? submissions.first
+        let readOnly = submission.map { sub in item.map { sub.round < $0.round } ?? false } ?? false
+        let acceptedLatest = item?.state == .done && item?.closeReason == .accepted && submission?.round == item?.round
+        return Presentation(submission: submission, readOnly: readOnly, acceptedLatest: acceptedLatest,
+                            reviewing: item?.state == .awaitingReview && !readOnly)
+    }
+
     let controller: PopoverController
     let itemID: ItemID
     let focus: FocusState<PopoverFocus?>.Binding
@@ -495,12 +537,63 @@ struct ArtifactsSheet: View {
 
     var body: some View {
         let item = controller.knownItem(itemID)
-        let submission = item.flatMap(PopoverDetailBuilder.latestSubmission)
-        let reviewing = item?.state == .awaitingReview
+        let submissions = item?.submissions ?? []
+        let presentation = ArtifactsSheet.presentation(item: item, submissions: submissions, selectedRound: controller.selectedSubmissionRound)
+        let submission = presentation.submission
+        let readOnly = presentation.readOnly
+        let acceptedLatest = presentation.acceptedLatest
+        let reviewing = presentation.reviewing
         let agent = (item?.holder ?? item?.executor)?.displayName ?? "智能体"
         PopoverSheetContainer(title: "成果预览", focus: focus, close: controller.dismissSheet) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
+                    if let brief = item?.research {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: "来源").font(.system(size: PopoverMetrics.textXS, weight: .semibold)).foregroundStyle(palette.muted)
+                            ForEach(brief.sources, id: \.key) { source in
+                                HStack(spacing: 6) {
+                                    Text(verbatim: source.key).font(.system(size: PopoverMetrics.textXS, design: .monospaced)).foregroundStyle(palette.muted)
+                                    Text(verbatim: source.title).font(.system(size: PopoverMetrics.textSM)).foregroundStyle(palette.fg).lineLimit(1)
+                                    if let author = source.authorLabel {
+                                        Text(verbatim: [author, PopoverText.relative(source.favoritedAt, now: controller.now, calendar: controller.calendar)]
+                                            .compactMap { $0 }.joined(separator: " · "))
+                                            .font(.system(size: PopoverMetrics.textXS)).foregroundStyle(palette.muted)
+                                    } else if let when = PopoverText.relative(source.favoritedAt, now: controller.now, calendar: controller.calendar) {
+                                        Text(verbatim: when).font(.system(size: PopoverMetrics.textXS)).foregroundStyle(palette.muted)
+                                    }
+                                }
+                                .accessibilityElement(children: .combine)
+                            }
+                            Text(verbatim: "来源存在不等于内容已核验")
+                                .font(.system(size: PopoverMetrics.textXS)).foregroundStyle(palette.warnText)
+                        }
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: PopoverMetrics.radiusSM).fill(palette.groupBg))
+                    }
+                    if submissions.count > 1 && (item?.round ?? 0) > 1 {
+                        HStack(spacing: 6) {
+                            Text(verbatim: "成果轮次").font(.system(size: PopoverMetrics.textXS)).foregroundStyle(palette.muted)
+                            ForEach(submissions.prefix(3), id: \.round) { round in
+                                let selected = controller.selectedSubmissionRound == round.round
+                                    || (controller.selectedSubmissionRound == nil && submissions.first?.round == round.round)
+                                PopoverButton(title: "第 \(round.round) 轮", kind: selected ? .primary : .normal,
+                                              focusKey: .control("artifacts.round.\(round.round)"), focus: focus) {
+                                    controller.selectSubmissionRound(round.round)
+                                }
+                                .accessibilityLabel(Text(verbatim: "成果轮次：第 \(round.round) 轮"))
+                                .accessibilityAddTraits(selected ? .isSelected : [])
+                            }
+                        }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(Text(verbatim: "成果轮次"))
+                    }
+                    if readOnly {
+                        Text(verbatim: "第 \(submission?.round ?? 0) 轮成果 · 只读")
+                            .font(.system(size: PopoverMetrics.textSM, weight: .semibold)).foregroundStyle(palette.warnText)
+                    } else if acceptedLatest {
+                        Text(verbatim: "第 \(submission?.round ?? 0) 轮成果 · 已验收")
+                            .font(.system(size: PopoverMetrics.textSM, weight: .semibold)).foregroundStyle(palette.successText)
+                    }
                     if let submission {
                         if let note = Self.roundNote(submission, item: item) {
                             Text(verbatim: note)
@@ -530,32 +623,53 @@ struct ArtifactsSheet: View {
             }
             .frame(maxHeight: 250)
             .background(RoundedRectangle(cornerRadius: 8).fill(palette.groupBg))
-            HStack(spacing: 8) {
-                if reviewing, item?.resume != nil {
-                    PopoverButton(title: "回到 \(agent) 修改", kind: .quiet, focusKey: .control("artifacts.resume"), focus: focus) {
-                        controller.startResume(itemID)
+            VStack(alignment: .leading, spacing: 8) {
+                ChipFlow(spacing: 8) {
+                    if reviewing, item?.resume != nil {
+                        PopoverButton(title: "回到 \(agent) 修改", kind: .quiet, focusKey: .control("artifacts.resume"), focus: focus) {
+                            controller.startResume(itemID)
+                        }
+                    }
+                    if let submission {
+                        PopoverButton(title: "保存副本", kind: .quiet, focusKey: .control("artifacts.saveCopy"), focus: focus) {
+                            if let meta = submission.artifacts.first(where: { $0.id == controller.selectedArtifactID }) ?? submission.artifacts.first {
+                                controller.saveCopy(of: meta)
+                            }
+                        }
+                        if item?.research != nil {
+                            PopoverButton(title: "导出引用", kind: .quiet, focusKey: .control("artifacts.exportCitations"), focus: focus) {
+                                controller.exportCitations(itemID: itemID, submission: submission)
+                            }
+                        }
+                    }
+                    if reviewing {
+                        PopoverButton(title: "打回修改", kind: .quiet, focusKey: .control("artifacts.reject"), focus: focus) {
+                            controller.perform(.reject, on: itemID)
+                        }
                     }
                 }
-                Spacer()
-                PopoverButton(title: "关闭", focusKey: .control("sheet.cancel"), focus: focus) { controller.dismissSheet() }
-                if reviewing {
-                    PopoverButton(title: "标记完成", kind: .primary, focusKey: .control("artifacts.accept"), focus: focus) {
-                        Task { await controller.accept(itemID, fadeOut: false) }
+                HStack(spacing: 8) {
+                    Spacer()
+                    PopoverButton(title: "关闭", focusKey: .control("sheet.cancel"), focus: focus) { controller.dismissSheet() }
+                    if reviewing {
+                        PopoverButton(title: "标记完成", kind: .primary, focusKey: .control("artifacts.accept"), focus: focus) {
+                            Task { await controller.accept(itemID, fadeOut: false) }
+                        }
                     }
                 }
             }
             .padding(.top, 4)
         }
-        .task(id: itemID) {
+        .task(id: "\(itemID):\(controller.selectedSubmissionRound ?? 0)") {
             // Ask where each present file is before offering any button (§17.5); nothing is opened here.
-            await controller.resolveArtifacts(of: controller.knownItem(itemID).flatMap(PopoverDetailBuilder.latestSubmission))
+            await controller.resolveArtifacts(of: controller.knownItem(itemID)?.submissions.first { $0.round == controller.selectedSubmissionRound } ?? controller.knownItem(itemID).flatMap(PopoverDetailBuilder.latestSubmission))
         }
         .onAppear { focus.wrappedValue = .control("sheet.cancel") }
     }
 
     /// During rework the latest submission is the previous round's; say which round the files are from.
     static func roundNote(_ submission: Submission, item: ItemView?) -> String? {
-        guard let item, item.round > submission.round else { return nil }
+        guard let item, item.round > submission.round, item.state == .pending || item.state == .inProgress else { return nil }
         return "第 \(submission.round) 轮提交的成果，第 \(item.round) 轮尚未提交"
     }
 
@@ -643,6 +757,7 @@ struct SheetTextEditor: View {
     @Binding var text: String
     let limit: Int
     let invalid: Bool
+    var maxHeight: CGFloat = 120
     let focusKey: PopoverFocus
     let focus: FocusState<PopoverFocus?>.Binding
     @Environment(\.popoverPalette) private var palette
@@ -653,7 +768,7 @@ struct SheetTextEditor: View {
             .foregroundStyle(palette.fg)
             .scrollContentBackground(.hidden)
             .padding(4)
-            .frame(minHeight: 72, maxHeight: 120)
+            .frame(minHeight: 72, maxHeight: maxHeight)
             .background(RoundedRectangle(cornerRadius: PopoverMetrics.radiusSM).fill(palette.groupBg))
             .overlay(RoundedRectangle(cornerRadius: PopoverMetrics.radiusSM)
                 .strokeBorder(invalid ? palette.danger : palette.sepStrong, lineWidth: 0.5))

@@ -1,0 +1,36 @@
+{
+  "commit" : "7ee9449-dirty-w2",
+  "finishedAt" : "2026-12-06T07:41:49Z",
+  "harness" : "ResearchArtifactSnapshotHarness",
+  "scenes" : [
+    {
+      "action" : "task_031 + perform(.openArtifacts) + selectSubmissionRound(1)",
+      "artifactAccess" : {
+        "art_research_citations" : "unavailable(\"成果文件缺失\")",
+        "art_research_memo" : "unavailable(\"成果文件缺失\")"
+      },
+      "commit" : "7ee9449-dirty-w2",
+      "content" : {
+        "file" : "popover-research-artifacts-readonly.popover.png",
+        "height" : 848,
+        "width" : 744
+      },
+      "fixture" : "research",
+      "popover_content" : {
+        "height" : 424,
+        "width" : 372,
+        "x" : 13,
+        "y" : 13
+      },
+      "quickLook" : "NOT_RUN",
+      "quickLookReason" : "Quick Look terminates the Swift Testing process on this host; reproduced on the HEAD baseline",
+      "scene" : "popover-research-artifacts-readonly",
+      "selectedSubmissionRound" : 1,
+      "source" : "app",
+      "spec" : "AM-041 §7.4–7.7 旧轮只读与轮次切换",
+      "status" : "captured"
+    }
+  ],
+  "schema" : "loopback-ui-harness\/scenes\/1",
+  "source" : "app"
+}

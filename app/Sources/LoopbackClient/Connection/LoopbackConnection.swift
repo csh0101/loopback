@@ -136,7 +136,7 @@ public final class LoopbackConnection: @unchecked Sendable {
     public static func connect(
         options: LoopbackConnectionOptions,
         onEvent: (@Sendable (EventEnvelope) -> Void)? = nil,
-        onClose: (@Sendable (any Error?) -> Void)? = nil
+        onClose: (@Sendable ((any Error)?) -> Void)? = nil
     ) async throws -> LoopbackConnection {
         if options.paths.socketFallback {
             let dir = (options.paths.socketPath as NSString).deletingLastPathComponent
@@ -166,7 +166,8 @@ public final class LoopbackConnection: @unchecked Sendable {
         channel.start(onEvent: onEvent ?? { _ in }, onClose: onClose)
 
         do {
-            let params = HelloParams(client: HelloClient(kind: options.clientKind, version: options.clientVersion))
+            let params = HelloParams(client: HelloClient(kind: options.clientKind, version: options.clientVersion,
+                                                           features: [featureResearch]))
             let hello: HelloResult
             do {
                 hello = try await channel.call(.hello, params: params, token: token, as: HelloResult.self)

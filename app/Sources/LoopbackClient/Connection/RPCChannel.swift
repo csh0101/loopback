@@ -25,7 +25,7 @@ public final class RPCChannel: @unchecked Sendable {
     private var nextID = 0
     private var closingError: (any Error)?
     private var eventHandler: (@Sendable (EventEnvelope) -> Void)?
-    private var closeHandler: (@Sendable (any Error?) -> Void)?
+    private var closeHandler: (@Sendable ((any Error)?) -> Void)?
 
     private let reader: LineReader
     private let readQueue = DispatchQueue(label: "dev.loopback.rpc.read")
@@ -47,7 +47,7 @@ public final class RPCChannel: @unchecked Sendable {
     /// connection ends, with the error that ended it (nil for a clean close).
     public func start(
         onEvent: @escaping @Sendable (EventEnvelope) -> Void,
-        onClose: (@Sendable (any Error?) -> Void)? = nil
+        onClose: (@Sendable ((any Error)?) -> Void)? = nil
     ) {
         stateLock.lock()
         defer { stateLock.unlock() }
@@ -104,7 +104,7 @@ public final class RPCChannel: @unchecked Sendable {
                         continuation.resume(throwing: error)
                     case .success(let data):
                         do {
-                            let response = try JSONDecoder().decode(ResponseEnvelope<R>.self, from: data)
+                            let response = try LoopbackDecoder.make().decode(ResponseEnvelope<R>.self, from: data)
                             continuation.resume(returning: try response.get())
                         } catch {
                             continuation.resume(throwing: error)
@@ -193,7 +193,7 @@ public final class RPCChannel: @unchecked Sendable {
     private func handleLine(_ line: Data) throws {
         let header: EnvelopeHeader
         do {
-            header = try JSONDecoder().decode(EnvelopeHeader.self, from: line)
+            header = try LoopbackDecoder.make().decode(EnvelopeHeader.self, from: line)
         } catch {
             throw RPCChannelError.malformedLine(String(decoding: line.prefix(200), as: UTF8.self))
         }
@@ -203,7 +203,7 @@ public final class RPCChannel: @unchecked Sendable {
         if header.event != nil {
             let envelope: EventEnvelope
             do {
-                envelope = try JSONDecoder().decode(EventEnvelope.self, from: line)
+                envelope = try LoopbackDecoder.make().decode(EventEnvelope.self, from: line)
             } catch {
                 throw RPCChannelError.malformedLine(String(decoding: line.prefix(200), as: UTF8.self))
             }

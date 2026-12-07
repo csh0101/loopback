@@ -1,0 +1,27 @@
+{
+  "schema": "loopback-folo-schema/1",
+  "source": "official folocli via npx --yes folocli@latest",
+  "whoami": {"ok": true, "data_present": true},
+  "collectionList": {
+    "httpStatus": 200,
+    "entries": 16,
+    "collections": 1,
+    "feeds": 10,
+    "hasNext": true,
+    "nextCursorPresent": true,
+    "entryFields": ["attachments", "author", "authorAvatar", "authorUrl", "categories", "description", "extra", "guid", "id", "insertedAt", "language", "media", "publishedAt", "summary", "title", "url"],
+    "fieldTypes": {"id": "string", "title": "string", "url": "string", "author": "nullable", "publishedAt": "string", "insertedAt": "string", "content": "string", "description": "string", "guid": "string", "media": "array", "extra": "object"}
+  },
+  "cursorPage": {"httpStatus": 200, "entries": 1, "hasNext": true, "nextCursorPresent": true},
+  "entryGet": {"httpStatus": 200, "fields": ["attachments", "author", "authorAvatar", "authorUrl", "categories", "content", "description", "extra", "feedId", "guid", "id", "insertedAt", "language", "media", "publishedAt", "summary", "title", "url"]},
+  "mappingPaths": {
+    "data.entries[0].collections.createdAt": true,
+    "data.entries[0].entries.id": true,
+    "data.entries[0].entries.title": true,
+    "data.entries[0].entries.url": true,
+    "data.entries[0].entries.author": true,
+    "data.entries[0].entries.publishedAt": true,
+    "data.entries[0].entries.insertedAt": true
+  },
+  "notes": "Only field names, types and counts are recorded. No title, author, URL, entry id, feed id, collection id or credential is included."
+}

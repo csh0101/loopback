@@ -1,0 +1,21 @@
+{
+  "schema": "loopback-w4-isolated-app/1",
+  "source": "isolated production Loopback.app",
+  "appPath": "<W4_TMP>/LoopbackW4.app",
+  "bundleIdentifier": "dev.loopback.app",
+  "temporaryLaunchHook": "present only in the temporary isolated build; removed from source before commit",
+  "dataDir": "<W4_TMP>/data",
+  "socket": "<W4_TMP>/run/loopbackd.sock",
+  "configDir": "<W4_TMP>/config",
+  "realInstallationReplaced": false,
+  "realDatabaseRead": false,
+  "realFoloRead": false,
+  "quickLookRendered": true,
+  "quickLookScreenshot": "quicklook.png",
+  "screenshotSize": {"width": 888, "height": 1012},
+  "artifactPaths": [
+    "<W4_TMP>/data/artifacts/task_001/r1/art_w4_memo-memo.md",
+    "<W4_TMP>/data/artifacts/task_001/r1/art_w4_citations-citations.json"
+  ],
+  "evidenceNotes": "Synthetic research item, candidates, timeline and files only. Temporary startup hook was used to show the isolated Popover; no production hook remains in the commit."
+}

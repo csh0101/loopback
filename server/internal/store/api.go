@@ -13,7 +13,7 @@ import (
 )
 
 // SchemaVersion 是本程序支持的最高数据库版本（SPEC §13.2）。由 P01 维护。
-const SchemaVersion = 3
+const SchemaVersion = 4
 
 // 错误（SPEC §16 F8、F9）。调用方用 errors.Is 判断。
 var (
@@ -88,17 +88,19 @@ type Commit struct {
 // 写方法会自动登记；调用方也可以手动登记（例如 service.accepting 变化）。
 // 在 Savepoint 中被回滚的登记会一并撤销。
 type ChangeSet struct {
-	Items          map[int64]bool  // 新建或更新的事项（按 seq）
-	RemovedItems   map[int64]bool  // 被删除的事项（保留期清理、清除全部数据）
-	Clients        map[string]bool // 新建或更新的客户端
-	RemovedClients map[string]bool // 不再出现在 ClientView 列表里的客户端（removed）
-	Sources        map[string]bool // 新建或更新的来源
-	Routes         bool            // 路由有变化
-	Settings       bool            // 用户设置有变化
-	Service        bool            // ServiceView 有变化（例如 service.accepting）
-	Log            []EventLogEntry // 新追加的活动记录
-	Notifies       []string        // 新插入且状态为 pending 的通知意图 ID
-	AgentEvents    []AgentEvent    // 新追加的智能体相关事件（§6.7）
+	Items              map[int64]bool  // 新建或更新的事项（按 seq）
+	ResearchItems      map[int64]bool  // AM-041：研究事项标记，删除后仍用于未声明连接过滤
+	RemovedItems       map[int64]bool  // 被删除的事项（保留期清理、清除全部数据）
+	Clients            map[string]bool // 新建或更新的客户端
+	RemovedClients     map[string]bool // 不再出现在 ClientView 列表里的客户端（removed）
+	Sources            map[string]bool // 新建或更新的来源
+	Routes             bool            // 路由有变化
+	Settings           bool            // 用户设置有变化
+	Service            bool            // ServiceView 有变化（例如 service.accepting）
+	Log                []EventLogEntry // 新追加的活动记录
+	ResearchCandidates bool            // AM-041：候选摘要有变化，提交后生成 research.changed
+	Notifies           []string        // 新插入且状态为 pending 的通知意图 ID
+	AgentEvents        []AgentEvent    // 新追加的智能体相关事件（§6.7）
 }
 
 // MarkItem 登记事项变化。
@@ -107,6 +109,14 @@ func (c *ChangeSet) MarkItem(seq int64) {
 		c.Items = map[int64]bool{}
 	}
 	c.Items[seq] = true
+}
+
+// MarkResearchItem 标记研究事项；删除时保留该标记，供未声明能力的连接过滤 item.removed。
+func (c *ChangeSet) MarkResearchItem(seq int64) {
+	if c.ResearchItems == nil {
+		c.ResearchItems = map[int64]bool{}
+	}
+	c.ResearchItems[seq] = true
 }
 
 // MarkItemRemoved 登记事项删除。
@@ -144,7 +154,7 @@ func (c *ChangeSet) MarkSource(id string) {
 // Empty 报告变更集是否为空。
 func (c *ChangeSet) Empty() bool {
 	return len(c.Items) == 0 && len(c.RemovedItems) == 0 && len(c.Clients) == 0 && len(c.RemovedClients) == 0 &&
-		len(c.Sources) == 0 && !c.Routes && !c.Settings && !c.Service && len(c.Log) == 0 && len(c.Notifies) == 0 &&
+		len(c.ResearchItems) == 0 && len(c.Sources) == 0 && !c.Routes && !c.Settings && !c.Service && len(c.Log) == 0 && !c.ResearchCandidates && len(c.Notifies) == 0 &&
 		len(c.AgentEvents) == 0
 }
 
@@ -164,13 +174,14 @@ const (
 
 // ItemQuery 是 ListItems 的条件。零值字段表示不限制。结果默认按 seq 升序。
 type ItemQuery struct {
-	States         []protocol.State
-	Kinds          []protocol.Kind
-	HolderClientID string // 当前持有者
-	AssigneeID     string // 硬指派对象
-	ExecutorID     string // 最近一次持有者
-	SourceID       string // origin.source_id
-	Tracked        *bool
+	States          []protocol.State
+	Kinds           []protocol.Kind
+	HolderClientID  string // 当前持有者
+	AssigneeID      string // 硬指派对象
+	ExecutorID      string // 最近一次持有者
+	SourceID        string // origin.source_id
+	ExcludeResearch bool   // 仅返回 research_json 为空或 null 的非研究事项（AM-041）
+	Tracked         *bool
 	// SnoozeDueBefore 非零时：state=snoozed 且 snooze.until <= 该时间（§18.7）。
 	SnoozeDueBefore time.Time
 	// ClosedBefore 非零时：closed_at < 该时间（保留期清理，§13.4）。
@@ -217,6 +228,7 @@ type Item struct {
 	// RefKey 是来源内的去重键，与 Origin.SourceID 组成唯一键（§5.6、§9.1 ref_key、F12）：
 	// 命令行来源为 items.push 的 ref；飞书为 message_id（表情事件用原消息的）；手动记录与自登记为空串（不参与去重）。
 	RefKey           string
+	ResearchJSON     json.RawMessage // AM-041：NULL/空表示非研究事项；W0 只冻结字段，tx 读写与校验在 W1 接入
 	AssigneeClientID *string
 	HolderClientID   *string
 	ExecutorClientID *string
@@ -485,9 +497,10 @@ type FeishuChat struct {
 
 // EventLogEntry 是活动记录（SPEC §15）。
 type EventLogEntry struct {
-	Seq  int64
-	At   time.Time
-	Text string
+	Seq      int64
+	At       time.Time
+	Text     string
+	Research bool // AM-041：内部可见性标记，不进入 LogLine 协议
 }
 
 // ---- 事务接口 ----

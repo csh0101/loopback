@@ -181,6 +181,9 @@ func handleItemsGet(ctx context.Context, env *Env, p *protocol.ItemsGetParams) (
 		if err != nil {
 			return err
 		}
+		if core.IsResearchItem(item) && !env.Principal.HasFeature(protocol.FeatureResearch) {
+			return protocol.NewError(protocol.CodeNotFound, "")
+		}
 		res.Item, err = env.Core.Views.ItemView(ctx, tx, item, true)
 		return err
 	})
@@ -202,11 +205,26 @@ func handleItemsArchive(ctx context.Context, env *Env, p *protocol.ItemsArchiveP
 	var res *protocol.ItemsArchiveResult
 	err := env.Core.Store.Read(ctx, func(tx store.ReadTx) error {
 		var err error
-		res, err = env.Core.DataLife.Archive(ctx, tx, p)
+		if archive, ok := env.Core.DataLife.(interface {
+			ArchiveWithResearch(context.Context, store.ReadTx, *protocol.ItemsArchiveParams, bool) (*protocol.ItemsArchiveResult, error)
+		}); ok {
+			res, err = archive.ArchiveWithResearch(ctx, tx, p, env.Principal.HasFeature(protocol.FeatureResearch))
+		} else {
+			res, err = env.Core.DataLife.Archive(ctx, tx, p)
+		}
 		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	if !env.Principal.HasFeature(protocol.FeatureResearch) {
+		filtered := res.Items[:0]
+		for _, item := range res.Items {
+			if item.Research == nil {
+				filtered = append(filtered, item)
+			}
+		}
+		res.Items = filtered
 	}
 	return res, nil
 }

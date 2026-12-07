@@ -57,6 +57,43 @@ var migrations = []migration{
 	{name: "v3 artifacts.orphaned_at", up: execAll(
 		`ALTER TABLE artifacts ADD COLUMN orphaned_at TEXT`,
 	)},
+	// v4（AM-041 W0 空壳）：研究候选、收藏、简报与活动可见性的结构先落地；
+	// 候选事务、简报 tx 读写、清除/导出和 EnsureBuiltin(src_folo) 在 W1 接入。
+	{name: "v4 folo research shell", up: execAll(
+		`CREATE TABLE research_candidates (
+			seq             INTEGER PRIMARY KEY,
+			id              TEXT NOT NULL UNIQUE,
+			state           TEXT NOT NULL,
+			title           TEXT NOT NULL,
+			version         INTEGER NOT NULL DEFAULT 1,
+			item_seq        INTEGER REFERENCES items(seq) ON DELETE CASCADE,
+			duplicate_count INTEGER NOT NULL DEFAULT 0,
+			first_seen_at   TEXT NOT NULL,
+			last_added_at   TEXT NOT NULL,
+			ignored_at      TEXT,
+			launched_at     TEXT
+		) STRICT`,
+		`CREATE UNIQUE INDEX research_candidates_item ON research_candidates(item_seq) WHERE item_seq IS NOT NULL`,
+		`CREATE INDEX research_candidates_state ON research_candidates(state, last_added_at)`,
+		`CREATE TABLE folo_favorites (
+			id            TEXT PRIMARY KEY,
+			candidate_seq INTEGER NOT NULL REFERENCES research_candidates(seq) ON DELETE CASCADE,
+			ord           INTEGER NOT NULL,
+			folo_ref      TEXT NOT NULL,
+			dedup_key     TEXT NOT NULL,
+			url           TEXT,
+			title         TEXT NOT NULL,
+			author_label  TEXT,
+			published_at  TEXT,
+			favorited_at  TEXT NOT NULL,
+			received_at   TEXT NOT NULL
+		) STRICT`,
+		`CREATE UNIQUE INDEX folo_favorites_ref ON folo_favorites(folo_ref)`,
+		`CREATE INDEX folo_favorites_dedup ON folo_favorites(dedup_key)`,
+		`CREATE INDEX folo_favorites_candidate ON folo_favorites(candidate_seq, ord)`,
+		`ALTER TABLE items ADD COLUMN research_json TEXT`,
+		`ALTER TABLE event_log ADD COLUMN research INTEGER NOT NULL DEFAULT 0`,
+	)},
 }
 
 // schemaV1 覆盖 SPEC §4 的全部实体，另加 agent_events（§6.7）、uploads（§13.1）、file_deletions（§13.4）。

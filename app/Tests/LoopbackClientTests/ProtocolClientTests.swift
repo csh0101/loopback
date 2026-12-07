@@ -12,7 +12,7 @@ private func statusResult(mode: ServiceMode = .normal, reason: String? = nil) ->
 }
 
 @MainActor
-private func startClient(
+func startClient(
     sandbox: TestSandbox,
     socketPath: String,
     diagnosticSocketPath: String? = nil,

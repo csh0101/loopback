@@ -24,6 +24,7 @@ const (
 	EventLogAppended     EventName = "log.appended"
 	EventCountsChanged   EventName = "counts.changed"
 	EventNotify          EventName = "notify"
+	EventResearchChanged EventName = "research.changed"
 )
 
 // 快照分片上限（SPEC §6.6 第 2 步）。
@@ -47,12 +48,13 @@ type SnapshotItemsData struct {
 
 // SnapshotMetaData 是 snapshot.meta 的 data（SPEC §6.6）。
 type SnapshotMetaData struct {
-	Clients  List[ClientView] `json:"clients"`
-	Sources  List[SourceView] `json:"sources"`
-	Routes   List[Route]      `json:"routes"`
-	Settings Settings         `json:"settings"`
-	Service  ServiceView      `json:"service"`
-	Log      List[LogLine]    `json:"log"`
+	Clients            List[ClientView]            `json:"clients"`
+	Sources            List[SourceView]            `json:"sources"`
+	Routes             List[Route]                 `json:"routes"`
+	Settings           Settings                    `json:"settings"`
+	Service            ServiceView                 `json:"service"`
+	Log                List[LogLine]               `json:"log"`
+	ResearchCandidates *ResearchCandidatesSnapshot `json:"research_candidates,omitempty"`
 }
 
 // SnapshotEndData 是 snapshot.end 的 data（SPEC §6.6）。
@@ -132,4 +134,5 @@ var EventData = map[EventName]func() any{
 	EventLogAppended:     func() any { return new(LogAppendedData) },
 	EventCountsChanged:   func() any { return new(CountsChangedData) },
 	EventNotify:          func() any { return new(NotifyData) },
+	EventResearchChanged: func() any { return new(ResearchChangedData) },
 }

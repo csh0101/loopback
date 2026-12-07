@@ -48,12 +48,25 @@ public enum ContentTrust: String, Codable, Sendable, Equatable, Hashable, CaseIt
     case thirdParty = "third_party"
 }
 
-/// SPEC §6.4 SourceType (§4.1.1, §4.1.9)
-public enum SourceType: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
-    case manual = "manual"
-    case cli = "cli"
-    case feishu = "feishu"
-    case agent = "agent"
+/// SPEC §6.4 SourceType (§4.1.1, §4.1.9). Default decoding is strict; the App opts into lenient unknown-value retention.
+public struct SourceType: RawRepresentable, Codable, Sendable, Equatable, Hashable {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let manual = SourceType(rawValue: "manual")
+    public static let cli = SourceType(rawValue: "cli")
+    public static let feishu = SourceType(rawValue: "feishu")
+    public static let agent = SourceType(rawValue: "agent")
+    public static let folo = SourceType(rawValue: "folo")
+    public var isKnown: Bool { [.manual, .cli, .feishu, .agent, .folo].contains(self) }
+    public init(from decoder: any Decoder) throws {
+        let rawValue = try decoder.singleValueContainer().decode(String.self)
+        self.init(rawValue: rawValue)
+        try LoopbackDecoder.checkKnown(isKnown, rawValue: rawValue, decoder: decoder)
+    }
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 /// SPEC §6.4 SnoozeOption (§5.5)
@@ -142,11 +155,24 @@ public enum LeaseEndReason: String, Codable, Sendable, Equatable, Hashable, Case
     case unknownLease = "unknown_lease"
 }
 
-/// SPEC §6.4 TaskView.untrusted_fields (§17.6)
-public enum UntrustedField: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
-    case title = "title"
-    case summary = "summary"
-    case originSenderLabel = "origin.sender_label"
+/// SPEC §6.4–6.5 UntrustedField. Default decoding is strict; the App opts into lenient unknown-value retention.
+public struct UntrustedField: RawRepresentable, Codable, Sendable, Equatable, Hashable {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let title = UntrustedField(rawValue: "title")
+    public static let summary = UntrustedField(rawValue: "summary")
+    public static let originSenderLabel = UntrustedField(rawValue: "origin.sender_label")
+    public static let researchSources = UntrustedField(rawValue: "research.sources")
+    public var isKnown: Bool { [.title, .summary, .originSenderLabel, .researchSources].contains(self) }
+    public init(from decoder: any Decoder) throws {
+        let rawValue = try decoder.singleValueContainer().decode(String.self)
+        self.init(rawValue: rawValue)
+        try LoopbackDecoder.checkKnown(isKnown, rawValue: rawValue, decoder: decoder)
+    }
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 /// SPEC §6.4 TimelineType
@@ -274,6 +300,7 @@ public enum EventName: String, Codable, Sendable, Equatable, Hashable, CaseItera
     case logAppended = "log.appended"
     case countsChanged = "counts.changed"
     case notify = "notify"
+    case researchChanged = "research.changed"
 }
 
 /// SPEC §6.4–6.5 ClientView field domain.
@@ -284,11 +311,24 @@ public enum ClientViewState: String, Codable, Sendable, Equatable, CaseIterable 
     case expired = "expired"
 }
 
-/// SPEC §6.4–6.5 SourceView field domain.
-public enum SourceViewType: String, Codable, Sendable, Equatable, CaseIterable {
-    case manual = "manual"
-    case cli = "cli"
-    case feishu = "feishu"
+/// SPEC §6.4–6.5 SourceView field domain. Closed by default; App decoding may retain unknown values as a secondary defense.
+public struct SourceViewType: RawRepresentable, Codable, Sendable, Equatable, Hashable {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let manual = SourceViewType(rawValue: "manual")
+    public static let cli = SourceViewType(rawValue: "cli")
+    public static let feishu = SourceViewType(rawValue: "feishu")
+    public static let folo = SourceViewType(rawValue: "folo")
+    public var isKnown: Bool { [.manual, .cli, .feishu, .folo].contains(self) }
+    public init(from decoder: any Decoder) throws {
+        let rawValue = try decoder.singleValueContainer().decode(String.self)
+        self.init(rawValue: rawValue)
+        try LoopbackDecoder.checkKnown(isKnown, rawValue: rawValue, decoder: decoder)
+    }
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 /// SPEC §6.4–6.5 SourcesReportParams field domain.

@@ -302,6 +302,7 @@ func (c ChangeSet) clone() ChangeSet {
 	out := c
 	out.Items = cloneMap(c.Items)
 	out.RemovedItems = cloneMap(c.RemovedItems)
+	out.ResearchItems = cloneMap(c.ResearchItems)
 	out.Clients = cloneMap(c.Clients)
 	out.RemovedClients = cloneMap(c.RemovedClients)
 	out.Sources = cloneMap(c.Sources)
@@ -317,7 +318,7 @@ const itemCols = `seq, kind, state, title, summary, origin_json, ref_key, assign
 	executor_client_id, lease_hash, claim_gen, round, plan_json, progress_text, progress_at, progress_rev,
 	rework_feedback, resume_json, snooze_until, snooze_option, snooze_label, snooze_resume_state, wait_on_label,
 	alert_code, alert_subject_id, alert_message, alert_affected_json, tracked, reminded_round, created_at,
-	updated_at, state_entered_at, group_entered_at, closed_at, close_reason, version`
+	updated_at, state_entered_at, group_entered_at, closed_at, close_reason, version, research_json`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -330,13 +331,14 @@ func scanItem(r scanner) (*Item, error) {
 		snResume, waitOn, alCode, alSubject, alMsg, alAffect sql.NullString
 		created, updated, stateAt, groupAt                   string
 		closedAt, closeReason                                sql.NullString
+		research                                             sql.NullString
 		tracked                                              int
 	)
 	err := r.Scan(&it.Seq, &it.Kind, &it.State, &it.Title, &it.Summary, &originJSON, &it.RefKey, &assignee, &holder,
 		&executor, &leaseHash, &it.ClaimGen, &it.Round, &planJSON, &it.ProgressText, &progressAt, &it.ProgressRev,
 		&rework, &resumeJSON, &snUntil, &snOption, &snLabel, &snResume, &waitOn,
 		&alCode, &alSubject, &alMsg, &alAffect, &tracked, &it.RemindedRound, &created,
-		&updated, &stateAt, &groupAt, &closedAt, &closeReason, &it.Version)
+		&updated, &stateAt, &groupAt, &closedAt, &closeReason, &it.Version, &research)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -393,6 +395,9 @@ func scanItem(r scanner) (*Item, error) {
 		cr := protocol.CloseReason(closeReason.String)
 		it.CloseReason = &cr
 	}
+	if research.Valid && research.String != "" && research.String != "null" {
+		it.ResearchJSON = json.RawMessage(research.String)
+	}
 	return &it, nil
 }
 
@@ -446,7 +451,7 @@ func itemArgs(it *Item) ([]any, error) {
 		strArg(it.ReworkFeedback), resume, snUntil, snOption, snLabel, snResume, strArg(it.WaitOnLabel),
 		alCode, alSubject, alMsg, alAffect, boolInt(it.Tracked), it.RemindedRound, fmtTime(it.CreatedAt),
 		fmtTime(it.UpdatedAt), fmtTime(it.StateEnteredAt), fmtTime(it.GroupEnteredAt), timeArg(it.ClosedAt),
-		closeReason, it.Version}, nil
+		closeReason, it.Version, researchJSONArg(it)}, nil
 }
 
 func sourceIDArg(it *Item) any {
@@ -454,6 +459,17 @@ func sourceIDArg(it *Item) any {
 		return nil
 	}
 	return *it.Origin.SourceID
+}
+
+func researchJSONArg(it *Item) any {
+	if !researchJSONPresent(it) {
+		return nil
+	}
+	return string(it.ResearchJSON)
+}
+
+func researchJSONPresent(it *Item) bool {
+	return len(it.ResearchJSON) > 0 && !bytes.Equal(bytes.TrimSpace(it.ResearchJSON), []byte("null"))
 }
 
 // Item 按序号读取事项（SPEC §4.1.1）。
@@ -488,6 +504,9 @@ func (t *readTx) ListItems(q ItemQuery) ([]*Item, error) {
 			where = append(where, f.col+" = ?")
 			args = append(args, f.v)
 		}
+	}
+	if q.ExcludeResearch {
+		where = append(where, "(research_json IS NULL OR research_json = 'null')")
 	}
 	if q.Tracked != nil {
 		where = append(where, "tracked = ?")
@@ -600,7 +619,7 @@ func (t *writeTx) InsertItem(it *Item) error {
 	}
 	args = append(args, sourceIDArg(it))
 	_, err = t.q.ExecContext(t.ctx, `INSERT INTO items (`+itemCols+`, origin_source_id)
-		VALUES (`+strings.Repeat("?,", 37)+`?)`, args...)
+		VALUES (`+strings.Repeat("?,", 38)+`?)`, args...)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -610,6 +629,9 @@ func (t *writeTx) InsertItem(it *Item) error {
 		}
 	}
 	t.changes.MarkItem(it.Seq)
+	if len(it.ResearchJSON) > 0 && researchJSONPresent(it) {
+		t.changes.MarkResearchItem(it.Seq)
+	}
 	return nil
 }
 
@@ -631,6 +653,9 @@ func (t *writeTx) UpdateItem(it *Item) error {
 		return err
 	}
 	t.changes.MarkItem(it.Seq)
+	if len(it.ResearchJSON) > 0 && researchJSONPresent(it) {
+		t.changes.MarkResearchItem(it.Seq)
+	}
 	return nil
 }
 
@@ -651,6 +676,9 @@ func affected(res sql.Result, err error) error {
 // DeleteItem 删除事项及其时间线、问答、提交、租约、成果与上传记录、agent_events；
 // 成果文件与上传残留的路径进入待删除表（SPEC §13.4 删除顺序）。
 func (t *writeTx) DeleteItem(seq int64) error {
+	if it, err := t.Item(seq); err == nil && researchJSONPresent(it) {
+		t.changes.MarkResearchItem(seq)
+	}
 	if err := t.queueItemFiles(`WHERE item_seq = ?`, seq); err != nil {
 		return err
 	}

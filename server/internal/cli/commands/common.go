@@ -181,6 +181,19 @@ func writeTask(w io.Writer, t protocol.TaskView) {
 	if t.Summary != "" {
 		fmt.Fprintf(w, "summary: %s\n", clean(t.Summary))
 	}
+	if r := t.Research; r != nil {
+		fmt.Fprintf(w, "research_question=%s\n", clean(r.Question))
+		fmt.Fprintf(w, "research_decision=%s\n", clean(r.Decision))
+		fmt.Fprintf(w, "research_skill=%s\n", clean(r.Skill))
+		fmt.Fprintf(w, "research_external=%t\n", r.ExternalSources)
+		for _, source := range r.Sources {
+			if source.URL != nil {
+				fmt.Fprintf(w, "source %s %s %s\n", source.Key, clean(*source.URL), clean(source.Title))
+			} else {
+				fmt.Fprintf(w, "source %s (无链接) %s\n", source.Key, clean(source.Title))
+			}
+		}
+	}
 	if len(t.UntrustedFields) > 0 {
 		fields := make([]string, len(t.UntrustedFields))
 		for i, f := range t.UntrustedFields {

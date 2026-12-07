@@ -38,7 +38,8 @@
     "manual",
     "cli",
     "feishu",
-    "agent"
+    "agent",
+    "folo"
   ],
   "SnoozeOption": [
     "10m",
@@ -107,7 +108,8 @@
   "UntrustedField": [
     "title",
     "summary",
-    "origin.sender_label"
+    "origin.sender_label",
+    "research.sources"
   ],
   "TimelineType": [
     "item.created",
@@ -220,7 +222,8 @@
     "settings.changed",
     "log.appended",
     "counts.changed",
-    "notify"
+    "notify",
+    "research.changed"
   ],
   "ClientViewState": [
     "pending",
@@ -231,7 +234,8 @@
   "SourceViewType": [
     "manual",
     "cli",
-    "feishu"
+    "feishu",
+    "folo"
   ],
   "ReportStatus": [
     "ok",

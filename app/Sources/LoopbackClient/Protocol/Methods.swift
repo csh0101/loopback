@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// SPEC §6.5 method names (all 60).
+/// SPEC §6.5 method names (all 64, including AM-041 research methods).
 public enum MethodName: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
     case hello = "hello"
     case status = "status"
@@ -65,6 +65,10 @@ public enum MethodName: String, Codable, Sendable, Equatable, Hashable, CaseIter
     case dataClear = "data.clear"
     case debugTestItem = "debug.test_item"
     case logTail = "log.tail"
+    case researchList = "research.list"
+    case researchLaunch = "research.launch"
+    case researchIgnore = "research.ignore"
+    case foloPause = "folo.pause"
 }
 
 extension MethodName {
@@ -77,8 +81,8 @@ extension MethodName {
     /// The typed descriptor (params/result types) of this method.
     public var spec: any MethodSpec.Type { RPC.specs[self]! }
 
-    private static let mutations: Set<MethodName> = [.clientsRegister, .tasksClaim, .tasksPlan, .tasksProgress, .tasksUpdate, .tasksAsk, .tasksSubmit, .tasksRelease, .tasksTrack, .artifactsBegin, .artifactsChunk, .artifactsCommit, .itemsPush, .sourcesReport, .notifyAck, .itemsCreate, .itemsAssign, .itemsTakeOver, .itemsRelease, .itemsAccept, .itemsDismiss, .itemsWake, .itemsReopen, .itemsAnswer, .itemsReject, .itemsSnooze, .itemsUndo, .itemsReplySource, .clientsApprove, .clientsReject, .clientsRemove, .clientsReissue, .routesAdd, .routesRemove, .serviceSetAccepting, .settingsPatch, .feishuConfigure, .feishuPause, .feishuPairingCode, .feishuConfirmOwner, .feishuUnbind, .sourcesPause, .sourcesRemove, .dataClear]
-    private static let idempotent: Set<MethodName> = [.tasksClaim, .tasksPlan, .tasksProgress, .tasksUpdate, .tasksAsk, .tasksSubmit, .tasksRelease, .tasksTrack, .artifactsBegin, .artifactsChunk, .artifactsCommit, .itemsPush, .sourcesReport, .notifyAck, .itemsCreate, .itemsAssign, .itemsTakeOver, .itemsRelease, .itemsAccept, .itemsDismiss, .itemsWake, .itemsReopen, .itemsAnswer, .itemsReject, .itemsSnooze, .itemsUndo, .clientsApprove, .clientsReject, .clientsRemove, .clientsReissue, .routesAdd, .routesRemove, .serviceSetAccepting, .settingsPatch, .feishuConfigure, .feishuPause, .feishuPairingCode, .feishuConfirmOwner, .feishuUnbind, .sourcesPause, .sourcesRemove, .dataClear]
+    private static let mutations: Set<MethodName> = [.clientsRegister, .tasksClaim, .tasksPlan, .tasksProgress, .tasksUpdate, .tasksAsk, .tasksSubmit, .tasksRelease, .tasksTrack, .artifactsBegin, .artifactsChunk, .artifactsCommit, .itemsPush, .sourcesReport, .notifyAck, .itemsCreate, .itemsAssign, .itemsTakeOver, .itemsRelease, .itemsAccept, .itemsDismiss, .itemsWake, .itemsReopen, .itemsAnswer, .itemsReject, .itemsSnooze, .itemsUndo, .itemsReplySource, .clientsApprove, .clientsReject, .clientsRemove, .clientsReissue, .routesAdd, .routesRemove, .serviceSetAccepting, .settingsPatch, .feishuConfigure, .feishuPause, .feishuPairingCode, .feishuConfirmOwner, .feishuUnbind, .sourcesPause, .sourcesRemove, .dataClear, .researchLaunch, .researchIgnore, .foloPause]
+    private static let idempotent: Set<MethodName> = [.tasksClaim, .tasksPlan, .tasksProgress, .tasksUpdate, .tasksAsk, .tasksSubmit, .tasksRelease, .tasksTrack, .artifactsBegin, .artifactsChunk, .artifactsCommit, .itemsPush, .sourcesReport, .notifyAck, .itemsCreate, .itemsAssign, .itemsTakeOver, .itemsRelease, .itemsAccept, .itemsDismiss, .itemsWake, .itemsReopen, .itemsAnswer, .itemsReject, .itemsSnooze, .itemsUndo, .clientsApprove, .clientsReject, .clientsRemove, .clientsReissue, .routesAdd, .routesRemove, .serviceSetAccepting, .settingsPatch, .feishuConfigure, .feishuPause, .feishuPairingCode, .feishuConfirmOwner, .feishuUnbind, .sourcesPause, .sourcesRemove, .dataClear, .researchLaunch, .researchIgnore, .foloPause]
     // items.reply_source carries request_id, but its idempotency is the Outbound record (§9.7), not the §5.6 cache.
     private static let blocking: Set<MethodName> = [.clientsWaitApproval, .tasksClaim, .tasksWait, .subscribe]
 }
@@ -220,7 +224,7 @@ public enum RPC {
     }
     /// SPEC §6.5 `subscribe`
     public enum Subscribe: MethodSpec {
-        public typealias Params = EmptyParams
+        public typealias Params = SubscribeParams
         public typealias Result = SubscribeResult
         public static let method = MethodName.subscribe
     }
@@ -452,6 +456,27 @@ public enum RPC {
         public typealias Result = LogTailResult
         public static let method = MethodName.logTail
     }
+    /// AM-041 research methods; handlers are wired in W1.
+    public enum ResearchList: MethodSpec {
+        public typealias Params = ResearchListParams
+        public typealias Result = ResearchListResult
+        public static let method = MethodName.researchList
+    }
+    public enum ResearchLaunch: MethodSpec {
+        public typealias Params = ResearchLaunchParams
+        public typealias Result = ResearchLaunchResult
+        public static let method = MethodName.researchLaunch
+    }
+    public enum ResearchIgnore: MethodSpec {
+        public typealias Params = ResearchIgnoreParams
+        public typealias Result = MutationResult
+        public static let method = MethodName.researchIgnore
+    }
+    public enum FoloPause: MethodSpec {
+        public typealias Params = FoloPauseParams
+        public typealias Result = MutationResult
+        public static let method = MethodName.foloPause
+    }
 
     /// All descriptors keyed by method name.
     public static let specs: [MethodName: any MethodSpec.Type] = [
@@ -515,6 +540,10 @@ public enum RPC {
         .dataClear: DataClear.self,
         .debugTestItem: DebugTestItem.self,
         .logTail: LogTail.self,
+        .researchList: ResearchList.self,
+        .researchLaunch: ResearchLaunch.self,
+        .researchIgnore: ResearchIgnore.self,
+        .foloPause: FoloPause.self,
     ]
 }
 
@@ -603,18 +632,22 @@ public struct CodeResult: Codable, Sendable, Equatable {
 public struct HelloClient: Codable, Sendable, Equatable {
     public var kind: String
     public var version: String
+    @Omittable public var features: [String]?
 
     public init(
         kind: String,
-        version: String
+        version: String,
+        features: [String]? = nil
     ) {
         self.kind = kind
         self.version = version
+        self.features = features
     }
 
     enum CodingKeys: String, CodingKey {
         case kind
         case version
+        case features
     }
 }
 
@@ -678,17 +711,20 @@ public struct HelloResult: Codable, Sendable, Equatable {
     public var service: HelloService
     /// 降级模式下为 null（AM-005）
     @Nullable public var instanceID: String?
+    @Omittable public var features: [String]?
 
     public init(
         serverVersion: String,
         protocolRange: ProtocolRange,
         service: HelloService,
-        instanceID: String? = nil
+        instanceID: String? = nil,
+        features: [String]? = nil
     ) {
         self.serverVersion = serverVersion
         self.protocolRange = protocolRange
         self.service = service
         self.instanceID = instanceID
+        self.features = features
     }
 
     enum CodingKeys: String, CodingKey {
@@ -696,6 +732,7 @@ public struct HelloResult: Codable, Sendable, Equatable {
         case protocolRange = "protocol"
         case service
         case instanceID = "instance_id"
+        case features
     }
 }
 

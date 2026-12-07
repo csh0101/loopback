@@ -31,6 +31,11 @@ func (t *writeTx) deleteItemsWhere(cond string, args ...any) (int, error) {
 	if len(seqs) == 0 {
 		return 0, nil
 	}
+	for _, seq := range seqs {
+		if it, err := t.Item(seq); err == nil && researchJSONPresent(it) {
+			t.changes.MarkResearchItem(seq)
+		}
+	}
 	sub := `item_seq IN (SELECT seq FROM items WHERE ` + cond + `)`
 	if err := t.queueItemFiles(`WHERE `+sub, args...); err != nil {
 		return 0, err
@@ -114,6 +119,9 @@ func (t *writeTx) Purge(spec PurgeSpec) (PurgeResult, error) {
 // 保留客户端、来源、路由、设置、Outbound、Meta（含 next_item_seq，§4.2）。
 // 提交后调用方还应删除待删除文件、调用 RemoveBackups，再调用 Store.Checkpoint（wal_checkpoint(TRUNCATE) 与 VACUUM）。
 func (t *writeTx) ClearAll() error {
+	if err := t.ClearResearchData(); err != nil {
+		return err
+	}
 	if _, err := t.deleteItemsWhere(`1`); err != nil {
 		return err
 	}

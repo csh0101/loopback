@@ -187,6 +187,7 @@ func (p *Policy) deliverLocked(ctx context.Context, b pushBatch) error {
 	}
 	var due []*store.NotifyIntent
 	var set settings
+	research := map[string]bool{}
 	if err := p.core.Store.Read(ctx, func(tx store.ReadTx) error {
 		due = nil
 		var err error
@@ -203,6 +204,10 @@ func (p *Policy) deliverLocked(ctx context.Context, b pushBatch) error {
 			}
 			if n.State == store.IntentPending {
 				due = append(due, n)
+				research[n.ID], err = isResearchIntent(tx, n)
+				if err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -214,6 +219,7 @@ func (p *Policy) deliverLocked(ctx context.Context, b pushBatch) error {
 	}
 	var sent []*store.NotifyIntent
 	var held []*store.NotifyIntent
+	var skippedResearchSummaries []*store.NotifyIntent
 	window := set.dnd()
 	loc := p.location()
 	for i, n := range due {
@@ -221,13 +227,34 @@ func (p *Policy) deliverLocked(ctx context.Context, b pushBatch) error {
 			held = due[i:]
 			break
 		}
-		if !pu.PushNotify(toNotify(n), b.cursor) {
-			break // 没有 UI 订阅：保持 pending（§12.4）
+		researchIntent := research[n.ID]
+		if rp, ok := pu.(ResearchPusher); ok {
+			if !rp.PushNotifyFor(toNotify(n), b.cursor, researchIntent) {
+				if researchIntent && n.Category == protocol.NotifySummary {
+					skippedResearchSummaries = append(skippedResearchSummaries, n)
+				}
+				break
+			}
+		} else {
+			if researchIntent {
+				if n.Category == protocol.NotifySummary {
+					skippedResearchSummaries = append(skippedResearchSummaries, n)
+				}
+				continue
+			}
+			if !pu.PushNotify(toNotify(n), b.cursor) {
+				break
+			}
 		}
 		sent = append(sent, n)
 	}
 	if len(sent) > 0 {
 		if err := p.mark(ctx, sent, store.IntentPushed, true); err != nil {
+			return err
+		}
+	}
+	if len(skippedResearchSummaries) > 0 {
+		if err := p.uncoverResearchSummaries(ctx, skippedResearchSummaries); err != nil {
 			return err
 		}
 	}
@@ -349,7 +376,12 @@ func toNotify(n *store.NotifyIntent) protocol.Notify {
 
 // ---- ack（§6.5.4、§12.4） ----
 
-func (p *Policy) ack(_ context.Context, tx store.WriteTx, ids []string) error {
+// AckWithResearch 在未声明 research 的连接上把研究意图的 ack 作为 no-op（AM-041）。
+func (p *Policy) AckWithResearch(ctx context.Context, tx store.WriteTx, ids []string, includeResearch bool) error {
+	return p.ack(ctx, tx, ids, includeResearch)
+}
+
+func (p *Policy) ack(_ context.Context, tx store.WriteTx, ids []string, includeResearch bool) error {
 	seen := map[string]bool{}
 	var pushed []*store.NotifyIntent
 	loaded := false
@@ -364,6 +396,15 @@ func (p *Policy) ack(_ context.Context, tx store.WriteTx, ids []string) error {
 		}
 		if err != nil {
 			return err
+		}
+		if !includeResearch {
+			research, err := isResearchIntent(tx, n)
+			if err != nil {
+				return err
+			}
+			if research {
+				continue
+			}
 		}
 		switch n.State {
 		case store.IntentAcked, store.IntentDropped, store.IntentHeldDND, store.IntentHeldDigest:
@@ -394,6 +435,53 @@ func (p *Policy) ack(_ context.Context, tx store.WriteTx, ids []string) error {
 		}
 	}
 	return nil
+}
+
+// isResearchIntent 判断通知是否属于研究事项或 src_folo（AM-041）。
+func isResearchIntent(tx store.ReadTx, n *store.NotifyIntent) (bool, error) {
+	if strings.Contains(n.CollapseKey, ":research:") || strings.HasPrefix(n.CollapseKey, "source:"+protocol.SourceIDFolo+":") {
+		return true, nil
+	}
+	if n.ItemSeq == nil {
+		return false, nil
+	}
+	item, err := tx.Item(*n.ItemSeq)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return core.IsResearchItem(item), nil
+}
+
+// uncoverResearchSummaries 撤销“由未投递的研究汇总代为投递”的 pushed 标记，等待下次合格连接。
+func (p *Policy) uncoverResearchSummaries(ctx context.Context, summaries []*store.NotifyIntent) error {
+	_, err := p.core.Write(ctx, func(tx store.WriteTx) error {
+		pushed, err := tx.ListNotifyIntents(store.NotifyQuery{States: []store.IntentState{store.IntentPushed}})
+		if err != nil {
+			return err
+		}
+		changed := false
+		for _, summary := range summaries {
+			for _, n := range pushed {
+				if n.State == store.IntentPushed && coveredBy(n, summary) {
+					if err := setState(tx, n, store.IntentPending, nil); err != nil {
+						return err
+					}
+					changed = true
+				}
+			}
+		}
+		if !changed {
+			return errNothing
+		}
+		return nil
+	})
+	if errors.Is(err, errNothing) {
+		return nil
+	}
+	return err
 }
 
 // coveredBy 报告意图 m 是否由汇总 s 代为投递：汇总覆盖的意图记为 pushed，推送时刻等于汇总的创建时刻。
@@ -517,25 +605,77 @@ func (p *Policy) rejudge(tx store.WriteTx, now time.Time) (push []string, change
 		return nil, true, nil
 	}
 	rel, err := p.settle(tx, items, newJudge(tx))
+	if len(rel) < len(items) {
+		dropped = true
+	}
 	if err != nil {
 		return nil, true, err
 	}
-	switch len(rel) {
-	case 0:
-		return nil, true, nil
-	case 1:
-		// 只有 1 条：原样投递。它本来就是 pending、也没有别的改动时不写库（不空推进 event_cursor）。
-		unchanged := !dropped && len(items) == 1 && rel[0].State == store.IntentPending
-		if err := setState(tx, rel[0], store.IntentPending, nil); err != nil {
-			return nil, true, err
+	ordinary, researchIntents, err := splitResearchIntents(tx, rel)
+	if err != nil {
+		return nil, true, err
+	}
+	ids, changed, err := p.routeAwayGroups(tx, ordinary, researchIntents, now)
+	return ids, dropped || changed, err
+}
+
+func sameSummaryTarget(pu Pusher) bool {
+	st, ok := pu.(SummaryTargeter)
+	return ok && st.SameTarget()
+}
+
+// routeAwayGroups 分别路由普通与研究意图；同一目标连接只生成一条汇总（AM-041）。
+func (p *Policy) routeAwayGroups(tx store.WriteTx, ordinary, research []*store.NotifyIntent, now time.Time) ([]string, bool, error) {
+	var ids []string
+	changed := false
+	if len(ordinary) > 0 && len(research) > 0 && sameSummaryTarget(p.currentPusher()) {
+		combined := append(slices.Clone(ordinary), research...)
+		s, err := p.summarize(tx, SummaryAway, now, combined, func(n int) string { return fmt.Sprintf("离开期间：%d 件事项需要你", n) }, true)
+		if err != nil {
+			return nil, false, err
 		}
-		return []string{rel[0].ID}, !unchanged, nil
+		return []string{s.ID}, true, nil
 	}
-	s, err := p.summarize(tx, SummaryAway, now, rel, func(n int) string { return fmt.Sprintf("离开期间：%d 件事项需要你", n) })
-	if err != nil {
-		return nil, true, err
+	for _, group := range []struct {
+		items    []*store.NotifyIntent
+		research bool
+	}{{ordinary, false}, {research, true}} {
+		if len(group.items) == 0 {
+			continue
+		}
+		if len(group.items) == 1 {
+			if group.items[0].State != store.IntentPending {
+				changed = true
+			}
+			if err := setState(tx, group.items[0], store.IntentPending, nil); err != nil {
+				return nil, false, err
+			}
+			ids = append(ids, group.items[0].ID)
+			continue
+		}
+		s, err := p.summarize(tx, SummaryAway, now, group.items, func(n int) string { return fmt.Sprintf("离开期间：%d 件事项需要你", n) }, group.research)
+		if err != nil {
+			return nil, false, err
+		}
+		ids = append(ids, s.ID)
+		changed = true
 	}
-	return []string{s.ID}, true, nil
+	return ids, changed, nil
+}
+
+func splitResearchIntents(tx store.ReadTx, ns []*store.NotifyIntent) (ordinary, research []*store.NotifyIntent, err error) {
+	for _, n := range ns {
+		is, err := isResearchIntent(tx, n)
+		if err != nil {
+			return nil, nil, err
+		}
+		if is {
+			research = append(research, n)
+		} else {
+			ordinary = append(ordinary, n)
+		}
+	}
+	return ordinary, research, nil
 }
 
 // ---- 计时器入口（§12.3、§18.7） ----
@@ -640,6 +780,28 @@ func (p *Policy) emitDigest(tx store.WriteTx, held []*store.NotifyIntent, slot, 
 	if err != nil || len(rel) == 0 {
 		return err
 	}
+	ordinary, research, err := splitResearchIntents(tx, rel)
+	if err != nil {
+		return err
+	}
+	if len(ordinary) > 0 && len(research) > 0 && sameSummaryTarget(p.currentPusher()) {
+		return p.emitDigestGroup(tx, append(slices.Clone(ordinary), research...), slot, now, true)
+	}
+	for _, group := range []struct {
+		items    []*store.NotifyIntent
+		research bool
+	}{{ordinary, false}, {research, true}} {
+		if len(group.items) == 0 {
+			continue
+		}
+		if err := p.emitDigestGroup(tx, group.items, slot, now, group.research); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *Policy) emitDigestGroup(tx store.WriteTx, rel []*store.NotifyIntent, slot, now time.Time, research bool) error {
 	items, err := distinctItems(tx, rel)
 	if err != nil {
 		return err
@@ -649,7 +811,7 @@ func (p *Policy) emitDigest(tx store.WriteTx, held []*store.NotifyIntent, slot, 
 		return err
 	}
 	s := &store.NotifyIntent{Category: protocol.NotifySummary,
-		CollapseKey: summaryKey(SummaryDigest, slot), Title: fmt.Sprintf("%d 件成果等待验收", len(items)),
+		CollapseKey: summaryKeyFor(SummaryDigest, slot, research), Title: fmt.Sprintf("%d 件成果等待验收", len(items)),
 		Body: titleList(items), State: store.IntentPending, CreatedAt: at}
 	if len(items) == 1 {
 		s.ItemSeq = &items[0].Seq
@@ -678,8 +840,30 @@ func (p *Policy) endDND(tx store.WriteTx, now time.Time) error {
 	if err != nil || len(rel) == 0 {
 		return err
 	}
-	_, err = p.summarize(tx, SummaryDND, now, rel, func(n int) string { return fmt.Sprintf("免打扰期间：%d 件事项需要你", n) })
-	return err
+	ordinary, research, err := splitResearchIntents(tx, rel)
+	if err != nil {
+		return err
+	}
+	if len(ordinary) > 0 && len(research) > 0 && sameSummaryTarget(p.currentPusher()) {
+		_, err := p.summarize(tx, SummaryDND, now, append(slices.Clone(ordinary), research...), func(n int) string {
+			return fmt.Sprintf("免打扰期间：%d 件事项需要你", n)
+		}, true)
+		return err
+	}
+	for _, group := range []struct {
+		items    []*store.NotifyIntent
+		research bool
+	}{{ordinary, false}, {research, true}} {
+		if len(group.items) == 0 {
+			continue
+		}
+		if _, err := p.summarize(tx, SummaryDND, now, group.items, func(n int) string {
+			return fmt.Sprintf("免打扰期间：%d 件事项需要你", n)
+		}, group.research); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---- 汇总工具 ----
@@ -705,7 +889,7 @@ func (p *Policy) settle(tx store.WriteTx, ns []*store.NotifyIntent, j *judge) ([
 
 // summarize 插入一条 summary 意图（collapse_key「summary:<种类>:<时刻>」），并把 rel 标为由它代为投递。
 func (p *Policy) summarize(tx store.WriteTx, kind string, now time.Time, rel []*store.NotifyIntent,
-	title func(n int) string) (*store.NotifyIntent, error) {
+	title func(n int) string, research bool) (*store.NotifyIntent, error) {
 	items, err := distinctItems(tx, rel)
 	if err != nil {
 		return nil, err
@@ -729,7 +913,7 @@ func (p *Policy) summarize(tx store.WriteTx, kind string, now time.Time, rel []*
 		return nil, err
 	}
 	for i := 0; ; i++ {
-		s.CollapseKey = summaryKey(kind, at.Add(time.Duration(i)*time.Millisecond))
+		s.CollapseKey = summaryKeyFor(kind, at.Add(time.Duration(i)*time.Millisecond), research)
 		ok, err := tx.InsertNotifyIntent(s)
 		if err != nil {
 			return nil, err
@@ -741,6 +925,13 @@ func (p *Policy) summarize(tx store.WriteTx, kind string, now time.Time, rel []*
 }
 
 func summaryKey(kind string, at time.Time) string {
+	return summaryKeyFor(kind, at, false)
+}
+
+func summaryKeyFor(kind string, at time.Time, research bool) string {
+	if research {
+		return "summary:" + kind + ":research:" + protocol.NewTime(at).String()
+	}
 	return "summary:" + kind + ":" + protocol.NewTime(at).String()
 }
 

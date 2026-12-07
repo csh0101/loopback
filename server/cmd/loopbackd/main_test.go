@@ -205,6 +205,64 @@ func TestFeishuBaseURLFrom(t *testing.T) {
 	}
 }
 
+func TestFoloBaseURLFrom(t *testing.T) {
+	env := func(diag, url string) func(string) string {
+		return func(k string) string {
+			switch k {
+			case EnvDiagDir:
+				return diag
+			case EnvFoloBaseURL:
+				return url
+			}
+			return ""
+		}
+	}
+	for _, c := range []struct {
+		diag, url, want string
+	}{
+		{"", "http://127.0.0.1:1/", ""},
+		{"/x/diag", "", ""},
+		{"/x/diag", " http://127.0.0.1:1/ ", "http://127.0.0.1:1"},
+		{"/x/diag", "https://example.invalid/", "https://example.invalid"},
+		{"/x/diag", "ftp://127.0.0.1/", ""},
+		{"/x/diag", "127.0.0.1:1", ""},
+	} {
+		if got := foloBaseURLFrom(env(c.diag, c.url)); got != c.want {
+			t.Fatalf("foloBaseURLFrom(diag=%q url=%q) = %q, want %q", c.diag, c.url, got, c.want)
+		}
+	}
+	if got := foloBaseURLFrom(nil); got != "" {
+		t.Fatalf("nil getenv: %q", got)
+	}
+}
+
+func TestFoloRealEnabled(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{{"", false}, {"0", false}, {"true", false}, {"1", true}, {" 1 ", true}} {
+		if got := foloRealEnabled(func(string) string { return tc.value }); got != tc.want {
+			t.Fatalf("foloRealEnabled(%q) = %v", tc.value, got)
+		}
+	}
+	if foloRealEnabled(nil) {
+		t.Fatal("nil getenv must disable real Folo")
+	}
+}
+
+func TestFoloNpxPathFrom(t *testing.T) {
+	for _, tc := range []struct{ value, want string }{
+		{"", ""}, {"relative/npx", ""}, {"/opt/homebrew/bin/npx", "/opt/homebrew/bin/npx"}, {"  /opt/homebrew/bin/npx  ", "/opt/homebrew/bin/npx"}, {"/bad\x00npx", ""},
+	} {
+		if got := foloNpxPathFrom(func(string) string { return tc.value }); got != tc.want {
+			t.Fatalf("foloNpxPathFrom(%q) = %q, want %q", tc.value, got, tc.want)
+		}
+	}
+	if got := foloNpxPathFrom(nil); got != "" {
+		t.Fatalf("nil getenv: %q", got)
+	}
+}
+
 func TestReasons(t *testing.T) {
 	db, bk := "/d/loopback.db", "/d/backups"
 	for _, tc := range []struct {

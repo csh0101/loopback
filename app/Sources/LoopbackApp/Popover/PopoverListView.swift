@@ -63,6 +63,13 @@ struct PopoverListView: View {
                             .padding(.vertical, 14)
                             .padding(.leading, section.kind == .need ? 24 : 12)
                         }
+                        if section.truncated {
+                            Text(verbatim: "还有 \(max(0, section.displayCount - section.rows.count)) 组未显示，处理当前候选后会出现")
+                                .font(.system(size: PopoverMetrics.textXS))
+                                .foregroundStyle(palette.muted)
+                                .padding(.vertical, 6)
+                                .padding(.leading, 12)
+                        }
                     }
                 }
                 .padding(.horizontal, 6)
@@ -85,7 +92,7 @@ struct PopoverListView: View {
                     .rotationEffect(.degrees(section.collapsed ? 0 : 90))
             }
             Text(verbatim: section.title).fontWeight(.semibold)
-            Text(verbatim: "\(section.count)").fontWeight(.medium).monospacedDigit()
+            Text(verbatim: "\(section.displayCount)").fontWeight(.medium).monospacedDigit()
         }
         .font(.system(size: PopoverMetrics.textXS))
         .foregroundStyle(palette.muted)
@@ -93,9 +100,10 @@ struct PopoverListView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
 
         if section.collapsible {
-            PopoverControl(focusKey: .control("section.later"), focus: focus,
-                           accessibilityLabel: "\(section.title) \(section.count)") {
-                controller.toggleLater()
+            let key = section.kind == .research ? "section.research" : "section.later"
+            PopoverControl(focusKey: .control(key), focus: focus,
+                           accessibilityLabel: "\(section.title) \(section.displayCount)") {
+                section.kind == .research ? controller.toggleResearchCandidates() : controller.toggleLater()
             } label: { _ in label }
             .accessibilityValue(Text(verbatim: section.collapsed ? "已折叠" : "已展开"))
         } else {
@@ -230,6 +238,8 @@ struct PopoverRowView: View {
         let key = PopoverFocus.control("qa.\(row.id).\(action.label)")
         let label = row.accessibilityLabel(action)
         switch action {
+        case .launchResearch, .ignore:
+            textAction(action, key: key, label: label) { controller.perform(action, on: row.id, reduceMotion: reduceMotion) }
         case .complete:
             PopoverControl(focusKey: key, focus: focus, accessibilityLabel: label, cornerRadius: 12) {
                 controller.perform(.complete, on: row.id, reduceMotion: reduceMotion)

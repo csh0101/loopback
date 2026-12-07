@@ -94,6 +94,7 @@ const (
 	SourceTypeCLI    SourceType = "cli"
 	SourceTypeFeishu SourceType = "feishu"
 	SourceTypeAgent  SourceType = "agent"
+	SourceTypeFolo   SourceType = "folo"
 )
 
 // 固定来源 ID（SPEC §4.1.9）。命令行来源为 SourceIDCLIPrefix + client_id。
@@ -229,9 +230,10 @@ type UntrustedField string
 
 // UntrustedField 取值（SPEC §6.4）。
 const (
-	UntrustedTitle       UntrustedField = "title"
-	UntrustedSummary     UntrustedField = "summary"
-	UntrustedSenderLabel UntrustedField = "origin.sender_label"
+	UntrustedTitle           UntrustedField = "title"
+	UntrustedSummary         UntrustedField = "summary"
+	UntrustedSenderLabel     UntrustedField = "origin.sender_label"
+	UntrustedResearchSources UntrustedField = "research.sources"
 )
 
 // ClientRef 是对客户端的引用（SPEC §6.4 ClientRef）。
@@ -404,6 +406,7 @@ type ItemView struct {
 	Title            string               `json:"title"`
 	Summary          string               `json:"summary"`
 	Origin           Origin               `json:"origin"`
+	Research         *ResearchBriefView   `json:"research,omitempty"`
 	Assignee         *ClientRef           `json:"assignee"`
 	Holder           *ClientRef           `json:"holder"`
 	Executor         *ClientRef           `json:"executor"`
@@ -450,6 +453,7 @@ type TaskView struct {
 	Summary            string               `json:"summary"`
 	UntrustedFields    List[UntrustedField] `json:"untrusted_fields"`
 	Origin             TaskOrigin           `json:"origin"`
+	Research           *ResearchBriefView   `json:"research,omitempty"`
 	Assignee           *string              `json:"assignee"`
 	HeldByMe           bool                 `json:"held_by_me"`
 	Plan               List[Step]           `json:"plan"`
@@ -608,6 +612,7 @@ const (
 	SourceViewTypeManual SourceViewType = "manual"
 	SourceViewTypeCLI    SourceViewType = "cli"
 	SourceViewTypeFeishu SourceViewType = "feishu"
+	SourceViewTypeFolo   SourceViewType = "folo"
 )
 
 // ReportStatus restricts SourcesReportParams.Status to its wire domain (§6.4–6.5).

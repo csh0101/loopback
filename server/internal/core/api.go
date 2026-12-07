@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"sync"
 	"time"
 
@@ -102,6 +103,9 @@ type Principal struct {
 	Role protocol.Role
 	// Client 是 agent、source、pending 调用方的客户端记录；ui 与匿名为 nil。
 	Client *store.Client
+	// Features 是这条连接经 hello.client.features ∩ hello.result.features 得到的有效能力（AM-041）。
+	// 由 rpc 按连接填写；不得从同一客户端的另一条连接复制。nil 表示未声明。
+	Features []string
 }
 
 // ClientID 返回客户端 ID；ui 与匿名返回空串。
@@ -110,6 +114,11 @@ func (p Principal) ClientID() string {
 		return ""
 	}
 	return p.Client.ID
+}
+
+// HasFeature 报告这条连接是否具备某项有效能力；它不跨连接推导（AM-041）。
+func (p Principal) HasFeature(feature string) bool {
+	return slices.Contains(p.Features, feature)
 }
 
 // IdemKey 返回幂等记录的 client 维度（§5.6）：ui 为 "ui"，其余为 client_id。
@@ -172,6 +181,33 @@ type ArtifactHooks interface {
 	RestoreOrphaned(ctx context.Context, tx store.WriteTx, item *store.Item, claimGen int64) error
 }
 
+// ResearchArtifactValidator 是研究提交的结构校验接缝（AM-041；SPEC §7.3、§12.3 FR-SEC-16）。
+// internal/artifacts 在 W1 实现；W0 只冻结接口。它不读取 Markdown 正文、不验证事实、不抓取 URL。
+type ResearchArtifactValidator interface {
+	// Validate 在提交事务内、成果已挂接后执行。失败只返回 ARTIFACT_INVALID 与闭集 details.reason；
+	// 调用方回滚整个事务，事项状态与租约不变。
+	Validate(ctx context.Context, tx store.WriteTx, in ResearchSubmission) error
+}
+
+// ResearchSubmission 是校验器输入（AM-041）。提交说明的「未验证项：」行由 core 先行检查，不传给校验器。
+type ResearchSubmission struct {
+	ItemID    protocol.Id
+	Round     int
+	Brief     protocol.ResearchBriefView
+	Artifacts []*store.Artifact
+}
+
+// Research 是候选查询、同步和暂停的服务入口（AM-041 / SPEC §5、§8、§9.4）。
+// 候选与收藏不是 Item；只有 Transitions.LaunchResearch 能创建研究事项。
+type Research interface {
+	List(ctx context.Context, tx store.ReadTx, p Principal, in *protocol.ResearchListParams) (*protocol.ResearchListResult, error)
+	Snapshot(ctx context.Context, tx store.ReadTx) (*protocol.ResearchCandidatesSnapshot, error)
+	Sync(ctx context.Context) error
+	Start(ctx context.Context) error
+	Stop() error
+	Pause(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.FoloPauseParams) error
+}
+
 // Presence 是智能体在线状态（§4.1.8、§18.7 清醒时间）。由 internal/timers（P10）实现。
 type Presence interface {
 	// Touch 在每个已认证请求时调用（内存更新；写库每客户端每 15 秒最多一次，§6.3）。
@@ -194,10 +230,12 @@ type Deps struct {
 	Rand    io.Reader // CSPRNG；nil 时用 crypto/rand
 	Version string    // server_version
 
-	Notifier  Notifier      // nil 时用中性空实现
-	Artifacts ArtifactHooks // nil 时用中性空实现
-	Presence  Presence      // nil 时用中性空实现
-	Snooze    SnoozeFunc    // nil 时返回 not implemented
+	Notifier          Notifier                  // nil 时用中性空实现
+	Artifacts         ArtifactHooks             // nil 时用中性空实现
+	ResearchArtifacts ResearchArtifactValidator // W1 注入；W0 不调用
+	ResearchSource    protocol.CandidateSource  // W1 mock/适配器；真实接口未核实前只允许 mock
+	Presence          Presence                  // nil 时用中性空实现
+	Snooze            SnoozeFunc                // nil 时返回 not implemented
 }
 
 // ---- 能力接口 ----
@@ -251,6 +289,8 @@ type Transitions interface {
 	Ask(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.TasksAskParams) (*store.Item, error)                            // T10
 	Submit(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.TasksSubmitParams) (*store.Item, error)                      // T12
 	AgentRelease(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.TasksReleaseParams) (*store.Item, error)               // T13
+	LaunchResearch(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.ResearchLaunchParams) (*store.Item, error)           // AM-041
+	IgnoreResearch(ctx context.Context, tx store.WriteTx, p Principal, in *protocol.ResearchIgnoreParams) error                          // AM-041
 
 	RaiseAlert(ctx context.Context, tx store.WriteTx, in AlertSpec) (*store.Item, error)                       // T21
 	ResolveAlert(ctx context.Context, tx store.WriteTx, code protocol.AlertCode, subjectID, text string) error // T22
@@ -438,9 +478,9 @@ type Core struct {
 	Clients     Clients     // P12
 	Sources     Sources     // P14
 	DataLife    DataLife    // P13
-
-	mu        sync.Mutex
-	listeners []CommitListener
+	Research    Research    // AM-041
+	mu          sync.Mutex
+	listeners   []CommitListener
 }
 
 // 构造变量：实现文件在 init() 里替换（见 doc.go）。
@@ -458,6 +498,7 @@ var (
 	newClients     = func(c *Core) Clients { return stubClients{} }
 	newSources     = func(c *Core) Sources { return stubSources{} }
 	newDataLife    = func(c *Core) DataLife { return stubDataLife{} }
+	newResearch    = func(c *Core) Research { return newResearchService(c) }
 )
 
 // New 构造 Core，填充缺省依赖，并把 Waits、Clients 注册为提交监听者。
@@ -496,6 +537,7 @@ func New(d Deps) *Core {
 	c.Clients = newClients(c)
 	c.Sources = newSources(c)
 	c.DataLife = newDataLife(c)
+	c.Research = newResearch(c)
 	c.AddCommitListener(CommitListenerFunc(c.Waits.OnCommit))
 	c.AddCommitListener(CommitListenerFunc(c.Clients.OnCommit))
 	if d.Store != nil {
@@ -633,6 +675,12 @@ func (stubTransitions) Submit(context.Context, store.WriteTx, Principal, *protoc
 }
 func (stubTransitions) AgentRelease(context.Context, store.WriteTx, Principal, *protocol.TasksReleaseParams) (*store.Item, error) {
 	return nil, ni("Transitions.AgentRelease")
+}
+func (stubTransitions) LaunchResearch(context.Context, store.WriteTx, Principal, *protocol.ResearchLaunchParams) (*store.Item, error) {
+	return nil, ni("Transitions.LaunchResearch")
+}
+func (stubTransitions) IgnoreResearch(context.Context, store.WriteTx, Principal, *protocol.ResearchIgnoreParams) error {
+	return ni("Transitions.IgnoreResearch")
 }
 func (stubTransitions) RaiseAlert(context.Context, store.WriteTx, AlertSpec) (*store.Item, error) {
 	return nil, ni("Transitions.RaiseAlert")

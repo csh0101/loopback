@@ -4,7 +4,7 @@ import SwiftUI
 /// 随 SwiftPM 资源包分发的品牌图形。使用普通 PNG 而不是 asset catalog，保持 CLT-only 构建可用。
 enum BrandResources {
     static let feishuURL = Bundle.module.url(forResource: "Feishu", withExtension: "png", subdirectory: "Brand")
-    static let feishuImage: NSImage? = feishuURL.flatMap { NSImage(contentsOf: $0) }
+    @MainActor static let feishuImage: NSImage? = feishuURL.flatMap { NSImage(contentsOf: $0) }
 
     /// 只按协议里的规范化 `name` 取图，不读取 `display_name`。
     static func agentImage(named clientName: String) -> NSImage? {

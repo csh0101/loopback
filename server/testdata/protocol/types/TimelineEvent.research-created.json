@@ -1,0 +1,15 @@
+{
+  "seq": 1,
+  "at": "2026-12-06T01:30:00.000Z",
+  "actor": "user",
+  "type": "item.created",
+  "text": "你从 3 条 Folo 收藏发起了研究",
+  "data": {
+    "reason": "folo_research",
+    "candidate_id": "rc_01JDQ80GGGGGGGGGGGGGGGGGGG",
+    "favorites": 3,
+    "duplicates": 1,
+    "sources_used": 2,
+    "sources_omitted": 1
+  }
+}

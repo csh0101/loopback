@@ -1,0 +1,17 @@
+# baseline (before) then after the two saves; item seq=1 row and timeline_rows(3)/artifacts/candidates identical, item seq=2 added by the user's 发起研究 click
+item|1|awaiting_review|3|1|2026-12-06T18:29:11.578Z|2026-12-06T18:29:11.578Z
+timeline_rows|3
+artifacts|art_w4_memo|attached|0|dc40dfd95ec5690414b34afd3f53fe6097647c4ab5671c45612ca2c12af7c8de
+artifacts|art_w4_citations|attached|0|f25b05ec0bf21e52e1db021e6c55e0bcee73f396be4607613800494280fe3bfe
+candidates|2
+f25b05ec0bf21e52e1db021e6c55e0bcee73f396be4607613800494280fe3bfe  <W4_TMP>/data/artifacts/task_001/r1/art_w4_citations-citations.json
+dc40dfd95ec5690414b34afd3f53fe6097647c4ab5671c45612ca2c12af7c8de  <W4_TMP>/data/artifacts/task_001/r1/art_w4_memo-memo.md
+-- after --
+item|1|awaiting_review|3|1|2026-12-06T18:29:11.578Z|2026-12-06T18:29:11.578Z
+item|2|pending|1|1|2026-12-07T03:13:13.309Z|2026-12-07T03:13:13.309Z
+timeline_rows|3
+artifacts|art_w4_memo|attached|0|dc40dfd95ec5690414b34afd3f53fe6097647c4ab5671c45612ca2c12af7c8de
+artifacts|art_w4_citations|attached|0|f25b05ec0bf21e52e1db021e6c55e0bcee73f396be4607613800494280fe3bfe
+candidates|2
+f25b05ec0bf21e52e1db021e6c55e0bcee73f396be4607613800494280fe3bfe  <W4_TMP>/data/artifacts/task_001/r1/art_w4_citations-citations.json
+dc40dfd95ec5690414b34afd3f53fe6097647c4ab5671c45612ca2c12af7c8de  <W4_TMP>/data/artifacts/task_001/r1/art_w4_memo-memo.md

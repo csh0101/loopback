@@ -1,0 +1,8 @@
+=== RUN   TestI1_MigrationV3OrphanedAt
+--- PASS: TestI1_MigrationV3OrphanedAt (0.03s)
+=== RUN   TestAM041W4RollbackRestoresV3
+--- PASS: TestAM041W4RollbackRestoresV3 (0.02s)
+=== RUN   TestAM041MigrationV4Shell
+--- PASS: TestAM041MigrationV4Shell (0.02s)
+PASS
+ok  	github.com/csh0101/loopback/server/internal/store	0.081s

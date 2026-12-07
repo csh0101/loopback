@@ -182,7 +182,9 @@ func newP13(t *testing.T, mut func(*config.Static)) *p13Env {
 	reg := NewRegistry()
 	RegisterCommon(reg)
 	RegisterItems(reg)
+	RegisterTasks(reg)
 	RegisterSubscribe(reg)
+	RegisterResearch(reg)
 	peers := &fakePeers{uid: platform.SelfUID(), pid: appPID, bundles: map[int32]string{appPID: config.UIBundleIDDefault}}
 	opts := Options{Config: cfg, Core: e.c, Registry: reg, Peers: peers,
 		ReadUIToken:   func() (string, error) { b, err := os.ReadFile(cfg.Paths.UIToken); return string(b), err },
@@ -572,7 +574,7 @@ func TestD04_ExportChunksReassemble(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &doc); err != nil {
 		t.Fatalf("reassembled export is not JSON: %v", err)
 	}
-	if doc["format"] != "loopback-export" || doc["version"] != float64(2) {
+	if doc["format"] != "loopback-export" || doc["version"] != float64(3) {
 		t.Fatalf("format: %v %v", doc["format"], doc["version"])
 	}
 	for _, k := range []string{"exported_at", "items", "clients", "sources", "routes", "settings"} {

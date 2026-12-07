@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "id": "req-1",
+  "method": "folo.pause",
+  "params": {
+    "request_id": "ui-folo-pause-01",
+    "paused": true
+  }
+}

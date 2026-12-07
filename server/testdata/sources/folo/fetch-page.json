@@ -1,0 +1,22 @@
+{
+  "favorites": [
+    {
+      "folo_ref": "fav-demo-001",
+      "title": "比较异步任务队列的恢复策略",
+      "author_label": "示例作者",
+      "url": "https://example.test/research/recovery",
+      "published_at": "2026-12-06T01:30:00Z",
+      "favorited_at": "2026-12-06T01:30:00Z"
+    },
+    {
+      "folo_ref": "fav-demo-002",
+      "title": "幂等键与重试边界示例",
+      "author_label": "",
+      "url": "",
+      "published_at": null,
+      "favorited_at": "2026-12-06T01:31:00Z"
+    }
+  ],
+  "next_cursor": "opaque:page-2",
+  "has_more": true
+}

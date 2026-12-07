@@ -88,6 +88,20 @@ private enum Fixture {
         )
     }
 
+    static var researchCandidate: ResearchCandidateDetail {
+        ResearchCandidateDetail(
+            id: "rc_1", title: "端侧模型研究", version: 3, favoriteCount: 2, duplicateCount: 0,
+            firstSeenAt: now, lastAddedAt: now,
+            favorites: [ResearchSourceView(key: "s1", title: "合成来源", favoritedAt: now)], sourcesOmitted: 0)
+    }
+
+    static var researchBrief: ResearchBriefView {
+        ResearchBriefView(
+            schemaVersion: researchSchemaVersion, question: "哪条路线合适？", decision: "决定是否加入持久记忆",
+            skill: researchSkillDeepMemo, externalSources: false, candidateID: "rc_1",
+            sources: researchCandidate.favorites, sourcesOmitted: 0)
+    }
+
 }
 
 private actor RecordingSender: PopoverCommandSending {
@@ -96,6 +110,15 @@ private actor RecordingSender: PopoverCommandSending {
         let data: Data
     }
     private(set) var calls: [Call] = []
+    private var researchIgnoreError: ErrorCode?
+    private var researchLaunchError: ErrorCode?
+    private var researchLaunchErrorItemID: String?
+    private var researchListCount = 0
+    func setResearchIgnoreError(_ error: ErrorCode?) { researchIgnoreError = error }
+    func setResearchLaunchError(_ error: ErrorCode?, itemID: String? = nil) {
+        researchLaunchError = error
+        researchLaunchErrorItemID = itemID
+    }
     func send<P: Codable & Sendable & Equatable, R: Codable & Sendable & Equatable>(
         _ method: MethodName, params: P, as resultType: R.Type
     ) async throws -> R {
@@ -106,6 +129,24 @@ private actor RecordingSender: PopoverCommandSending {
         case .itemsAccept, .itemsSnooze, .itemsReject, .itemsAssign: result = UndoResult(undoToken: "from-service", cursor: 10)
         case .itemsUndo, .itemsAnswer: result = MutationResult(cursor: 11)
         case .itemsCreate: result = ItemsCreateResult(itemID: "created", cursor: 11)
+        case .researchList:
+            researchListCount += 1
+            let base = Fixture.researchCandidate
+            if researchListCount == 1 {
+                result = ResearchListResult(candidate: base, totalCount: 1, truncated: false)
+            } else {
+                let overLimit = ResearchCandidateDetail(summary: base.summary, favorites: base.favorites, sourcesOmitted: 2)
+                result = ResearchListResult(candidate: overLimit, totalCount: 1, truncated: false)
+            }
+        case .researchLaunch:
+            if let researchLaunchError {
+                let details = researchLaunchErrorItemID.map { JSONObject(dictionaryLiteral: ("item_id", .string($0))) }
+                throw ProtocolError(code: researchLaunchError, message: "", details: details)
+            }
+            result = ResearchLaunchResult(itemID: "created", cursor: 12)
+        case .researchIgnore:
+            if let researchIgnoreError { throw ProtocolError(code: researchIgnoreError, message: "") }
+            result = MutationResult(cursor: 13)
         case .itemsReplySource:
             if calls.filter({ $0.method == method }).count == 1 {
                 throw RPCChannelError.timedOut
@@ -180,6 +221,218 @@ struct PopoverTests {
         #expect(controller(counts: .init(need: 0, pending: 1, running: 1, later: 1)).subtitle == "1 个执行中")
         #expect(controller(counts: .init(need: 0, pending: 1, running: 0, later: 1)).subtitle == "1 件待领取")
         #expect(controller(counts: .init(need: 0, pending: 0, running: 0, later: 1)).subtitle == "1 件稍后处理")
+    }
+
+    @Test("AM-041 研究候选分组折叠、截断与服务能力门禁")
+    func researchCandidates() {
+        let c = controller()
+        c.model.noteServerFeatures([featureResearch])
+        var snapshot = c.model.snapshot
+        snapshot = LoopbackSnapshot(rev: snapshot.rev, counts: snapshot.counts, items: snapshot.items, clients: snapshot.clients,
+                                    sources: snapshot.sources, routes: snapshot.routes, settings: snapshot.settings, service: snapshot.service,
+                                    log: snapshot.log, researchCandidates: [Fixture.researchCandidate.summary], researchTotalCount: 4, researchTruncated: true)
+        c.model.replace(with: snapshot)
+        c.researchCandidatesDidChange()
+        #expect(c.model.researchEnabled)
+        #expect(c.sections.map(\.kind) == [.need, .running, .research, .later])
+        let research = c.sections.first { $0.kind == .research }!
+        #expect(research.collapsed)
+        #expect(research.totalCount == 4 && research.truncated)
+        #expect(!c.visibleRowIDs.contains("rc_1"))
+        c.toggleResearchCandidates()
+        #expect(c.visibleRowIDs.contains("rc_1"))
+        #expect(c.sections.first { $0.kind == .research }?.displayCount == 4)
+        c.model.noteServerFeatures([])
+        #expect(!c.sections.contains { $0.kind == .research })
+        c.model.noteServerFeatures([featureResearch])
+        let updated = ResearchCandidateSummary(id: "rc_1", title: "端侧模型研究", version: 4, favoriteCount: 3, duplicateCount: 0,
+                                               firstSeenAt: Fixture.now, lastAddedAt: Fixture.now)
+        var updatedSnapshot = c.model.snapshot
+        updatedSnapshot = LoopbackSnapshot(rev: updatedSnapshot.rev, counts: updatedSnapshot.counts, items: updatedSnapshot.items,
+                                           clients: updatedSnapshot.clients, sources: updatedSnapshot.sources, routes: updatedSnapshot.routes,
+                                           settings: updatedSnapshot.settings, service: updatedSnapshot.service, log: updatedSnapshot.log,
+                                           researchCandidates: [updated], researchTotalCount: 4, researchTruncated: true)
+        c.model.replace(with: updatedSnapshot)
+        c.researchCandidatesDidChange()
+        #expect(c.researchCandidateHasUpdate(updated))
+        if c.researchCandidatesCollapsed { c.toggleResearchCandidates() }
+        #expect(c.sections.first { $0.kind == .research }?.visibleRows.first?.status == "有更新")
+        c.openResearchLaunch("rc_1", version: 4)
+        #expect(!c.researchCandidateHasUpdate(updated))
+    }
+
+    @Test("AM-041 发起研究携带版本、决策、智能体与 Skill；忽略不建任务")
+    func researchLaunch() async throws {
+        let c = controller()
+        c.model.noteServerFeatures([featureResearch])
+        var snapshot = c.model.snapshot
+        snapshot = LoopbackSnapshot(rev: snapshot.rev, counts: snapshot.counts, items: snapshot.items,
+                                    clients: ["cli_1": Fixture.client()], sources: snapshot.sources, routes: snapshot.routes,
+                                    settings: snapshot.settings, service: snapshot.service, log: snapshot.log,
+                                    researchCandidates: [Fixture.researchCandidate.summary], researchTotalCount: 1, researchTruncated: false)
+        c.model.replace(with: snapshot)
+        c.openResearchLaunch("rc_1")
+        for _ in 0..<50 where c.researchLaunchVersion == nil { await Task.yield() }
+        #expect(c.researchLaunchVersion == 3)
+        #expect(c.recommendedResearchAgentID == "cli_1")
+        c.researchQuestion = "  哪条记忆路线合适？  "
+        c.researchDecision = "决定是否加入持久记忆"
+        c.researchAgentID = "cli_1"
+        await c.submitResearchLaunch()
+        let call = try #require(await sender.calls.last { $0.method == .researchLaunch })
+        let params = try JSONDecoder().decode(ResearchLaunchParams.self, from: call.data)
+        #expect(params.candidateID == "rc_1")
+        #expect(params.expectedVersion == 3)
+        #expect(params.question == "哪条记忆路线合适？")
+        #expect(params.decision == "决定是否加入持久记忆")
+        #expect(params.assignTo.clientID == "cli_1")
+        #expect(params.skill == researchSkillDeepMemo)
+        #expect(params.externalSources == true)
+        #expect(params.acknowledgeSourceLimit == nil)
+        // 第二次详情带 sources_omitted：主按钮语义改为确认超限，请求必须显式带 true。
+        c.openResearchLaunch("rc_1")
+        for _ in 0..<50 where c.researchLaunchCandidate?.sourcesOmitted != 2 { await Task.yield() }
+        #expect(c.researchLaunchOverLimit)
+        c.researchQuestion = "哪条路线合适？"
+        c.researchDecision = "决定方向"
+        c.researchAgentID = "cli_1"
+        await c.submitResearchLaunch()
+        let overLimitCall = try #require(await sender.calls.last { $0.method == .researchLaunch })
+        #expect(try JSONDecoder().decode(ResearchLaunchParams.self, from: overLimitCall.data).acknowledgeSourceLimit == true)
+        await c.ignoreCandidate("rc_1", version: 3)
+        let ignored = try #require(await sender.calls.last { $0.method == .researchIgnore })
+        let ignore = try JSONDecoder().decode(ResearchIgnoreParams.self, from: ignored.data)
+        #expect(ignore.candidateID == "rc_1" && ignore.expectedVersion == 3)
+        #expect(await sender.calls.filter { $0.method == .itemsCreate }.isEmpty)
+    }
+
+    @Test("AM-041 无已批准 Agent 时禁止提交；INVALID_STATE 可打开已有任务")
+    func researchLaunchRecovery() async {
+        let c = controller()
+        c.model.noteServerFeatures([featureResearch])
+        var snapshot = c.model.snapshot
+        snapshot = LoopbackSnapshot(rev: snapshot.rev, counts: snapshot.counts, items: snapshot.items, clients: [:],
+                                    sources: snapshot.sources, routes: snapshot.routes, settings: snapshot.settings,
+                                    service: snapshot.service, log: snapshot.log,
+                                    researchCandidates: [Fixture.researchCandidate.summary], researchTotalCount: 1, researchTruncated: false)
+        c.model.replace(with: snapshot)
+        c.openResearchLaunch("rc_1")
+        for _ in 0..<50 where c.researchLaunchVersion == nil { await Task.yield() }
+        #expect(c.researchLaunchAgentChoices.isEmpty && c.recommendedResearchAgentID == nil)
+        c.researchQuestion = "哪条路线合适？"
+        c.researchDecision = "决定方向"
+        await c.submitResearchLaunch()
+        #expect(c.researchLaunchError == "这个智能体尚未接入，请换一个")
+        #expect(await sender.calls.filter { $0.method == .researchLaunch }.isEmpty)
+
+        await sender.setResearchLaunchError(.invalidState, itemID: "task_existing")
+        snapshot = LoopbackSnapshot(rev: snapshot.rev, counts: snapshot.counts, items: ["task_existing": Fixture.item(id: "task_existing")],
+                                    clients: ["cli_1": Fixture.client()], sources: snapshot.sources, routes: snapshot.routes,
+                                    settings: snapshot.settings, service: snapshot.service, log: snapshot.log,
+                                    researchCandidates: [Fixture.researchCandidate.summary], researchTotalCount: 1, researchTruncated: false)
+        c.model.replace(with: snapshot)
+        c.openResearchLaunch("rc_1")
+        for _ in 0..<50 where c.researchLaunchVersion == nil { await Task.yield() }
+        c.researchQuestion = "哪条路线合适？"
+        c.researchDecision = "决定方向"
+        c.researchAgentID = "cli_1"
+        await c.submitResearchLaunch()
+        #expect(c.researchLaunchError == "这个候选已经处理过了")
+        #expect(c.researchLaunchExistingItemID == "task_existing")
+        c.openResearchExistingItem()
+        #expect(c.nav.screen == .detail("task_existing"))
+    }
+
+    @Test("AM-041 忽略冲突提示并保留卡片更新标记")
+    func researchIgnoreConflict() async {
+        let c = controller()
+        c.model.noteServerFeatures([featureResearch])
+        var snapshot = c.model.snapshot
+        snapshot = LoopbackSnapshot(rev: snapshot.rev, counts: snapshot.counts, items: snapshot.items, clients: snapshot.clients,
+                                    sources: snapshot.sources, routes: snapshot.routes, settings: snapshot.settings, service: snapshot.service,
+                                    log: snapshot.log, researchCandidates: [Fixture.researchCandidate.summary], researchTotalCount: 1, researchTruncated: false)
+        c.model.replace(with: snapshot)
+        c.researchCandidatesDidChange()
+        await sender.setResearchIgnoreError(.versionConflict)
+        await c.ignoreCandidate("rc_1", version: 3)
+        #expect(c.toasts.current?.text == "候选刚刚有了新变化，请确认后再忽略")
+        #expect(c.researchCandidateHasUpdate(Fixture.researchCandidate.summary))
+        #expect(await sender.calls.filter { $0.method == .researchIgnore }.count == 1)
+    }
+
+    @Test("AM-041 研究时间线经 JSON 往返保留，最新提交在前")
+    func researchTimelineRoundTrip() throws {
+        var item = Fixture.item(id: "task_research_timeline", state: .done)
+        item.round = 2
+        item.research = Fixture.researchBrief
+        let now = Fixture.now
+        let first = Submission(round: 1, summary: "第一轮", artifacts: [], submittedAt: now,
+                               by: ClientRef(id: "cli_1", name: "cindy", displayName: "cindy", letter: "C", removed: false))
+        let second = Submission(round: 2, summary: "第二轮", artifacts: [], submittedAt: now, by: first.by)
+        item.submissions = [second, first]
+        item.timeline = [
+            TimelineEvent(seq: 1, at: now, actor: "user", type: .itemRejected, text: "打回修改：证据不足",
+                          data: ["round": .integer(1), "reason": .string("证据不足")]),
+            TimelineEvent(seq: 2, at: now, actor: "user", type: .itemAccepted, text: "验收通过",
+                          data: ["round": .integer(2), "artifacts": .array([
+                              .object(["id": .string("art_research_memo"), "sha256": .string("")]),
+                          ])]),
+        ]
+        let decoded = try JSONDecoder().decode(ItemView.self, from: JSONEncoder().encode(item))
+        #expect(decoded.timeline?.count == 2)
+        #expect(decoded.timeline?.last?.type == .itemAccepted)
+        #expect(decoded.timeline?.last?.data["round"]?.intValue == 2)
+        #expect(PopoverDetailBuilder.latestSubmission(decoded)?.round == 2)
+    }
+
+    @Test("AM-041 研究候选头部与两个按钮进入上下键序列，Sheet 返回实际按钮焦点")
+    func researchKeyboardSequence() {
+        let c = controller([Fixture.item(id: "task_1")])
+        c.model.noteServerFeatures([featureResearch])
+        var snapshot = c.model.snapshot
+        snapshot = LoopbackSnapshot(rev: snapshot.rev, counts: snapshot.counts, items: snapshot.items, clients: ["cli_1": Fixture.client()],
+                                    sources: snapshot.sources, routes: snapshot.routes, settings: snapshot.settings, service: snapshot.service,
+                                    log: snapshot.log, researchCandidates: [Fixture.researchCandidate.summary], researchTotalCount: 1, researchTruncated: false)
+        c.model.replace(with: snapshot)
+        c.researchCandidatesDidChange()
+        if c.researchCandidatesCollapsed { c.toggleResearchCandidates() }
+        c.noteFocus(.control("section.research"))
+        #expect(c.handleKey(.down))
+        #expect(c.focusRequest == .row("rc_1"))
+        c.noteFocus(c.focusRequest)
+        #expect(c.handleKey(.down))
+        #expect(c.focusRequest == .control("qa.rc_1.发起研究"))
+        c.noteFocus(c.focusRequest)
+        #expect(c.handleKey(.down))
+        #expect(c.focusRequest == .control("qa.rc_1.忽略"))
+        c.noteFocus(c.focusRequest)
+        #expect(c.handleKey(.up))
+        #expect(c.focusRequest == .control("qa.rc_1.发起研究"))
+        c.noteFocus(.control("section.research"))
+        #expect(c.handleKey(.enter))
+        #expect(c.researchCandidatesCollapsed)
+        c.perform(.launchResearch, on: "rc_1")
+        c.dismissSheet()
+        #expect(c.focusRequest == .control("qa.rc_1.发起研究"))
+    }
+
+    @Test("AM-041 研究打回必须选结构化原因，并保留在反馈开头")
+    func researchRejectReasons() async throws {
+        var item = Fixture.item(id: "task_research", state: .awaitingReview)
+        item.research = Fixture.researchBrief
+        let c = controller([item])
+        c.perform(.reject, on: item.id)
+        c.draftText = "补充对照实验"
+        await c.submitReject(item.id)
+        #expect(c.draftError == "请至少选择一个打回原因")
+        #expect(await sender.calls.filter { $0.method == .itemsReject }.isEmpty)
+        await c.submitReject(item.id, reasons: ["证据不足"])
+        let call = try #require(await sender.calls.first { $0.method == .itemsReject })
+        let params = try JSONDecoder().decode(ItemsRejectParams.self, from: call.data)
+        #expect(params.feedback.hasPrefix("原因：证据不足\n批注：补充对照实验"))
+        let detail = PopoverDetailBuilder.detail(item, context: c.context)
+        #expect(detail.fields.contains(.researchQuestion("哪条路线合适？")))
+        #expect(detail.fields.contains(.researchDecision("决定是否加入持久记忆")))
     }
 
     @Test("A-03 每个状态的快捷动作和详情按钮")

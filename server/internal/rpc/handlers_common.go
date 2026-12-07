@@ -36,7 +36,7 @@ func validateHello(_ *Env, p *protocol.HelloParams) error {
 func handleHello(ctx context.Context, env *Env, _ *protocol.HelloParams) (*protocol.HelloResult, error) {
 	res := &protocol.HelloResult{
 		Protocol: protocol.ProtocolRange{Min: protocol.ProtocolMin, Max: protocol.ProtocolMax},
-		Service:  protocol.HelloService{Mode: protocol.ModeDegraded},
+		Service:  protocol.HelloService{Mode: protocol.ModeDegraded}, Features: serverFeatures(),
 	}
 	if env.Server != nil {
 		res.ServerVersion = env.Server.ServerVersion
@@ -53,6 +53,9 @@ func handleHello(ctx context.Context, env *Env, _ *protocol.HelloParams) (*proto
 	}
 	return res, nil
 }
+
+// serverFeatures 返回本服务已实现的协议能力。新增能力必须先登记 AM，不能按连接记忆。
+func serverFeatures() []string { return []string{protocol.FeatureResearch} }
 
 // readAccepting 读取用户设置 service.accepting（§14.2，缺省为 true）。
 func readAccepting(ctx context.Context, env *Env) (bool, error) {
@@ -121,6 +124,11 @@ func handleStatus(ctx context.Context, env *Env, _ *protocol.StatusParams) (*pro
 		if counts, err = tx.CountGroups(); err != nil {
 			return err
 		}
+		if !env.Principal.HasFeature(protocol.FeatureResearch) {
+			if counts, err = filteredCounts(tx); err != nil {
+				return err
+			}
+		}
 		if agents, err = tx.ListClients(store.ClientQuery{Kinds: []protocol.ClientKind{protocol.ClientAgent},
 			States: []protocol.ClientState{protocol.ClientApproved}}); err != nil {
 			return err
@@ -141,7 +149,7 @@ func handleStatus(ctx context.Context, env *Env, _ *protocol.StatusParams) (*pro
 	}
 	sourceList := protocol.List[protocol.StatusSource]{}
 	for _, src := range sources {
-		if src.Status == protocol.SourceRemoved {
+		if src.Status == protocol.SourceRemoved || (!env.Principal.HasFeature(protocol.FeatureResearch) && src.ID == protocol.SourceIDFolo) {
 			continue
 		}
 		sourceList = append(sourceList, protocol.StatusSource{ID: src.ID, Status: src.Status})

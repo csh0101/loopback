@@ -1,0 +1,105 @@
+{
+  "id": "task_041",
+  "kind": "task",
+  "state": "pending",
+  "group": "pending",
+  "title": "哪一种恢复策略更适合回环？",
+  "summary": "要做的决策：选择下一轮实现采用的恢复策略",
+  "origin": {
+    "source_id": "src_folo",
+    "source_type": "folo",
+    "channel_label": "Folo",
+    "sender_label": null,
+    "url": null,
+    "ref": {
+      "key": "rc_01JDQ80GGGGGGGGGGGGGGGGGGG"
+    },
+    "trust": "owner",
+    "content_trust": "owner",
+    "received_at": "2026-12-06T01:30:00.000Z"
+  },
+  "assignee": {
+    "id": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0",
+    "name": "cindy",
+    "display_name": "Cindy",
+    "letter": "C",
+    "removed": false
+  },
+  "holder": null,
+  "executor": null,
+  "round": 1,
+  "plan": [],
+  "progress_text": "",
+  "progress_at": null,
+  "progress_rev": 0,
+  "question": null,
+  "rework_feedback": null,
+  "submissions": [],
+  "resume": null,
+  "snooze": null,
+  "wait_on_label": null,
+  "alert": null,
+  "tracked": false,
+  "eligibility_label": null,
+  "close_reason": null,
+  "created_at": "2026-12-06T01:30:00.000Z",
+  "updated_at": "2026-12-06T01:30:00.000Z",
+  "state_entered_at": "2026-12-06T01:30:00.000Z",
+  "group_entered_at": "2026-12-06T01:30:00.000Z",
+  "closed_at": null,
+  "version": 1,
+  "timeline": [
+    {
+      "seq": 1,
+      "at": "2026-12-06T01:30:00.000Z",
+      "actor": "user",
+      "type": "item.created",
+      "text": "你从 3 条 Folo 收藏发起了研究",
+      "data": {
+        "reason": "folo_research",
+        "candidate_id": "rc_01JDQ80GGGGGGGGGGGGGGGGGGG",
+        "favorites": 3,
+        "duplicates": 1,
+        "sources_used": 2,
+        "sources_omitted": 1
+      }
+    },
+    {
+      "seq": 2,
+      "at": "2026-12-06T01:30:00.000Z",
+      "actor": "user",
+      "type": "item.assigned",
+      "text": "交给 Cindy",
+      "data": {
+        "by": "cli_01JDQ8Z6V7W3X4Y5Z6A7B8C9D0"
+      }
+    }
+  ],
+  "research": {
+    "schema_version": 1,
+    "question": "哪一种恢复策略更适合回环？",
+    "decision": "选择下一轮实现采用的恢复策略",
+    "skill": "deep-research-memo",
+    "external_sources": true,
+    "candidate_id": "rc_01JDQ80GGGGGGGGGGGGGGGGGGG",
+    "sources": [
+      {
+        "key": "F1",
+        "title": "比较异步任务队列的恢复策略",
+        "url": "https://example.test/research/recovery",
+        "author_label": "示例作者",
+        "published_at": "2026-12-06T01:30:00.000Z",
+        "favorited_at": "2026-12-06T01:30:00.000Z"
+      },
+      {
+        "key": "F2",
+        "title": "幂等键与重试边界示例",
+        "url": null,
+        "author_label": null,
+        "published_at": null,
+        "favorited_at": "2026-12-06T01:31:00.000Z"
+      }
+    ],
+    "sources_omitted": 1
+  }
+}

@@ -75,11 +75,22 @@ func handleTasksList(ctx context.Context, env *Env, p *protocol.TasksListParams)
 		case protocol.ScopeAll:
 			items, err = visibleItems(ctx, c, tx, a)
 		default:
-			items, err = c.Eligibility.Order(ctx, tx, a.Client, protocol.TasksListMax)
+			items, err = core.OrderVisible(ctx, tx, c.Eligibility, a, a.Client, protocol.TasksListMax)
 		}
 		if err != nil {
 			return err
 		}
+		visible := items[:0]
+		for _, item := range items {
+			ok, err := c.Visibility.CanSee(ctx, tx, a, item, "")
+			if err != nil {
+				return err
+			}
+			if ok {
+				visible = append(visible, item)
+			}
+		}
+		items = visible
 		if len(items) > protocol.TasksListMax {
 			items = items[:protocol.TasksListMax]
 		}

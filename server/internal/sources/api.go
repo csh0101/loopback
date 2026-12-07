@@ -58,11 +58,17 @@ type InboundMessage struct {
 }
 
 // Status 是适配器健康状态（SPEC §9.1 Status()、§4.1.9）。
-type Status struct {
-	Status      protocol.SourceStatus
-	Message     string
-	LastEventAt *time.Time
-}
+type Status = protocol.CandidateStatus
+
+// RawFavorite 是 CandidateSource 返回的未规范化收藏字段（AM-041）。
+// 类型合同放在 protocol 以保持 core 与来源适配器的分层；这里保留原名称。
+type RawFavorite = protocol.RawFavorite
+
+// FetchResult 是一页原始收藏。
+type FetchResult = protocol.FetchResult
+
+// CandidateSource 是按游标拉取收藏的新接缝（AM-041）。
+type CandidateSource = protocol.CandidateSource
 
 // Adapter 是来源适配器契约（SPEC §9.1）。
 type Adapter interface {
@@ -79,8 +85,11 @@ type ReplyResult struct {
 // 回复错误（SPEC §9.7、§18.11）：ErrDefinite 表示对方明确拒绝（→ failed / SEND_FAILED），
 // 其余错误（超时、断线）按结果未知处理（→ unknown / SEND_OUTCOME_UNKNOWN）。
 var (
-	ErrDefinite    = errors.New("sources: definite send failure")
-	ErrUnavailable = errors.New("sources: adapter not connected")
+	ErrDefinite                   = errors.New("sources: definite send failure")
+	ErrUnavailable                = errors.New("sources: adapter not connected")
+	ErrCandidateAuthFailed        = protocol.ErrCandidateAuthFailed
+	ErrCandidateSecretUnavailable = protocol.ErrCandidateSecretUnavailable
+	ErrCandidateInvalidResponse   = protocol.ErrCandidateInvalidResponse
 )
 
 // ReplyError 携带对方的错误码（SEND_FAILED 的 details.provider_code）。Unwrap 为 ErrDefinite。

@@ -61,6 +61,10 @@ final class PopoverController {
     var laterCollapsed: Bool {
         didSet { prefs.set(laterCollapsed, forKey: PopoverPreferenceKey.laterCollapsed) }
     }
+    /// AM-041: research candidate group fold state, App-local, default collapsed.
+    var researchCandidatesCollapsed: Bool {
+        didSet { prefs.set(researchCandidatesCollapsed, forKey: PopoverPreferenceKey.researchCandidatesCollapsed) }
+    }
     /// §11.3: expanded in-progress rows.
     var expanded: Set<ItemID> = []
     /// §11.3: rows fading out before `items.accept`.
@@ -83,10 +87,27 @@ final class PopoverController {
     var quickRecordTarget: QuickRecordTarget.Kind = .mySelf
     private(set) var replyStatus: ReplySourceStatus = .editing
     private(set) var sheetBusy = false
+    // AM-041 research launch sheet state.
+    private(set) var researchLaunchCandidate: ResearchCandidateDetail?
+    private(set) var researchLaunchVersion: Int?
+    private(set) var researchLaunchError: String?
+    var researchQuestion = ""
+    var researchDecision = ""
+    var researchAgentID: String?
+    var researchExternalSources = true
+    private(set) var researchLaunchBusy = false
+    private(set) var researchLaunchLoading = false
+    private(set) var researchLaunchUnknown = false
+    private(set) var researchLaunchExistingItemID: ItemID?
+    private var researchLaunchParams: ResearchLaunchParams?
+    private var researchCandidateSeenVersions: [String: Int] = [:]
+    private var researchCandidateForcedUpdates: Set<String> = []
     /// 「以后不再询问」 checkbox of the resume dialog (§8.3).
     var resumeSkipConfirm = false
     /// 「成果预览」: the selected file and where each file is (§11.5, §17.5).
     private(set) var selectedArtifactID: String?
+    /// AM-041: selected submission round in the preview; nil means the latest round.
+    private(set) var selectedSubmissionRound: Int?
     private(set) var artifactAccess: [String: ArtifactAccess] = [:]
 
     @ObservationIgnored let runner: PopoverCommandRunner
@@ -94,6 +115,7 @@ final class PopoverController {
     @ObservationIgnored private let resumeSystem: any ResumeSystem
     @ObservationIgnored private let artifactSystem: any ArtifactSystem
     @ObservationIgnored var hooks: PopoverHooks
+    @ObservationIgnored var focusedControl: String?
     @ObservationIgnored private let clock: @MainActor () -> Date
     @ObservationIgnored let calendar: Calendar
     /// §11.3: 260 ms fade before 「完成」 runs; zero in tests.
@@ -119,6 +141,7 @@ final class PopoverController {
         self.calendar = calendar
         self.now = clock()
         self.laterCollapsed = prefs.bool(forKey: PopoverPreferenceKey.laterCollapsed) ?? true
+        self.researchCandidatesCollapsed = prefs.bool(forKey: PopoverPreferenceKey.researchCandidatesCollapsed) ?? true
     }
 
     // MARK: - Derived view models
@@ -135,7 +158,94 @@ final class PopoverController {
 
     var sections: [PopoverSection] {
         PopoverListBuilder.sections(need: model.need, pending: model.pending, running: model.running,
-                                    later: model.later, context: context, laterCollapsed: laterCollapsed)
+                                    later: model.later, context: context, laterCollapsed: laterCollapsed,
+                                    researchCandidates: model.researchEnabled ? model.researchCandidates : [],
+                                    researchCollapsed: researchCandidatesCollapsed,
+                                    researchTotalCount: model.researchTotalCount,
+                                    researchTruncated: model.researchTruncated,
+                                    researchCandidateHasUpdate: researchCandidateHasUpdate)
+    }
+
+    var researchLaunchHasUpdate: Bool {
+        guard let candidate = researchLaunchCandidate, let version = researchLaunchVersion else { return false }
+        return (model.researchCandidates.first { $0.id == candidate.id }?.version ?? version) > version
+    }
+
+    var researchLaunchOverLimit: Bool { (researchLaunchCandidate?.sourcesOmitted ?? 0) > 0 }
+
+    var researchLaunchAgentChoices: [ClientView] { context.approvedAgents }
+
+    func researchCandidatesDidChange() {
+        let ids = Set(model.researchCandidates.map(\.id))
+        researchCandidateSeenVersions = researchCandidateSeenVersions.filter { ids.contains($0.key) }
+        for candidate in model.researchCandidates where researchCandidateSeenVersions[candidate.id] == nil {
+            researchCandidateSeenVersions[candidate.id] = candidate.version
+        }
+        researchCandidateForcedUpdates = researchCandidateForcedUpdates.filter { id in
+            model.researchCandidates.contains { $0.id == id }
+        }
+    }
+
+    func researchCandidateHasUpdate(_ candidate: ResearchCandidateSummary) -> Bool {
+        researchCandidateForcedUpdates.contains(candidate.id)
+            || candidate.version > (researchCandidateSeenVersions[candidate.id] ?? candidate.version)
+    }
+
+    private func markResearchCandidateSeen(_ id: String, version: Int) {
+        researchCandidateSeenVersions[id] = max(researchCandidateSeenVersions[id] ?? 0, version)
+        researchCandidateForcedUpdates.remove(id)
+    }
+
+    func openResearchAgentSettings() { hooks.openSettings(.agents, nil) }
+
+    func noteFocus(_ key: PopoverFocus?) {
+        if case .control(let value) = key { focusedControl = value } else { focusedControl = nil }
+        if case .row(let id) = key { nav.selection = id }
+        if case .archiveRow(let id) = key { archiveSelection = id }
+    }
+
+    /// §5.3：研究候选的头部、卡片与两个按钮进入上下键序列；其他分组保持原有行为。
+    var listFocusSequence: [PopoverFocus] {
+        var sequence: [PopoverFocus] = []
+        for section in sections {
+            if section.kind == .research { sequence.append(.control("section.research")) }
+            for row in section.visibleRows {
+                sequence.append(.row(row.id))
+                if section.kind == .research {
+                    sequence.append(contentsOf: row.quickActions.map { .control("qa.\(row.id).\($0.label)") })
+                }
+            }
+        }
+        return sequence
+    }
+
+    private func moveListFocus(by delta: Int) -> Bool {
+        let sequence = listFocusSequence
+        let current: PopoverFocus? = focusedControl.map(PopoverFocus.control) ?? nav.selection.map(PopoverFocus.row)
+        if let current, let index = sequence.firstIndex(of: current) {
+            let next = min(max(index + delta, 0), sequence.count - 1)
+            focusRequest = sequence[next]
+            if case .row(let id) = sequence[next] { nav.selection = id }
+            return true
+        }
+        nav.moveSelection(by: delta, in: visibleRowIDs)
+        focusRequest = nav.selection.map(PopoverFocus.row)
+        return nav.selection != nil
+    }
+
+    func openResearchExistingItem() {
+        guard let id = researchLaunchExistingItemID else { return }
+        dismissSheet()
+        openDetail(id)
+    }
+
+    var recommendedResearchAgentID: String? {
+        context.approvedAgents.sorted {
+            let leftOnline = $0.online == true, rightOnline = $1.online == true
+            if leftOnline != rightOnline { return leftOnline }
+            if $0.heldCount != $1.heldCount { return $0.heldCount < $1.heldCount }
+            return $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+        }.first?.id
     }
 
     /// Rows reachable with ↑ / ↓, in display order (§11.7).
@@ -223,6 +333,122 @@ final class PopoverController {
 
     func toggleLater() { laterCollapsed.toggle() }
 
+    func toggleResearchCandidates() { researchCandidatesCollapsed.toggle() }
+
+    func openResearchLaunch(_ candidateID: String, version: Int? = nil, from focus: PopoverFocus? = nil) {
+        guard !isStale, model.researchEnabled else { return }
+        markResearchCandidateSeen(candidateID, version: version ?? model.researchCandidates.first { $0.id == candidateID }?.version ?? 0)
+        presentSheet(.researchLaunch(candidateID), from: focus ?? .control("qa.\(candidateID).发起研究"))
+        Task { await loadResearchLaunch(candidateID) }
+    }
+
+    private func loadResearchLaunch(_ candidateID: String) async {
+        researchLaunchLoading = true
+        let result = await send(.researchList, ResearchListParams(candidateID: candidateID),
+                               as: ResearchListResult.self, item: nil, quiet: true)
+        researchLaunchLoading = false
+        switch result {
+        case .success(let list):
+            guard let detail = list.candidate else { researchLaunchError = "候选详情不可用"; return }
+            researchLaunchCandidate = detail
+            researchLaunchVersion = detail.version
+            markResearchCandidateSeen(detail.id, version: detail.version)
+            researchAgentID = recommendedResearchAgentID
+            researchLaunchError = nil
+        case .failure(let error):
+            researchLaunchError = PopoverErrorText.text(for: error)
+        }
+    }
+
+    func refreshResearchLaunch() async {
+        guard let candidate = researchLaunchCandidate else { return }
+        let question = researchQuestion, decision = researchDecision
+        let agent = researchAgentID, external = researchExternalSources
+        await loadResearchLaunch(candidate.id)
+        researchQuestion = question
+        researchDecision = decision
+        researchAgentID = agent ?? recommendedResearchAgentID
+        researchExternalSources = external
+        researchLaunchError = "候选刚刚有了新变化，请查看更新后再次确认"
+    }
+
+    func submitResearchLaunch() async {
+        guard !isStale, !researchLaunchBusy, !researchLaunchLoading, let detail = researchLaunchCandidate else { return }
+        let question = researchQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        let decision = researchDecision.trimmingCharacters(in: .whitespacesAndNewlines)
+        if question.isEmpty { researchLaunchError = "请写清要做的判断"; return }
+        if decision.isEmpty { researchLaunchError = "请写明要做的决策，验收时用它对照"; return }
+        if question.count > 120 || decision.count > 80 { researchLaunchError = "问题或决策过长"; return }
+        guard let agentID = researchAgentID, researchLaunchAgentChoices.contains(where: { $0.id == agentID }) else {
+            researchLaunchError = "这个智能体尚未接入，请换一个"
+            return
+        }
+        let acknowledge = detail.sourcesOmitted > 0
+        let params: ResearchLaunchParams
+        if researchLaunchUnknown, let previous = researchLaunchParams {
+            params = previous
+        } else {
+            params = ResearchLaunchParams(requestID: runner.newRequestID(), candidateID: detail.id,
+                                          expectedVersion: researchLaunchVersion ?? detail.version,
+                                          question: question, decision: decision,
+                                          assignTo: AssignTo(kind: .agent, clientID: agentID),
+                                          skill: researchSkillDeepMemo, externalSources: researchExternalSources,
+                                          acknowledgeSourceLimit: acknowledge ? true : nil)
+            researchLaunchParams = params
+        }
+        researchLaunchBusy = true
+        let result = await send(.researchLaunch, params, as: ResearchLaunchResult.self, item: nil, quiet: true)
+        researchLaunchBusy = false
+        switch result {
+        case .success:
+            researchLaunchUnknown = false
+            dismissSheet()
+            let name = model.snapshot.clients[agentID]?.displayName ?? "智能体"
+            toasts.show("已交给 \(name)，完成后会请你验收")
+        case .failure(let error):
+            if PopoverCommandRunner.outcomeUnknown(error) {
+                researchLaunchUnknown = true
+                researchLaunchError = "发送结果未知，请用同一请求重试"
+                return
+            }
+            switch PopoverErrorText.code(error) {
+            case .versionConflict:
+                await refreshResearchLaunch()
+            case .notEligible:
+                researchLaunchError = "这个智能体尚未接入，请换一个"
+            case .invalidState:
+                researchLaunchExistingItemID = PopoverErrorText.protocolError(error)?.details?["item_id"]?.stringValue
+                researchLaunchError = "这个候选已经处理过了"
+            case .notFound:
+                researchLaunchError = "这个候选已经不存在了"
+            case .methodNotFound:
+                researchLaunchError = "当前服务不支持研究功能"
+            default:
+                researchLaunchError = PopoverErrorText.text(for: error)
+            }
+        }
+    }
+
+    func ignoreCandidate(_ candidateID: String, version: Int) async {
+        guard !isStale, model.researchEnabled else { return }
+        markResearchCandidateSeen(candidateID, version: version)
+        let params = ResearchIgnoreParams(requestID: runner.newRequestID(), candidateID: candidateID, expectedVersion: version)
+        switch await send(.researchIgnore, params, as: MutationResult.self, item: nil, quiet: true) {
+        case .success:
+            toasts.show("已忽略该候选组，不会创建任务")
+        case .failure(let error):
+            switch PopoverErrorText.code(error) {
+            case .versionConflict:
+                researchCandidateForcedUpdates.insert(candidateID)
+                toasts.show("候选刚刚有了新变化，请确认后再忽略")
+            case .invalidState: toasts.show("这个候选已经处理过了")
+            case .notFound: toasts.show("这个候选已经不存在了")
+            case .methodNotFound: toasts.show("当前服务不支持研究功能")
+            default: toasts.show(PopoverErrorText.text(for: error))
+            }
+        }
+    }
+
     func toggleExpanded(_ id: ItemID) {
         if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
     }
@@ -230,7 +456,13 @@ final class PopoverController {
     /// Row click: open the detail page; in-progress rows expand instead (§11.3).
     func activateRow(_ id: ItemID) {
         nav.selection = id
-        if model.item(id: id)?.state == .inProgress { toggleExpanded(id) } else { openDetail(id) }
+        if id.hasPrefix("rc_") {
+            openResearchLaunch(id)
+        } else if model.item(id: id)?.state == .inProgress {
+            toggleExpanded(id)
+        } else {
+            openDetail(id)
+        }
     }
 
     enum Key { case up, down, enter, escape }
@@ -264,11 +496,13 @@ final class PopoverController {
                 return archiveSelection != nil
             }
             guard nav.screen == .list else { return false }
-            nav.moveSelection(by: key == .up ? -1 : 1, in: visibleRowIDs)
-            focusRequest = nav.selection.map(PopoverFocus.row)
-            return nav.selection != nil
+            return moveListFocus(by: key == .up ? -1 : 1)
         case .enter:
             guard !isStale, nav.sheet == nil, nav.confirm == nil else { return false }
+            if focusedControl == "section.research" {
+                toggleResearchCandidates()
+                return true
+            }
             if nav.screen == .archive {
                 // Enter on an archive row opens its detail page, like a list row (§11.7).
                 guard let id = archiveSelection ?? archive.items.first?.id else { return false }
@@ -309,6 +543,11 @@ final class PopoverController {
         nav.selection = id
         let from = PopoverFocus.control("qa.\(id).\(action.label)")
         switch action {
+        case .launchResearch: openResearchLaunch(id, from: from)
+        case .ignore:
+            if let version = model.researchCandidates.first(where: { $0.id == id })?.version {
+                Task { await ignoreCandidate(id, version: version) }
+            }
         case .complete: Task { await accept(id, fadeOut: !reduceMotion) }
         case .snooze: presentSheet(.snooze(id), from: from)
         case .answer: presentSheet(.answer(id), from: from)
@@ -364,7 +603,20 @@ final class PopoverController {
         draftError = nil
         replyStatus = .editing
         sheetBusy = false
+        researchLaunchCandidate = nil
+        researchLaunchVersion = nil
+        researchLaunchError = nil
+        researchQuestion = ""
+        researchDecision = ""
+        researchAgentID = nil
+        researchExternalSources = true
+        researchLaunchBusy = false
+        researchLaunchLoading = false
+        researchLaunchUnknown = false
+        researchLaunchExistingItemID = nil
+        researchLaunchParams = nil
         selectedArtifactID = nil
+        selectedSubmissionRound = nil
         artifactAccess.removeAll()
     }
 
@@ -512,11 +764,16 @@ final class PopoverController {
     }
 
     /// T16 「发回给 X」.
-    func submitReject(_ id: ItemID) async {
+    func submitReject(_ id: ItemID, reasons: [String] = []) async {
         guard !isStale, let item = item(id), !sheetBusy else { return }
         let agent = item.executor?.displayName ?? "智能体"
-        if let error = SheetValidation.error(draftText, form: .reject(agent: agent)) { draftError = error; return }
-        let params = ItemsRejectParams(requestID: runner.newRequestID(), itemID: id, feedback: draftText,
+        if item.research != nil && reasons.isEmpty {
+            draftError = "请至少选择一个打回原因"
+            return
+        }
+        let feedback = reasons.isEmpty ? draftText : "原因：\(reasons.joined(separator: "、"))\n批注：\(draftText)"
+        if let error = SheetValidation.error(feedback, form: .reject(agent: agent)) { draftError = error; return }
+        let params = ItemsRejectParams(requestID: runner.newRequestID(), itemID: id, feedback: feedback,
                                        expectedVersion: nav.sheet == .reject(id) ? sheetVersion ?? item.version : item.version)
         sheetBusy = true
         let ok = await undoable(.itemsReject, params, item: id, toast: "已打回给 \(agent)，它下次来领时会先处理")
@@ -667,6 +924,56 @@ final class PopoverController {
         Task { await resolveArtifact(meta) }
     }
 
+    func selectSubmissionRound(_ round: Int) {
+        selectedSubmissionRound = round
+        selectedArtifactID = nil
+        artifactAccess.removeAll()
+    }
+
+    /// AM-041: save a copy without changing the item, its version, or its timeline.
+    func saveCopy(of meta: ArtifactMeta) {
+        guard let source = artifactURL(meta) else {
+            toasts.show("无法保存副本：成果文件不可用")
+            return
+        }
+        do {
+            if try artifactSystem.copyArtifact(source, defaultName: meta.name) != nil {
+                toasts.show("已保存副本，验收状态不变")
+            }
+        } catch {
+            toasts.show("无法保存副本：\(error.localizedDescription)")
+        }
+    }
+
+    /// AM-041: export frozen Folo sources and parsed citations without changing the item.
+    func exportCitations(itemID: ItemID, submission: Submission?) {
+        guard let item = knownItem(itemID), let brief = item.research else { return }
+        let round = submission?.round ?? item.round
+        var citationsData: Data?
+        if let citationsFile = submission?.artifacts.first(where: { $0.name == "citations.json" && !$0.missing }) {
+            guard let url = artifactURL(citationsFile) else {
+                toasts.show("引用清单文件无法解析，未导出")
+                return
+            }
+            do { citationsData = try artifactSystem.readCitations(at: url) } catch {
+                toasts.show("引用清单文件无法解析，未导出")
+                return
+            }
+        }
+        do {
+            let output = try ResearchCitationsExport.make(itemID: itemID, brief: brief, round: round,
+                                                           citationsData: citationsData, exportedAt: Time(Date()))
+            if try artifactSystem.writeCitationsExport(output.data, defaultName: output.defaultName) != nil,
+               !output.citationsPresent {
+                toasts.show("这一轮成果没有引用清单文件，只导出了 Folo 收藏来源")
+            }
+        } catch is ResearchCitationsExport.Failure {
+            toasts.show("引用清单文件无法解析，未导出")
+        } catch {
+            toasts.show("无法导出引用：\(error.localizedDescription)")
+        }
+    }
+
     /// One `items.artifact_path` call per file per sheet presentation. A missing or unreadable file is
     /// recorded as `.unavailable` with the reason, so the row says so instead of offering dead buttons.
     func resolveArtifact(_ meta: ArtifactMeta) async {
@@ -702,6 +1009,13 @@ final class PopoverController {
         if artifactSystem.requiresReveal(url) { return [.revealInFinder] }
         return ArtifactPolicy.actions(for: meta, resolved: policy)
     }
+
+#if DEBUG
+    /// W4 UI harness only: inject already-resolved paths without an RPC round trip.
+    func seedArtifactAccessForHarness(_ access: [String: ArtifactAccess]) {
+        artifactAccess = access
+    }
+#endif
 
     /// The local file for an artifact, once `items.artifact_path` answered and the file is readable.
     func artifactURL(_ meta: ArtifactMeta) -> URL? {

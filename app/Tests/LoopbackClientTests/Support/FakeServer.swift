@@ -12,6 +12,7 @@ final class FakeServer: @unchecked Sendable {
         var id: String
         var method: String
         var token: String?
+        var params: JSONValue?
     }
 
     struct Reply: Sendable {
@@ -232,9 +233,10 @@ final class FakeServer: @unchecked Sendable {
             var id: String
             var method: String
             var token: String?
+            var params: JSONValue?
         }
         guard let wire = try? JSONDecoder().decode(Wire.self, from: line) else { return nil }
-        return Request(connection: connection, v: wire.v, id: wire.id, method: wire.method, token: wire.token)
+        return Request(connection: connection, v: wire.v, id: wire.id, method: wire.method, token: wire.token, params: wire.params)
     }
 }
 
@@ -267,15 +269,20 @@ enum Wire {
         max: Int = 1,
         accepting: Bool = true,
         mode: ServiceMode = .normal,
-        instanceID: String? = "inst_test"
+        instanceID: String? = "inst_test",
+        features: [String]? = nil
     ) -> Data {
-        let json = [
+        var json = [
             "\"server_version\":\"\(version)\"",
             "\"protocol\":{\"min\":\(min),\"max\":\(max)}",
             "\"service\":{\"accepting\":\(accepting),\"mode\":\"\(mode.rawValue)\"}",
             "\"instance_id\":" + (instanceID.map { "\"\($0)\"" } ?? "null"),
-        ].joined(separator: ",")
-        return Data("{\"v\":1,\"id\":\"\(id)\",\"ok\":true,\"result\":{\(json)}}".utf8)
+        ]
+        if let features {
+            json.append("\"features\":[" + features.map { "\"\($0)\"" }.joined(separator: ",") + "]")
+        }
+        let body = json.joined(separator: ",")
+        return Data("{\"v\":1,\"id\":\"\(id)\",\"ok\":true,\"result\":{\(body)}}".utf8)
     }
 
     static func helloResult(
@@ -284,13 +291,15 @@ enum Wire {
         max: Int = 1,
         accepting: Bool = true,
         mode: ServiceMode = .normal,
-        instanceID: String = "inst_test"
+        instanceID: String = "inst_test",
+        features: [String]? = nil
     ) -> HelloResult {
         HelloResult(
             serverVersion: version,
             protocolRange: ProtocolRange(min: min, max: max),
             service: HelloService(accepting: accepting, mode: mode),
-            instanceID: instanceID
+            instanceID: instanceID,
+            features: features
         )
     }
 

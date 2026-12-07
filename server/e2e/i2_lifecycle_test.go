@@ -92,7 +92,10 @@ func i2Backup(s *i2Sys) string {
 	s.t.Helper()
 	// 在隔离库上重建 v2 的 schema，让真实 loopbackd 在启动迁移中生成备份。
 	s.p.stop()
-	const v2 = "BEGIN; ALTER TABLE artifacts DROP COLUMN orphaned_at; " +
+	// AM-041 后当前库是 v4：先删掉 v4 的表和列，再删 v3 的 orphaned_at，才能真实模拟 v2。
+	const v2 = "BEGIN; DROP TABLE folo_favorites; DROP TABLE research_candidates; " +
+		"ALTER TABLE event_log DROP COLUMN research; ALTER TABLE items DROP COLUMN research_json; " +
+		"ALTER TABLE artifacts DROP COLUMN orphaned_at; " +
 		"UPDATE meta SET value='2' WHERE key='schema_version'; PRAGMA user_version=2; COMMIT;"
 	cmd := exec.Command("/usr/bin/sqlite3", filepath.Join(s.d.Data, "loopback.db"), v2)
 	cmd.Env = s.d.env()

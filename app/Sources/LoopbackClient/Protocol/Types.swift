@@ -307,13 +307,26 @@ public struct TimelineEvent: Codable, Sendable, Equatable {
         for (key, value) in data {
             let valid: Bool
             switch key {
-            case "reason", "by": valid = value.stringValue != nil
+            case "reason", "by", "candidate_id": valid = value.stringValue != nil
             case "round": valid = value.doubleValue != nil
+            case "favorites", "duplicates", "sources_used", "sources_omitted":
+                if case .integer(let n) = value { valid = n >= 0 } else { valid = false }
+            case "artifacts": valid = Self.validTimelineArtifacts(value)
             case "option": valid = value.stringValue.flatMap(SnoozeOption.init(rawValue:)) != nil
             default: valid = true
             }
             if !valid { throw DecodingError.dataCorruptedError(forKey: .data, in: fields, debugDescription: "invalid timeline field \(key)") }
         }
+    }
+
+    private static func validTimelineArtifacts(_ value: JSONValue) -> Bool {
+        guard case .array(let artifacts) = value else { return false }
+        for artifact in artifacts {
+            guard case .object(let fields) = artifact,
+                  case .string = fields["id"],
+                  case .string = fields["sha256"] else { return false }
+        }
+        return true
     }
 
     enum CodingKeys: String, CodingKey {
@@ -414,6 +427,7 @@ public struct ItemView: Codable, Sendable, Equatable {
     @Nullable public var closedAt: Time?
     public var version: Int
     @Omittable public var timeline: [TimelineEvent]?
+    @Omittable public var research: ResearchBriefView?
 
     public init(
         id: ItemID,
@@ -447,7 +461,8 @@ public struct ItemView: Codable, Sendable, Equatable {
         groupEnteredAt: Time,
         closedAt: Time? = nil,
         version: Int,
-        timeline: [TimelineEvent]? = nil
+        timeline: [TimelineEvent]? = nil,
+        research: ResearchBriefView? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -481,6 +496,7 @@ public struct ItemView: Codable, Sendable, Equatable {
         self.closedAt = closedAt
         self.version = version
         self.timeline = timeline
+        self.research = research
     }
 
     enum CodingKeys: String, CodingKey {
@@ -516,6 +532,7 @@ public struct ItemView: Codable, Sendable, Equatable {
         case closedAt = "closed_at"
         case version
         case timeline
+        case research
     }
 }
 
@@ -571,6 +588,7 @@ public struct TaskView: Codable, Sendable, Equatable {
     @Nullable public var reworkFeedback: String?
     @Nullable public var previousSubmission: Submission?
     public var createdAt: Time
+    @Omittable public var research: ResearchBriefView?
 
     public init(
         id: ItemID,
@@ -587,7 +605,8 @@ public struct TaskView: Codable, Sendable, Equatable {
         exchanges: [Exchange],
         reworkFeedback: String? = nil,
         previousSubmission: Submission? = nil,
-        createdAt: Time
+        createdAt: Time,
+        research: ResearchBriefView? = nil
     ) {
         self.id = id
         self.state = state
@@ -604,6 +623,7 @@ public struct TaskView: Codable, Sendable, Equatable {
         self.reworkFeedback = reworkFeedback
         self.previousSubmission = previousSubmission
         self.createdAt = createdAt
+        self.research = research
     }
 
     enum CodingKeys: String, CodingKey {
@@ -622,6 +642,7 @@ public struct TaskView: Codable, Sendable, Equatable {
         case reworkFeedback = "rework_feedback"
         case previousSubmission = "previous_submission"
         case createdAt = "created_at"
+        case research
     }
 }
 
