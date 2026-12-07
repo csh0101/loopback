@@ -1,6 +1,49 @@
 {
-  "schema": "loopback-w4-save-panel/1",
-  "saveCopy": {"status": "NOT_RUN", "panelCreated": true, "panelTitle": "存储", "panelOwner": "Open and Save Panel Service", "blocker": "WindowServer rejected foreground HID activation; background input refused because the panel AX surface was unresolved", "fileWritten": false},
-  "exportCitations": {"status": "NOT_RUN", "panelCreated": true, "panelTitle": "存储", "panelOwner": "Open and Save Panel Service", "blocker": "same host foreground activation restriction", "fileWritten": false},
-  "note": "Both panels were opened from the isolated production App. No file was saved or exported and no claim of success is made."
+  "schema": "loopback-w4-save-panel/2",
+  "performedBy": "user (human) on the isolated production App; verified by the agent afterwards",
+  "isolatedApp": "<W4_TMP>/LoopbackW4.app (temporary --w4-popover build, not committed); isolated loopbackd, data, socket, config, HOME",
+  "entry": "popover list → 「W4 合成研究：恢复策略」 → 「打开成果」 → 「成果预览」",
+  "saveCopy": {
+    "status": "PASS",
+    "button": "保存副本 (memo.md chip selected)",
+    "savedTo": "<HOME>/Documents/memo.md",
+    "defaultName": "memo.md",
+    "mode": "0600",
+    "sizeBytes": 115,
+    "sha256": "dc40dfd95ec5690414b34afd3f53fe6097647c4ab5671c45612ca2c12af7c8de",
+    "byteIdenticalToIsolatedArtifact": true,
+    "inodeChangeTimeLocal": "2026-12-07T11:15:11+08:00 (this round; copyItem preserves source mtime, so ctime is the write-time evidence)",
+    "xattrs": "inherited from the source artifact (com.apple.lastuseddate#PS); the synthetic source carries no com.apple.quarantine, so there was no quarantine attribute to preserve",
+    "toastReportedByDesign": "已保存副本，验收状态不变"
+  },
+  "exportCitations": {
+    "status": "PASS",
+    "button": "导出引用",
+    "savedTo": "<HOME>/Documents/回环-引用-task_001-r1.json",
+    "defaultName": "回环-引用-task_001-r1.json",
+    "mode": "0600",
+    "sizeBytes": 900,
+    "writtenAtLocal": "2026-12-07T11:15:20+08:00",
+    "format": "loopback-citations-export",
+    "version": 1,
+    "item_id": "task_001",
+    "round": 1,
+    "citations_file_present": true,
+    "citationsEqualIsolatedCitationsJson": true,
+    "sourcesEqualResearchBrief": true,
+    "keys": ["citations", "citations_file_present", "exported_at", "format", "item_id", "round", "sources", "version"]
+  },
+  "itemAfterSaves": {
+    "id": "task_001",
+    "state": "awaiting_review",
+    "version": 3,
+    "timelineRows": 3,
+    "updatedAt": "2026-12-06T18:29:11.578Z",
+    "unchangedFromBaseline": true
+  },
+  "sideObservation": "At 2026-12-07T11:13:13+08:00 (before the saves) the user also clicked 「发起研究」 on a synthetic candidate in the isolated instance, creating item seq=2 (title 不知道, pending, timeline item.created/item.assigned). Synthetic data only; removed with the isolated instance.",
+  "userFilesKept": true,
+  "otherDocumentsNotListedOrRead": true,
+  "realInstallationReplaced": false,
+  "realDatabaseRead": false
 }
